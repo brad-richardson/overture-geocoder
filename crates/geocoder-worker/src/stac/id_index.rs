@@ -756,7 +756,10 @@ impl ShardLoader {
                 key
             )));
         }
-        let actual_sha256 = format!("{:x}", Sha256::digest(text.as_bytes()));
+        let actual_sha256: String = Sha256::digest(text.as_bytes())
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
         if actual_sha256 != reference.sha256 {
             return Err(Error::RustError(format!(
                 "ID locator dictionary checksum mismatch for {}",

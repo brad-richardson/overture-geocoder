@@ -87,7 +87,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Setup Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: '3.11'
 
@@ -133,7 +133,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Setup Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: '3.11'
 
@@ -287,7 +287,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Setup Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: '3.11'
 
@@ -297,22 +297,22 @@ jobs:
           # Do NOT downgrade below 1.5: older duckdb writes id-index parquet
           # the worker's positional/stats-based reader can't use (the reason
           # for the original 1.5.1 pin in 6ada977).
-          curl -L -o duckdb.zip https://github.com/duckdb/duckdb/releases/download/v1.5.1/duckdb_cli-linux-arm64.zip
-          unzip duckdb.zip
+          curl -fL -o duckdb.tar.gz https://github.com/duckdb/duckdb/releases/download/v2.0.1/duckdb-cli-linux-arm64.tar.gz
+          tar -xzf duckdb.tar.gz
           sudo mv duckdb /usr/local/bin/
           duckdb --version
 
       - name: Install Python dependencies
-        run: pip install duckdb==1.5.1
+        run: pip install duckdb==2.0.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: '24'
 
       - name: Install wrangler
         run: |
-          npm install -g wrangler@4.118.0
+          npm install -g wrangler@4.171.0
           echo "Wrangler version: $(wrangler --version)"
 
       - name: Download divisions data
@@ -693,20 +693,20 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Setup Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: '3.11'
 
       - name: Install Python dependencies
-        run: pip install duckdb==1.5.1
+        run: pip install duckdb==2.0.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: '24'
 
       - name: Install wrangler
-        run: npm install -g wrangler@4.118.0
+        run: npm install -g wrangler@4.171.0
 
       - name: Verify R2 credentials
         run: |
@@ -750,20 +750,20 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Setup Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: '3.11'
 
       - name: Install Python dependencies
-        run: pip install duckdb==1.5.1
+        run: pip install duckdb==2.0.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: '24'
 
       - name: Install wrangler
-        run: npm install -g wrangler@4.118.0
+        run: npm install -g wrangler@4.171.0
 
       - name: Report runner capacity
         run: |
@@ -789,20 +789,20 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Setup Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: '3.11'
 
       - name: Install Python dependencies
-        run: pip install duckdb==1.5.1
+        run: pip install duckdb==2.0.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: '24'
 
       - name: Install wrangler
-        run: npm install -g wrangler@4.118.0
+        run: npm install -g wrangler@4.171.0
 
       - name: Verify and finalize release staging
         run: |
@@ -820,20 +820,20 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Setup Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: '3.11'
 
       - name: Install Python dependencies
-        run: pip install duckdb==1.5.1
+        run: pip install duckdb==2.0.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: '24'
 
       - name: Install wrangler
-        run: npm install -g wrangler@4.118.0
+        run: npm install -g wrangler@4.171.0
 
       - name: Build global ID locator dictionary
         run: |
@@ -866,20 +866,20 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Setup Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: '3.11'
 
       - name: Install Python dependencies
-        run: pip install duckdb==1.5.1
+        run: pip install duckdb==2.0.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: '24'
 
       - name: Install wrangler
-        run: npm install -g wrangler@4.118.0
+        run: npm install -g wrangler@4.171.0
 
       - name: Monitor resources
         run: |
@@ -909,20 +909,20 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Setup Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: '3.11'
 
       - name: Install Python dependencies
-        run: pip install duckdb==1.5.1
+        run: pip install duckdb==2.0.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: '24'
 
       - name: Install wrangler
-        run: npm install -g wrangler@4.118.0
+        run: npm install -g wrangler@4.171.0
 
       - name: Build ID metadata
         run: |
@@ -999,7 +999,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Setup Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: '3.11'
 

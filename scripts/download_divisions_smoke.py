@@ -360,8 +360,11 @@ def _json_nodes(value: Any) -> list[dict[str, Any]]:
     nodes: list[dict[str, Any]] = []
     if isinstance(value, dict):
         nodes.append(value)
-        for child in value.get("children", []):
-            nodes.extend(_json_nodes(child))
+        # DuckDB < 2.0 nests profile operators under "children" of the root;
+        # 2.0 moves the operator tree to a top-level "operator" list.
+        for key in ("children", "operator"):
+            for child in value.get(key, []):
+                nodes.extend(_json_nodes(child))
     elif isinstance(value, list):
         for child in value:
             nodes.extend(_json_nodes(child))
@@ -372,7 +375,7 @@ def _scan_node(value: Any) -> dict[str, Any]:
     candidates = []
     for node in _json_nodes(value):
         name = str(node.get("name") or node.get("operator_name") or "").upper()
-        operator_type = str(node.get("operator_type") or "").upper()
+        operator_type = str(node.get("operator_type") or node.get("type") or "").upper()
         if "PARQUET" in name or "TABLE_SCAN" in operator_type:
             candidates.append(node)
     if len(candidates) != 1:
@@ -436,7 +439,10 @@ def _profile_scan(
     touched_files = int(
         profile_scan.get("extra_info", {}).get("Total Files Read", total_files)
     )
-    rows_scanned_counter = int(profile_scan.get("operator_rows_scanned", 0))
+    # DuckDB 2.0 renamed operator_rows_scanned to rows_scanned.
+    rows_scanned_counter = int(
+        profile_scan.get("operator_rows_scanned", profile_scan.get("rows_scanned", 0))
+    )
     xmin, ymin, xmax, ymax = envelope
     row_groups = con.execute(
         f"""
@@ -492,9 +498,9 @@ def _profile_scan(
         "metadata_eligible_row_group_bytes": row_groups[3],
         "total_rows": row_groups[4],
         "metadata_eligible_row_group_rows": row_groups[5],
-        # DuckDB 1.5.1 reports this counter as twice the entire Parquet
-        # cardinality for this remote nested-column scan. Preserve the raw
-        # diagnostic, but do not mislabel it as row-group pruning evidence.
+        # This counter is version-dependent: DuckDB 1.5.1 reported twice the
+        # entire Parquet cardinality for this remote nested-column scan. Keep the
+        # raw diagnostic, but do not mislabel it as row-group pruning evidence.
         "duckdb_rows_scanned_counter": rows_scanned_counter,
         "result_rows": result_count,
         "plan_has_country_filter": profile_country,

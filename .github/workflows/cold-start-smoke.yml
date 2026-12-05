@@ -52,7 +52,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
 
@@ -62,13 +62,13 @@ jobs:
           toolchain: stable
           targets: wasm32-unknown-unknown
 
-      # The Worker build toolchain (worker-build 0.7.x + pinned wrangler).
+      # The Worker build toolchain (worker-build 0.9.x + pinned wrangler).
       - name: Install Worker build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y llvm clang
-          cargo install worker-build --version '^0.7' --locked
-          npm install --global wrangler@4.118.0
+          cargo install worker-build --version '^0.9' --locked
+          npm install --global wrangler@4.171.0
 
       # Installing the right version is necessary but not sufficient: #243
       # failed at BUILD time, not install time. Assert the version, then run the
@@ -81,19 +81,19 @@ jobs:
           worker_build_version=$(cargo install --list | grep -E '^worker-build ')
           echo "worker-build: ${worker_build_version}"
           case "$worker_build_version" in
-            *v0.7.*) ;;
+            *v0.9.*) ;;
             *)
               echo "::error::worker-build resolved to ${worker_build_version};"\
-                   "this Worker is on worker 0.7 and 0.8 refuses it (#243)"
+                   "this Worker is on worker 0.9 and worker-build must match it (#243)"
               exit 1
               ;;
           esac
           wrangler_version=$(wrangler --version | tr -d '\r')
           echo "wrangler: ${wrangler_version}"
           case "$wrangler_version" in
-            *4.118.0*) ;;
+            *4.171.0*) ;;
             *)
-              echo "::error::wrangler resolved to ${wrangler_version}, not the pinned 4.118.0"
+              echo "::error::wrangler resolved to ${wrangler_version}, not the pinned 4.171.0"
               exit 1
               ;;
           esac
