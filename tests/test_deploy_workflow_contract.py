@@ -30,7 +30,9 @@ def test_production_is_fail_closed_for_v2_and_omits_it_from_discovery():
     workflow = WORKFLOW.read_text()
     wrangler = WRANGLER.read_text()
 
-    assert 'ENABLE_V2_SERVING = "false"' in wrangler
+    # The v2 implementation is gone (tag v2-paused-2026-09); no opt-in switch
+    # may come back without it.
+    assert "ENABLE_V2_SERVING" not in wrangler
     observability = wrangler.split("[observability]", 1)[1].split("[build]", 1)[0]
     assert "enabled = false" in observability
     assert '.endpoints == ["/search", "/reverse", "/id/:id"]' in workflow

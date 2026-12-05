@@ -10,8 +10,8 @@ public API reference and `SPEC.md` for architecture details.
 
 - Production routing (`/search`, `/reverse`, `/id/:gers_id`, `/health`, `/`),
   with HEAD request support on all endpoints
-- Dormant v2 routing retained for isolated preview/smoke use; production `/v2`
-  paths fail closed with 404 before reading v2 data from R2
+- `/v2` paths return 404 before rate limiting or any R2 read (the paused v2
+  implementation was removed; it is preserved at tag `v2-paused-2026-09`)
 - STAC catalog loading from R2 with version fallback
 - Forward shard selection: HEAD + location shards (coordinates or
   CF-IPCountry/CF-Region-Code headers)
@@ -64,8 +64,8 @@ Summary:
 - `GET /id/:gers_id` — resolve a GERS ID to its bounding box
 - `GET /health` — verifies the catalog loads and a version exists
 
-See `docs/api-v2.md` for the retained v2 contract. Those routes are paused and
-return 404 in production.
+`docs/api-v2.md` documents the paused v2 contract. Those routes return 404;
+the implementation lives at tag `v2-paused-2026-09`.
 
 ## Architecture
 
