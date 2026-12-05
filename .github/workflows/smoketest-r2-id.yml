@@ -60,7 +60,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y llvm clang
-          # Pinned: worker-build 0.8 refuses `worker = "0.7"` (#243).
+          # Pinned: worker-build must match the `worker` crate minor version (#243).
           cargo install worker-build --version '^0.9' --locked
 
       # Stale staging markers under the fixed prefix would make these
