@@ -34,7 +34,8 @@ Version strings (`YYYY-MM-DD.N`) are build dates, not Overture release ids.
 
 ## 3. If v2 is ever resumed
 
-Read `docs/plans/construction-v1-state.md` first; the dated docs in
+The v2 implementation was removed from `main`; it is preserved at tag
+`v2-paused-2026-09`. Read `docs/plans/construction-v1-state.md` first; the dated docs in
 `docs/plans/` are point-in-time evidence that it supersedes. The address
 partition key (`address_key_hash` / `route_hash` / `hash_bucket`) and
 `MAXIMUM_HASH_BITS` are **FROZEN**, and the address map shuffle will not be

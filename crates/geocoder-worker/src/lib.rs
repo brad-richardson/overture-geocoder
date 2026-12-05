@@ -4,16 +4,8 @@
 
 use worker::*;
 
-mod address;
-mod address_construction_v1;
-mod address_pages;
 mod handlers;
-mod places_construction_v1;
-mod places_pages;
-mod range_reader;
-mod reverse_construction_v1;
 mod stac;
-mod v2;
 
 #[event(fetch)]
 async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
@@ -25,14 +17,6 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
     // a fixed custom message with raw request URL metadata.
     let endpoint = request_endpoint(req.url()?.path());
     let preview_isolated = is_preview_environment(&env);
-    let serve_v2 = v2_serving_enabled(
-        preview_isolated,
-        env.var("ENABLE_V2_SERVING")
-            .ok()
-            .as_ref()
-            .map(|value| value.to_string())
-            .as_deref(),
-    );
     let preview_catalog_override = env
         .var("CATALOG_KEY_OVERRIDE")
         .ok()
@@ -40,10 +24,10 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
 
     let is_head = req.method() == Method::Head;
 
-    if !serve_v2 && is_v2_path(req.url()?.path()) {
-        // Production v2 is deliberately paused. Fail before preflight, rate
-        // limiting, routing, catalog resolution, or any family read from R2.
-        // The implementation stays routable in isolated preview/smoke workers.
+    if is_v2_path(req.url()?.path()) {
+        // The v2 API was paused on 2026-09-02 and its implementation removed
+        // (tag `v2-paused-2026-09`). Answer 404 before preflight, rate
+        // limiting, routing, or any R2 read, exactly as the paused gate did.
         return finalize_response(
             Response::error("Not found", 404)?,
             endpoint,
@@ -101,27 +85,14 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
     let router = Router::with_data(std::rc::Rc::new(ctx))
         .get_async("/search", handlers::handle_search)
         .get_async("/reverse", handlers::handle_reverse)
-        .get_async("/id/:gers_id", handlers::handle_id_lookup)
-        .get_async("/v2/forward", v2::handle_forward)
-        .get_async("/v2/reverse", v2::handle_reverse)
-        .get_async("/v2/ids/:id", v2::handle_id);
+        .get_async("/id/:gers_id", handlers::handle_id_lookup);
 
     let result = if preview_isolated {
-        router
-            .get_async("/health", v2::handle_preview_health)
-            .run(req, env)
-            .await
+        router.run(req, env).await
     } else {
         router
             .get_async("/health", handlers::handle_health)
-            .get(
-                "/",
-                if serve_v2 {
-                    handle_root_with_v2
-                } else {
-                    handle_root
-                },
-            )
+            .get("/", handle_root)
             .run(req, env)
             .await
     };
@@ -140,8 +111,7 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
 }
 
 /// Apply headers and timing consistently to normal, rejected, and HEAD
-/// responses. This keeps the early production-v2 gate behavior identical to a
-/// routed response without allowing the request to reach a v2 handler.
+/// responses, so early rejections look exactly like routed responses.
 fn finalize_response(
     mut response: Response,
     endpoint: &str,
@@ -177,46 +147,26 @@ fn is_preview_environment(env: &Env) -> bool {
         .is_some_and(|value| matches!(value.to_string().as_str(), "preview" | "smoke"))
 }
 
-/// V2 serving is fail-closed in production and always available to an
-/// isolated preview/smoke Worker. Only the exact string `true` opts a
-/// non-preview deployment back in.
-fn v2_serving_enabled(preview_isolated: bool, configured: Option<&str>) -> bool {
-    preview_isolated || configured == Some("true")
-}
-
 fn is_v2_path(path: &str) -> bool {
     path == "/v2" || path.starts_with("/v2/")
 }
 
-fn root_document(v2_serving_enabled: bool) -> &'static str {
-    if v2_serving_enabled {
-        concat!(
-            r#"{"name":"overture-geocoder","version":""#,
-            env!("CARGO_PKG_VERSION"),
-            r#"","endpoints":["/search","/reverse","/id/:id","/v2/forward","/v2/reverse","/v2/ids/:id"]}"#,
-        )
-    } else {
-        concat!(
-            r#"{"name":"overture-geocoder","version":""#,
-            env!("CARGO_PKG_VERSION"),
-            r#"","endpoints":["/search","/reverse","/id/:id"]}"#,
-        )
-    }
-}
+const ROOT_DOCUMENT: &str = concat!(
+    r#"{"name":"overture-geocoder","version":""#,
+    env!("CARGO_PKG_VERSION"),
+    r#"","endpoints":["/search","/reverse","/id/:id"]}"#,
+);
 
 fn handle_root(_: Request, _: RouteContext<std::rc::Rc<Context>>) -> Result<Response> {
-    Response::ok(root_document(false))
+    Response::ok(ROOT_DOCUMENT)
 }
 
-fn handle_root_with_v2(_: Request, _: RouteContext<std::rc::Rc<Context>>) -> Result<Response> {
-    Response::ok(root_document(true))
-}
-
+/// An isolated preview/smoke Worker serves only what its smoke needs. The one
+/// remaining smoke is the ID index smoke (`wrangler.id-smoke.toml`); any other
+/// preview configuration serves nothing.
 fn preview_path_allowed(path: &str, catalog_override: Option<&str>) -> bool {
-    if catalog_override == Some("smoketest-id/catalog.json") {
-        return path.strip_prefix("/id/").is_some_and(uuid_path_segment);
-    }
-    matches!(path, "/health" | "/v2/forward" | "/v2/reverse") || path.starts_with("/v2/ids/")
+    catalog_override == Some("smoketest-id/catalog.json")
+        && path.strip_prefix("/id/").is_some_and(uuid_path_segment)
 }
 
 fn uuid_path_segment(value: &str) -> bool {
@@ -235,12 +185,9 @@ fn request_endpoint(path: &str) -> &'static str {
     match path {
         "/search" => "search",
         "/reverse" => "reverse",
-        "/v2/forward" => "v2_forward",
-        "/v2/reverse" => "v2_reverse",
         "/health" => "health",
         "/" => "root",
         path if path.starts_with("/id/") => "id",
-        path if path.starts_with("/v2/ids/") => "v2_id",
         _ => "other",
     }
 }
@@ -288,8 +235,7 @@ fn preflight_response() -> Result<Response> {
 #[cfg(test)]
 mod tests {
     use super::{
-        format_server_timing, is_v2_path, preview_path_allowed, request_endpoint, root_document,
-        v2_serving_enabled,
+        format_server_timing, is_v2_path, preview_path_allowed, request_endpoint, ROOT_DOCUMENT,
     };
 
     #[test]
@@ -297,26 +243,14 @@ mod tests {
         assert_eq!(request_endpoint("/search"), "search");
         assert_eq!(request_endpoint("/reverse"), "reverse");
         assert_eq!(request_endpoint("/id/abc-123"), "id");
-        assert_eq!(request_endpoint("/v2/forward"), "v2_forward");
-        assert_eq!(request_endpoint("/v2/reverse"), "v2_reverse");
-        assert_eq!(request_endpoint("/v2/ids/abc-123"), "v2_id");
-        assert_eq!(request_endpoint("/v2/features/abc-123"), "other");
+        assert_eq!(request_endpoint("/v2/forward"), "other");
+        assert_eq!(request_endpoint("/v2/ids/abc-123"), "other");
         assert_eq!(request_endpoint("/unexpected"), "other");
     }
 
     #[test]
     fn formats_standard_total_duration_metric() {
         assert_eq!(format_server_timing(12.34), "total;dur=12.3");
-    }
-
-    #[test]
-    fn production_v2_serving_is_explicit_and_fail_closed() {
-        assert!(!v2_serving_enabled(false, None));
-        assert!(!v2_serving_enabled(false, Some("false")));
-        assert!(!v2_serving_enabled(false, Some("TRUE")));
-        assert!(v2_serving_enabled(false, Some("true")));
-        assert!(v2_serving_enabled(true, None));
-        assert!(v2_serving_enabled(true, Some("false")));
     }
 
     #[test]
@@ -338,29 +272,21 @@ mod tests {
 
     #[test]
     fn production_discovery_omits_paused_v2_routes() {
-        let production = root_document(false);
-        assert!(production.contains(r#""endpoints":["/search","/reverse","/id/:id"]"#));
-        assert!(!production.contains("/v2/"));
-
-        let enabled = root_document(true);
-        assert!(enabled.contains("/v2/forward"));
-        assert!(enabled.contains("/v2/reverse"));
-        assert!(enabled.contains("/v2/ids/:id"));
+        assert!(ROOT_DOCUMENT.contains(r#""endpoints":["/search","/reverse","/id/:id"]"#));
+        assert!(!ROOT_DOCUMENT.contains("/v2/"));
     }
 
     #[test]
-    fn v2_preview_exposes_only_candidate_health_and_required_v2_routes() {
-        for path in ["/health", "/v2/forward", "/v2/reverse", "/v2/ids/id"] {
-            assert!(preview_path_allowed(path, None));
-        }
+    fn preview_without_the_id_smoke_catalog_serves_nothing() {
         for path in [
             "/",
+            "/health",
             "/search",
             "/reverse",
-            "/id/id",
-            "/id",
-            "/v2/features/id",
-            "/unexpected",
+            "/id/00000000-0000-4000-8000-000000000000",
+            "/v2/forward",
+            "/v2/reverse",
+            "/v2/ids/id",
         ] {
             assert!(!preview_path_allowed(path, None));
         }

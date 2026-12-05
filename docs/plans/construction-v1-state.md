@@ -105,6 +105,14 @@ rechecks that state before planning or deleting.
 No additional construction-v1 execution is an active milestone unless this
 section is explicitly revised.
 
+**Implementation archived on main.** The v2 implementation (Worker v2 modules,
+`crates/geocoder-construction`, the construction/v2 scripts and their tests,
+and the disabled v2 workflows) was removed from `main` after the pause. The
+last commit that contains it is tagged `v2-paused-2026-09`; resume from that
+tag (`git checkout -b resume-v2 v2-paused-2026-09`). Everything below, and the
+dated docs in this directory, describe code that lives at that tag, not on
+`main`.
+
 ## Historical construction snapshot (frozen 2026-08-07)
 
 Everything below preserves the prior execution record. Present-tense words such

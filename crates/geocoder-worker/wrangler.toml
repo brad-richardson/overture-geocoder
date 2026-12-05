@@ -46,4 +46,3 @@ simple = { limit = 60, period = 60 }
 
 [vars]
 ENVIRONMENT = "production"
-ENABLE_V2_SERVING = "false"
