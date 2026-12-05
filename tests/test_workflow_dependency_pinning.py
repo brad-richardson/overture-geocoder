@@ -182,8 +182,8 @@ def test_cold_start_smoke_executes_the_worker_build_toolchain():
 
     # The install lines #243 broke.
     for line in (
-        "cargo install worker-build --version '^0.7' --locked",
-        "npm install --global wrangler@4.118.0",
+        "cargo install worker-build --version '^0.9' --locked",
+        "npm install --global wrangler@4.171.0",
     ):
         assert line in smoke, f"cold-start smoke no longer exercises: {line}"
 

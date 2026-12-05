@@ -10,7 +10,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 # Cloudflare Workers
-worker = "0.7"
+worker = "0.9"
 
 # Core geocoder with rusqlite (supports wasm32 in 0.38+)
 geocoder-core = { path = "../geocoder-core" }
@@ -25,12 +25,18 @@ sha2 = { workspace = true }
 futures = "0.3"
 
 # Parquet reading (snappy only, minimal features for wasm32)
-parquet = { version = "54", default-features = false, features = ["snap"] }
+parquet = { version = "60", default-features = false, features = ["snap"] }
 bytes = "1"
 
 # WASM compatibility
-getrandom = { version = "0.2", features = ["js"] }
 console_error_panic_hook = "0.1"
+
+# rusqlite 0.43's wasm32 SQLite (sqlite-wasm-rs 0.6) expects the host to supply
+# time, entropy, sleep and localtime imports. Its `wasm-bindgen` feature
+# provides them from the JS runtime; rusqlite does not forward the feature, so
+# enable it here and let Cargo unify it onto rusqlite's copy.
+[target.'cfg(all(target_family = "wasm", target_os = "unknown"))'.dependencies]
+sqlite-wasm-rs = { version = "0.6", default-features = false, features = ["wasm-bindgen"] }
 
 [dev-dependencies]
 wasm-bindgen-test = "0.3"

@@ -20,9 +20,9 @@ enabled = false
 # `A || B && C` is `(A || B) && C`: the build runs when the tool was already
 # there or was just installed, and is skipped -- non-zero -- when the install
 # itself fails. Keep this exact fallback synchronized with the deploy workflow:
-# worker-build 0.8.5 rejects this crate's worker 0.7.x dependency, while 0.7.5
-# declares worker >=0.7.0 and builds it.
-command = "command -v worker-build >/dev/null 2>&1 || cargo install -q --locked worker-build@0.7.5 && worker-build --release"
+# worker-build must match this crate's `worker` minor version (0.9), so pin it
+# exactly.
+command = "command -v worker-build >/dev/null 2>&1 || cargo install -q --locked worker-build@0.9.0 && worker-build --release"
 
 # CPU limit to prevent runaway requests
 [limits]

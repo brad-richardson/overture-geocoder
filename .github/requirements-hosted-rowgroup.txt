@@ -1,41 +1,13 @@
-numpy==2.3.5 \
-    --hash=sha256:8cba086a43d54ca804ce711b2a940b16e452807acebe7852ff327f1ecd49b0d4 \
-    --hash=sha256:3095bdb8dd297e5920b010e96134ed91d852d81d490e787beca7e35ae1d89cf7 \
-    --hash=sha256:612a95a17655e213502f60cfb9bf9408efdc9eb1d5f50535cc6eb365d11b42b5
-pyarrow==25.0.0 \
-    --hash=sha256:0222f0071d13313962a88d21bf28b80d355ac39d81bfa6ff3fe00eeaf748e4be \
-    --hash=sha256:244f98a595f70fa4fd35faa7508c4ae67e14a173397a4b3b49d2b3c360fb0062 \
-    --hash=sha256:149730a3d1f0fb59d663a0b8aa210adfd9c17c27cd94a0d143e60daea8320d4e
-duckdb==1.5.1 \
-    --hash=sha256:40c5220ec93790b18ec6278da9c6ac2608d997ee6d6f7cd44c5c3992764e8e71 \
-    --hash=sha256:ed6d23a3f806898e69c77430ebd8da0c79c219f97b9acbc9a29a653e09740c59 \
-    --hash=sha256:553c273a6a8f140adaa6da6a6135c7f95bdc8c2e5f95252fcdf9832d758e2141
-psutil==7.2.2 \
-    --hash=sha256:076a2d2f923fd4821644f5ba89f059523da90dc9014e85f8e45a5774ca5bc6f9 \
-    --hash=sha256:b0726cecd84f9474419d67252add4ac0cd9811b04d61123054b9fb6f57df6e9e
-# The S3/R2 client construction-v1 publishes and hydrates through
-# (scripts/r2_verified_store.py Boto3Store). It is here rather than left to the
-# `aws` CLI because `aws` v2 costs 0.339 s of CPU per invocation before it does
-# any work -- measured, ten runs of `aws --version`: wall 3.39 s, user 3.11 s +
-# sys 0.28 s. Finalize makes two calls per published object, so a planet address
-# slice at 65,751 objects is 131,502 invocations = 12.4 hours serial and still
-# ~3.1 hours at a 4-vCPU ceiling, against a 360-minute job timeout. That was the
-# top blocker for a planet dispatch.
+# Hash-pinned Python dependencies for the CI pipeline tests
+# (`pip install --only-binary=:all: --require-hashes`). Hashes cover the
+# CPython 3.11 manylinux wheels for x86_64 and aarch64.
 #
-# Every wheel below is `py3-none-any`, so these hashes are platform- and
-# interpreter-independent -- unlike numpy's above, which is why a local venv on
-# 3.12 has to skip --require-hashes while hosted runners on 3.11.14 do not.
-boto3==1.43.56 \
-    --hash=sha256:feb699d4ab241ef5c1b80bb58277be2aaad365cd4b672d7817e0bc59ee45131b
-botocore==1.43.56 \
-    --hash=sha256:aafc741f1b10f6fd63253eaf6ea029680c1ff436d87e1b8969d62aefa0c76976
-jmespath==1.1.0 \
-    --hash=sha256:a5663118de4908c91729bea0acadca56526eb2698e83de10cd116ae0f4e97c64
-python-dateutil==2.9.0.post0 \
-    --hash=sha256:a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427
-s3transfer==0.19.2 \
-    --hash=sha256:d8168eccca828cbb2cd573675333f3bddd254313a9c42494b84c76b539e8ba25
-six==1.17.0 \
-    --hash=sha256:4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274
-urllib3==2.7.0 \
-    --hash=sha256:9fb4c81ebbb1ce9531cce37674bbc6f1360472bc18ca9a553ede278ef7276897
+# DuckDB must stay >= 1.5: older versions write id-index Parquet the Worker's
+# positional/stats-based reader cannot use. Keep this version in lockstep with
+# every `pip install duckdb==` and DuckDB CLI download in .github/workflows/.
+#
+# The v2-only numpy/pyarrow/psutil/boto3 pins were removed with the v2
+# implementation (tag v2-paused-2026-09).
+duckdb==2.0.1 \
+    --hash=sha256:eb32b389d99d14cbbec4c110f58237c77eacefc65ef6f737619f413c97a91a77 \
+    --hash=sha256:dd8961476eb9e048d1e784eb6bad7aad39304d72b4e4fd8c021f1863b7ee6425

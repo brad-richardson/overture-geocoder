@@ -379,3 +379,67 @@ def test_committed_monaco_evidence_is_current():
     assert report["logical_equivalence_to_no_bbox_baseline"]["built_shards"][
         "router"
     ]["logical_contents_equal"]
+
+
+_SCAN_FILTERS_V1 = [
+    "country='MC'",
+    "bbox.xmax>=7.4 AND bbox.xmin<=7.5 AND bbox.ymax>=43.5 AND bbox.ymin<=43.7",
+]
+_SCAN_FILTERS_V2 = [
+    "(country = 'MC')",
+    "(bbox.xmax >= 7.4)",
+    "(bbox.xmin <= 7.5)",
+    "(bbox.ymax >= 43.5)",
+    "(bbox.ymin <= 43.7)",
+]
+
+
+@pytest.mark.parametrize(
+    "profile",
+    [
+        # DuckDB 1.x: operators under the root's "children", operator_* keys.
+        {
+            "children": [
+                {
+                    "operator_type": "UNGROUPED_AGGREGATE",
+                    "children": [
+                        {
+                            "operator_type": "TABLE_SCAN",
+                            "operator_name": "READ_PARQUET",
+                            "operator_rows_scanned": 23,
+                            "extra_info": {"Filters": _SCAN_FILTERS_V1},
+                        }
+                    ],
+                }
+            ]
+        },
+        # DuckDB 2.x: operator tree under a top-level "operator" list.
+        {
+            "query": {"sql": "SELECT count(*) ..."},
+            "operator": [
+                {
+                    "type": "RESULT_COLLECTOR",
+                    "name": "RESULT_COLLECTOR",
+                    "children": [
+                        {
+                            "type": "UNGROUPED_AGGREGATE",
+                            "name": "UNGROUPED_AGGREGATE",
+                            "children": [
+                                {
+                                    "type": "TABLE_SCAN",
+                                    "name": "READ_PARQUET",
+                                    "rows_scanned": 23,
+                                    "extra_info": {"Filters": _SCAN_FILTERS_V2},
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ],
+        },
+    ],
+    ids=["duckdb-1", "duckdb-2"],
+)
+def test_scan_node_and_filters_read_both_duckdb_profile_layouts(profile):
+    scan = smoke._scan_node(profile)
+    assert smoke._scan_filter_flags(scan) == (True, True)
