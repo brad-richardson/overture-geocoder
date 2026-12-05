@@ -1,55 +1,47 @@
 # Overture Geocoder - Project Guide
 
-Five things that are not derivable from the source. Everything else — layout,
-build commands, CI gates, commit style — read it from the repo.
+Things that are not derivable from the source. Everything else (layout, build
+commands, CI gates, commit style) can be read from the repo.
 
-## 1. Optimize for the next measured milestone
+## 1. The project is in v1 maintenance mode
 
-The objective is the shortest safe path to the next non-promoting planet-scale
-execution milestone for Places and Addresses. Work in this order:
+Places/address v2 was paused on 2026-09-02 (see the top section of
+`docs/plans/construction-v1-state.md`). Production is the v1 divisions
+geocoder: `/search`, `/reverse`, and `/id/:gers_id`. `/v2/*` returns 404.
+Forward search covers divisions only, so empty results for POIs or street
+addresses are expected, not a regression.
 
-1. A measured blocker that prevents the next execution rung.
-2. A defect that would corrupt output, make resume unsafe, invalidate the next
-   measurement, or waste a planet run.
-3. Everything else is recorded and deferred.
+Work in this order:
 
-Hygiene, speculative hardening, design completeness, and last-mile optimization
-are not active work while a measured planet blocker is open. "P1" is
-milestone-relative: a finding blocks only if it prevents or invalidates the next
-agreed milestone.
+1. Anything that breaks production or the monthly v1 release.
+2. Changes that cut maintenance or running cost.
+3. Everything else is recorded and deferred. Do not start v2 build, scale, or
+   search-quality work unless the user explicitly reopens v2.
 
-## 2. Read the state doc first
+## 2. How a v1 release happens
 
-`docs/plans/construction-v1-state.md` is the living operational snapshot. The
-dated docs in `docs/plans/` are point-in-time analyses; the state doc supersedes
-them where they disagree. Check it before touching construction-v1, and fold
-durable results back into it.
+- `rebuild-r2-shards.yml` runs on the 25th of each month. It picks the latest
+  Overture release from STAC, builds the forward/reverse shards and the GERS ID
+  index (~1h45m, mostly the ID index), verifies, and promotes `catalog.json`.
+  A scheduled run with no new Overture release since the serving build skips.
+- `retain-one-v1-copy.yml` runs daily. After `catalog.json` has been unchanged
+  for seven full days it prunes the predecessor generation, so R2 holds one
+  production copy.
+- `cold-start-smoke.yml` runs weekly. `/health` reports the build `version` and
+  the `overture_release` it came from.
 
-## 3. Use the fast loop, then jump straight to scale
+Version strings (`YYYY-MM-DD.N`) are build dates, not Overture release ids.
 
-`scripts/build_slice_inventory_v1.py` + `scripts/run_slice_construction_v1.py`
-run all five construction phases on real Overture data in ~13 seconds with no
-credentials. Nothing else in `scripts/` is that path.
+## 3. If v2 is ever resumed
 
-Use the cheapest rung that can falsify the current hypothesis, then advance:
-unit/contract tests → Monaco Places / Seattle Addresses slice → representative
-scale probe → non-promoting planet run. The small slice is a correctness gate,
-not planet-scale evidence — once it passes, stop expanding tests there when the
-open risk is RAM, disk, shard fan-out, object count, remote semantics, or wall
-time.
+Read `docs/plans/construction-v1-state.md` first; the dated docs in
+`docs/plans/` are point-in-time evidence that it supersedes. The address
+partition key (`address_key_hash` / `route_hash` / `hash_bucket`) and
+`MAXIMUM_HASH_BITS` are **FROZEN**, and the address map shuffle will not be
+ported (the fix is a range-owning reducer). See the "DEFERRED, do not lose"
+section of `docs/plans/2026-07-24-construction-v1-follow-ups.md`.
 
-## 4. The address map shuffle will NOT be ported
-
-Decided 2026-07-25. Address map output is already hash-clustered (`pack_id` is a
-row counter over `TOTAL_ORDER`, which begins `country, maximum_bucket` = the top
-16 bits of `route_hash`), so the shuffle buys little; the transport cost is
-whole-object hydration at reduce, not layout. The fix is a range-owning reducer.
-
-The address partition key (`address_key_hash` / `route_hash` / `hash_bucket`)
-and `MAXIMUM_HASH_BITS` are **FROZEN**. See the "DEFERRED, do not lose" section
-of `docs/plans/2026-07-24-construction-v1-follow-ups.md`.
-
-## 5. The Worker is wasm32 — some crates silently aren't
+## 4. The Worker is wasm32, and some crates silently aren't
 
 `crates/geocoder-worker` compiles to `wasm32-unknown-unknown`. The Cargo.toml
 shows the resulting feature flags but not why:
@@ -60,5 +52,3 @@ shows the resulting feature flags but not why:
   `from_bytes`/`deserialize`, not a bundled engine.
 
 Any dependency added here must compile to wasm32.
-</content>
-</invoke>

@@ -293,11 +293,14 @@ pub async fn handle_health(
 ) -> Result<Response> {
     let loader = ShardLoader::with_context(&ctx.env, ctx.data.clone())?;
     match loader.check_health().await {
-        Ok(version) => {
-            let json = serde_json::json!({
+        Ok(health) => {
+            let mut json = serde_json::json!({
                 "status": "ok",
-                "version": version,
+                "version": health.version,
             });
+            if let Some(release) = health.overture_release {
+                json["overture_release"] = serde_json::Value::String(release);
+            }
             let mut resp = Response::from_json(&json)?;
             resp.headers_mut()
                 .set("Content-Type", "application/json; charset=utf-8")?;
