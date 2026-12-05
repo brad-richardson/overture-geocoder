@@ -214,10 +214,27 @@ pub(crate) fn resolve_v2_catalog_key(
     Ok(key.to_string())
 }
 
+/// What `/health` reports about the serving build.
+#[derive(Debug)]
+pub(crate) struct HealthInfo {
+    pub(crate) version: String,
+    pub(crate) overture_release: Option<String>,
+}
+
+/// The Overture release recorded in a version's id-meta.json, if well-formed.
+fn overture_release_from_id_meta(meta: &serde_json::Value) -> Option<String> {
+    meta.get("overture_release")
+        .and_then(|value| value.as_str())
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+}
+
 impl ShardLoader {
     /// Health check: verify catalog, latest version, and that required
-    /// versioned assets exist. Response shape stays {"status":"ok","version":...}.
-    pub async fn check_health(&self) -> Result<String> {
+    /// versioned assets exist. Returns the latest build version and, when the
+    /// version's id-meta.json records it, the Overture release it was built
+    /// from (finalize requires that field, so every promoted build has it).
+    pub async fn check_health(&self) -> Result<HealthInfo> {
         let catalog = self.load_catalog().await?;
         let versions = get_ordered_versions(&catalog, &self.catalog_key);
         if versions.is_empty() {
@@ -246,9 +263,11 @@ impl ShardLoader {
         let id_meta_text = self
             .memoized_get_text(&id_meta_key, ID_INDEX_CACHE_TTL)
             .await?;
+        let mut overture_release = None;
         let has_id_meta = if let Some(ref text) = id_meta_text {
-            serde_json::from_str::<serde_json::Value>(text)
+            let meta = serde_json::from_str::<serde_json::Value>(text)
                 .map_err(|e| Error::RustError(format!("Invalid {}: {}", id_meta_key, e)))?;
+            overture_release = overture_release_from_id_meta(&meta);
             true
         } else {
             false
@@ -278,7 +297,10 @@ impl ShardLoader {
             )));
         }
 
-        Ok(latest)
+        Ok(HealthInfo {
+            version: latest,
+            overture_release,
+        })
     }
 
     pub(crate) async fn load_catalog(&self) -> Result<StacCatalog> {
@@ -479,6 +501,22 @@ pub(crate) fn collection_with_bboxes(rows: &[(&str, Option<[f64; 4]>)]) -> StacC
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn health_reads_overture_release_from_id_meta() {
+        let meta = serde_json::json!({"prefix_len": 3, "overture_release": "2026-11-18.0"});
+        assert_eq!(
+            overture_release_from_id_meta(&meta).as_deref(),
+            Some("2026-11-18.0")
+        );
+        for meta in [
+            serde_json::json!({"prefix_len": 3}),
+            serde_json::json!({"overture_release": ""}),
+            serde_json::json!({"overture_release": 7}),
+        ] {
+            assert_eq!(overture_release_from_id_meta(&meta), None);
+        }
+    }
 
     #[test]
     fn catalog_key_defaults_to_production_root() {
