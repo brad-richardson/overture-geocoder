@@ -104,9 +104,11 @@ impl ShardLoader {
             // Empty body is our negative-cache sentinel (real R2 objects are never empty)
             if bytes.is_empty() {
                 console_log!("Cache HIT (negative): {}", key);
+                self.metrics.edge_hit(0);
                 return Ok(None);
             }
             console_log!("Cache HIT: {}", key);
+            self.metrics.edge_hit(bytes.len());
             return Ok(Some(Bytes::from(bytes)));
         }
 
@@ -121,10 +123,12 @@ impl ShardLoader {
             // Bytes: the cache write below only bumps a refcount here; the
             // multi-MB body copy happens inside the deferred future.
             let bytes = Bytes::from(body.bytes().await?);
+            self.metrics.r2_read(bytes.len());
             self.cache_put_bytes_background(cache_key, bytes.clone(), ttl)
                 .await;
             return Ok(Some(bytes));
         }
+        self.metrics.r2_read(0);
 
         // Cache the negative result (empty body sentinel) with a short TTL to avoid
         // repeated R2 GETs for objects that don't exist yet during deployments
@@ -148,6 +152,7 @@ impl ShardLoader {
         let request = Request::new(&cache_key, Method::Get)?;
         if let Some(mut response) = self.cache.get(&request, false).await? {
             let bytes = response.bytes().await?;
+            self.metrics.edge_hit(bytes.len());
             if bytes.is_empty() {
                 return Ok(None);
             }
@@ -167,6 +172,7 @@ impl ShardLoader {
             .execute()
             .await?;
         let Some(obj) = obj else {
+            self.metrics.r2_read(0);
             self.cache_put_bytes_background(cache_key, Bytes::new(), NEGATIVE_CACHE_TTL)
                 .await;
             return Ok(None);
@@ -175,6 +181,7 @@ impl ShardLoader {
             .body()
             .ok_or_else(|| Error::RustError("Empty range body".into()))?;
         let bytes = Bytes::from(body.bytes().await?);
+        self.metrics.r2_read(bytes.len());
         if bytes.len() as u64 != length {
             return Err(Error::RustError(
                 "R2 range length differs from requested extent".into(),
@@ -242,6 +249,7 @@ impl ShardLoader {
         let request = Request::new(&cache_key, Method::Get)?;
         if let Some(mut response) = self.cache.get(&request, false).await? {
             let bytes = response.bytes().await?;
+            self.metrics.edge_hit(bytes.len());
             if bytes.is_empty() {
                 console_log!("Cache HIT (negative suffix): {}", key);
                 return Ok(None);
@@ -269,6 +277,7 @@ impl ShardLoader {
             Some(o) => o,
             None => {
                 // Negative cache
+                self.metrics.r2_read(0);
                 self.cache_put_bytes_background(cache_key, Bytes::new(), NEGATIVE_CACHE_TTL)
                     .await;
                 return Ok(None);
@@ -279,6 +288,7 @@ impl ShardLoader {
             .body()
             .ok_or_else(|| Error::RustError("Empty body on suffix read".into()))?;
         let tail_bytes = Bytes::from(body.bytes().await?);
+        self.metrics.r2_read(tail_bytes.len());
 
         // Store in cache: 8 bytes file_size + suffix bytes
         let mut cache_bytes = Vec::with_capacity(8 + tail_bytes.len());
@@ -308,6 +318,7 @@ impl ShardLoader {
         });
         if let Some((db, size)) = cached {
             console_log!("DB cache HIT: {}", shard_key);
+            self.metrics.db_cache_hit();
             return Ok((db, size));
         }
 
@@ -324,6 +335,7 @@ impl ShardLoader {
             ))
         })?);
         drop(shard_bytes);
+        self.metrics.db_loaded(size);
 
         DB_CACHE.with(|c| {
             let mut cache = c.borrow_mut();

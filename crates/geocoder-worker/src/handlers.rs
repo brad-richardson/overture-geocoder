@@ -64,7 +64,7 @@ fn parse_types_param(raw: Option<&String>) -> HashSet<String> {
 /// Search request handler.
 pub async fn handle_search(
     req: Request,
-    ctx: RouteContext<std::rc::Rc<Context>>,
+    ctx: RouteContext<crate::RequestState>,
 ) -> Result<Response> {
     let url = req.url()?;
     let params: std::collections::HashMap<String, String> = url
@@ -158,7 +158,7 @@ pub async fn handle_search(
 
 pub async fn handle_reverse(
     req: Request,
-    ctx: RouteContext<std::rc::Rc<Context>>,
+    ctx: RouteContext<crate::RequestState>,
 ) -> Result<Response> {
     let url = req.url()?;
     let params: std::collections::HashMap<String, String> = url
@@ -243,7 +243,7 @@ fn reverse_not_found_json(data_version: &str, routing: &ReverseRoutingDebug) -> 
 
 pub async fn handle_id_lookup(
     _req: Request,
-    ctx: RouteContext<std::rc::Rc<Context>>,
+    ctx: RouteContext<crate::RequestState>,
 ) -> Result<Response> {
     let gers_id = ctx
         .param("gers_id")
@@ -289,7 +289,7 @@ pub async fn handle_id_lookup(
 
 pub async fn handle_health(
     _req: Request,
-    ctx: RouteContext<std::rc::Rc<Context>>,
+    ctx: RouteContext<crate::RequestState>,
 ) -> Result<Response> {
     let loader = ShardLoader::with_context(&ctx.env, ctx.data.clone())?;
     match loader.check_health().await {
