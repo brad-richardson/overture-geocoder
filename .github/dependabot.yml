@@ -1,0 +1,38 @@
+# Routine version updates: one grouped PR per ecosystem, monthly.
+# Security updates are enabled separately in the repository settings and are
+# not limited by this schedule.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /crates
+    schedule:
+      interval: monthly
+    groups:
+      cargo:
+        patterns: ["*"]
+
+  - package-ecosystem: npm
+    directory: /clients/js
+    schedule:
+      interval: monthly
+    groups:
+      npm:
+        patterns: ["*"]
+
+  - package-ecosystem: pip
+    directories:
+      - /clients/python
+      - /.github
+    schedule:
+      interval: monthly
+    groups:
+      pip:
+        patterns: ["*"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
