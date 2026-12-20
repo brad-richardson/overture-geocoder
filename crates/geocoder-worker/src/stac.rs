@@ -12,6 +12,9 @@ use std::rc::Rc;
 
 use worker::*;
 
+use crate::telemetry::RequestMetrics;
+use crate::RequestState;
+
 pub(crate) mod cache;
 pub(crate) mod catalog;
 pub(crate) mod forward;
@@ -43,6 +46,8 @@ pub struct ShardLoader {
     /// Execution context for background cache writes via waitUntil.
     /// When absent, cache writes happen inline (slower, but correct).
     ctx: Option<Rc<Context>>,
+    /// Per-request cache/R2 counters for privacy-preserving telemetry.
+    metrics: Rc<RequestMetrics>,
 }
 
 impl ShardLoader {
@@ -62,14 +67,16 @@ impl ShardLoader {
             cache,
             catalog_key,
             ctx: None,
+            metrics: Rc::default(),
         })
     }
 
     /// Create a loader that performs cache writes in the background via
     /// `waitUntil`, keeping multi-MB cache.put calls off the critical path.
-    pub fn with_context(env: &Env, ctx: Rc<Context>) -> Result<Self> {
+    pub fn with_context(env: &Env, state: RequestState) -> Result<Self> {
         let mut loader = Self::new(env)?;
-        loader.ctx = Some(ctx);
+        loader.ctx = Some(state.ctx);
+        loader.metrics = state.metrics;
         Ok(loader)
     }
 }

@@ -44,5 +44,12 @@ type = "ratelimit"
 namespace_id = "1001"
 simple = { limit = 60, period = 60 }
 
+# Privacy-preserving request telemetry (see src/telemetry.rs): one data point
+# per request holding only fixed labels and counters. No query text,
+# coordinates, IDs, paths, IP addresses, or raw user agents are written.
+[[analytics_engine_datasets]]
+binding = "TELEMETRY"
+dataset = "geocoder_requests"
+
 [vars]
 ENVIRONMENT = "production"

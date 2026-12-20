@@ -144,6 +144,7 @@ impl ShardLoader {
             });
             if let Some(db) = cached {
                 console_log!("Router cache HIT: {}", key);
+                self.metrics.db_cache_hit();
                 return Ok(Some(db));
             }
 
@@ -153,6 +154,7 @@ impl ShardLoader {
                     Error::RustError(format!("Failed to open router {}: {}", key, e))
                 })?);
                 drop(bytes);
+                self.metrics.db_loaded(size);
                 ROUTER_CACHE.with(|c| {
                     let mut cache = c.borrow_mut();
                     if !cache.iter().any(|(k, _, _)| k == &key) {

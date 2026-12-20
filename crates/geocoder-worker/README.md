@@ -24,6 +24,9 @@ public API reference and `SPEC.md` for architecture details.
 - Rate limiting (60 req/min per IP) and privacy-safe request timing
   (`Server-Timing`; fixed endpoint-class messages are live-tail only because
   persistent Workers Logs are disabled in production)
+- Privacy-preserving telemetry (Workers Analytics Engine, dataset
+  `geocoder_requests`): one data point per request with fixed labels and
+  cache/R2 counters only. See [Telemetry](#telemetry)
 
 ## Development
 
@@ -66,6 +69,37 @@ Summary:
 
 `docs/api-v2.md` documents the paused v2 contract. Those routes return 404;
 the implementation lives at tag `v2-paused-2026-09`.
+
+## Telemetry
+
+Each request writes one Analytics Engine data point (`src/telemetry.rs` holds
+the column layout). It contains the endpoint class, method class, a client
+class derived from the `User-Agent` (`browser`, `script`, `bot`, `monitor`,
+`other`, `none`), country, Cloudflare location, network ASN, HTTP status,
+total time, and counts/bytes of shard deserializes, edge-cache hits, and R2
+reads. It never contains query text, coordinates, GERS IDs, paths, IP
+addresses, or raw user agents. Preview/smoke Workers have no binding and write
+nothing.
+
+The Workers clock only advances on I/O, so CPU per phase cannot be timed
+in-process; shard deserialize counts and bytes are the CPU proxy.
+
+Query it with the Analytics Engine SQL API (token needs Account Analytics
+read):
+
+```bash
+curl -sS "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/analytics_engine/sql" \
+  -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+  --data "SELECT blob1 AS endpoint, blob3 AS client,
+            SUM(_sample_interval) AS requests,
+            SUM(_sample_interval * double2) / SUM(_sample_interval) AS mean_ms,
+            SUM(_sample_interval * double4) AS shard_deserializes,
+            SUM(_sample_interval * double5) AS deserialized_bytes,
+            SUM(_sample_interval * double8) AS r2_reads
+          FROM geocoder_requests
+          WHERE timestamp > NOW() - INTERVAL '1' DAY
+          GROUP BY endpoint, client ORDER BY requests DESC"
+```
 
 ## Architecture
 

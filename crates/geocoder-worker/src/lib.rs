@@ -6,12 +6,68 @@ use worker::*;
 
 mod handlers;
 mod stac;
+mod telemetry;
+
+use std::rc::Rc;
+
+use telemetry::{RequestLabels, RequestMetrics};
+
+/// Router data: the execution context (for background cache writes via
+/// `waitUntil`) and this request's telemetry counters.
+#[derive(Clone)]
+pub struct RequestState {
+    pub(crate) ctx: Rc<Context>,
+    pub(crate) metrics: Rc<RequestMetrics>,
+}
 
 #[event(fetch)]
 async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
     let started_at = Date::now().as_millis();
     console_error_panic_hook::set_once();
 
+    // Capture telemetry inputs before the request and env move into the
+    // router. A missing binding (preview/smoke Workers) disables telemetry.
+    let dataset = env.analytics_engine(telemetry::TELEMETRY_BINDING).ok();
+    let labels = dataset.as_ref().map(|_| request_labels(&req));
+    let metrics = Rc::new(RequestMetrics::default());
+
+    let result = handle_request(req, env, ctx, Rc::clone(&metrics), started_at).await;
+
+    if let (Some(dataset), Some(labels)) = (dataset, labels) {
+        // An `Err` here surfaces to the client as a runtime 500.
+        let status = result.as_ref().map_or(500, Response::status_code);
+        let total_ms = Date::now().as_millis().saturating_sub(started_at) as f64;
+        telemetry::record(&dataset, &labels, &metrics, status, total_ms);
+    }
+    result
+}
+
+/// Fixed labels and coarse network attributes for telemetry. Reads the path
+/// and `User-Agent` only to reduce them to a class; neither is stored.
+fn request_labels(req: &Request) -> RequestLabels {
+    let endpoint = req
+        .url()
+        .map(|url| request_endpoint(url.path()))
+        .unwrap_or("other");
+    let user_agent = req.headers().get("User-Agent").ok().flatten();
+    let cf = req.cf();
+    RequestLabels {
+        endpoint,
+        method: telemetry::method_class(req.method().as_ref()),
+        client: telemetry::client_class(user_agent.as_deref()),
+        country: telemetry::country_label(cf.and_then(|cf| cf.country())),
+        colo: telemetry::colo_label(cf.map(|cf| cf.colo())),
+        asn: cf.and_then(|cf| cf.asn()).unwrap_or(0),
+    }
+}
+
+async fn handle_request(
+    req: Request,
+    env: Env,
+    ctx: Context,
+    metrics: Rc<RequestMetrics>,
+    started_at: u64,
+) -> Result<Response> {
     // The explicit log message contains only a fixed endpoint class. Production
     // Workers Logs persistence is disabled because Cloudflare can enrich even
     // a fixed custom message with raw request URL metadata.
@@ -82,10 +138,13 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
 
     // Context rides along as router data so handlers can schedule
     // background cache writes via waitUntil.
-    let router = Router::with_data(std::rc::Rc::new(ctx))
-        .get_async("/search", handlers::handle_search)
-        .get_async("/reverse", handlers::handle_reverse)
-        .get_async("/id/:gers_id", handlers::handle_id_lookup);
+    let router = Router::with_data(RequestState {
+        ctx: Rc::new(ctx),
+        metrics,
+    })
+    .get_async("/search", handlers::handle_search)
+    .get_async("/reverse", handlers::handle_reverse)
+    .get_async("/id/:gers_id", handlers::handle_id_lookup);
 
     let result = if preview_isolated {
         router.run(req, env).await
@@ -157,7 +216,7 @@ const ROOT_DOCUMENT: &str = concat!(
     r#"","endpoints":["/search","/reverse","/id/:id"]}"#,
 );
 
-fn handle_root(_: Request, _: RouteContext<std::rc::Rc<Context>>) -> Result<Response> {
+fn handle_root(_: Request, _: RouteContext<RequestState>) -> Result<Response> {
     Response::ok(ROOT_DOCUMENT)
 }
 
