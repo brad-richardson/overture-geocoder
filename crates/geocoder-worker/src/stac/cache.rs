@@ -31,8 +31,14 @@ const NEGATIVE_CACHE_TTL: u64 = 30; // 30 seconds - avoids hammering R2 for miss
 // Isolate-level (in-memory) cache limits. Workers isolates persist across
 // requests; keeping deserialized shard databases in memory lets warm
 // requests skip the Cache API round trip and the SQLite deserialize copy.
+//
+// The byte budget is the real memory bound (isolates have 128 MB, and wasm
+// linear memory never shrinks, so it is kept well under half). The entry cap
+// only stops the Vec scans from growing: most country shards are 0.1-2 MB, so
+// the old cap of 4 evicted long before the byte budget mattered, and a single
+// search touches HEAD plus one or two country shards.
 const DB_CACHE_MAX_BYTES: usize = 48 * 1024 * 1024;
-const DB_CACHE_MAX_ENTRIES: usize = 4;
+const DB_CACHE_MAX_ENTRIES: usize = 32;
 // Catalog/collection JSON memo TTL. Short: this bounds how stale the
 // version pointer can be within one isolate.
 pub(crate) const TEXT_MEMO_TTL_MS: u64 = 60_000;
