@@ -1,0 +1,402 @@
+//! One tokenizer for both build and query, so the two can never disagree.
+
+use unicode_normalization::char::is_combining_mark;
+use unicode_normalization::UnicodeNormalization;
+
+/// Scripts written without spaces between words: indexed as character bigrams
+/// so any substring of two or more characters is searchable.
+fn is_unspaced_script(character: char) -> bool {
+    matches!(character as u32,
+        0x0E00..=0x0E7F      // Thai
+        | 0x0E80..=0x0EFF    // Lao
+        | 0x1000..=0x109F    // Myanmar
+        | 0x1780..=0x17FF    // Khmer
+        | 0x3040..=0x30FF    // Hiragana, Katakana
+        | 0x3400..=0x4DBF    // CJK extension A
+        | 0x4E00..=0x9FFF    // CJK unified
+        | 0xF900..=0xFAFF    // CJK compatibility
+        | 0x20000..=0x2FA1F  // CJK extensions B+
+    )
+}
+
+/// Letters NFKD leaves intact but users type as plain ASCII.
+fn fold_letter(character: char, out: &mut String) {
+    match character {
+        'ø' => out.push('o'),
+        'ł' => out.push('l'),
+        'đ' | 'ð' => out.push('d'),
+        'ı' => out.push('i'),
+        'æ' => out.push_str("ae"),
+        'œ' => out.push_str("oe"),
+        'ß' => out.push_str("ss"),
+        'þ' => out.push_str("th"),
+        'ς' => out.push('σ'),
+        other => out.push(other),
+    }
+}
+
+/// Whether a token came from a script written without spaces (it is then a
+/// character n-gram, not a word).
+pub fn is_gram(token: &str) -> bool {
+    token.chars().next().is_some_and(is_unspaced_script)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Side {
+    Index,
+    Query,
+}
+
+/// Tokens a record is indexed under.
+///
+/// NFKD, lowercase, combining marks dropped, a few undecomposable Latin
+/// letters folded. Apostrophes join rather than split ("McDonald's" is
+/// `mcdonalds`), and "&" and the word "and" both vanish, so the corpus
+/// spelling and the typed spelling of a name produce the same tokens. A run
+/// of single letters ("G.a.m.o", "H&M") is also indexed joined (`gamo`,
+/// `hm`). Unspaced scripts are indexed as character bigrams and trigrams.
+pub fn tokenize(value: &str) -> Vec<String> {
+    tokens_for(value, Side::Index)
+}
+
+/// Tokens a query asks for: the most selective form of each piece. A run of
+/// single letters becomes only its joined form, and an unspaced run of three
+/// or more characters becomes only its trigrams. Every token returned here is
+/// one `tokenize` would have indexed for the same text.
+pub fn tokenize_query(value: &str) -> Vec<String> {
+    tokens_for(value, Side::Query)
+}
+
+fn tokens_for(value: &str, side: Side) -> Vec<String> {
+    let mut folded = String::with_capacity(value.len());
+    for character in value.nfkd().flat_map(char::to_lowercase) {
+        if is_combining_mark(character) || matches!(character, '\'' | '\u{2019}' | '\u{02BC}') {
+            continue;
+        }
+        fold_letter(character, &mut folded);
+    }
+    // First pass: words and unspaced runs, in order.
+    enum Piece {
+        Word(String),
+        Run(Vec<char>),
+    }
+    let mut pieces: Vec<Piece> = Vec::new();
+    let mut word = String::new();
+    let mut run: Vec<char> = Vec::new();
+    for character in folded.chars() {
+        if is_unspaced_script(character) {
+            if !word.is_empty() {
+                pieces.push(Piece::Word(std::mem::take(&mut word)));
+            }
+            run.push(character);
+        } else {
+            if !run.is_empty() {
+                pieces.push(Piece::Run(std::mem::take(&mut run)));
+            }
+            if character.is_alphanumeric() {
+                word.push(character);
+            } else if !word.is_empty() {
+                pieces.push(Piece::Word(std::mem::take(&mut word)));
+            }
+        }
+    }
+    if !word.is_empty() {
+        pieces.push(Piece::Word(word));
+    }
+    if !run.is_empty() {
+        pieces.push(Piece::Run(run));
+    }
+
+    let mut tokens: Vec<String> = Vec::new();
+    let mut singles: Vec<String> = Vec::new();
+    let flush_singles = |singles: &mut Vec<String>, tokens: &mut Vec<String>| {
+        match singles.len() {
+            0 => {}
+            1 => tokens.push(singles[0].clone()),
+            _ => {
+                if side == Side::Index {
+                    tokens.extend(singles.iter().cloned());
+                }
+                tokens.push(singles.concat());
+            }
+        }
+        singles.clear();
+    };
+    for piece in pieces {
+        match piece {
+            Piece::Word(word) if word.chars().count() == 1 => singles.push(word),
+            Piece::Word(word) => {
+                flush_singles(&mut singles, &mut tokens);
+                tokens.push(word);
+            }
+            Piece::Run(run) => {
+                flush_singles(&mut singles, &mut tokens);
+                match run.len() {
+                    1 => tokens.push(run[0].to_string()),
+                    2 => tokens.push(run.iter().collect()),
+                    _ => {
+                        if side == Side::Index {
+                            tokens
+                                .extend(run.windows(2).map(|pair| pair.iter().collect::<String>()));
+                        }
+                        tokens.extend(
+                            run.windows(3)
+                                .map(|triple| triple.iter().collect::<String>()),
+                        );
+                    }
+                }
+            }
+        }
+    }
+    flush_singles(&mut singles, &mut tokens);
+    if tokens.len() > 1 {
+        tokens.retain(|token| token != "and");
+    }
+    // "Main St" and "Main Street" are one name. A query asks for the short
+    // form only; a record is indexed under both, so the long form can still
+    // be completed by typeahead and corrected as a typo.
+    let mut folded = Vec::with_capacity(tokens.len());
+    for token in tokens {
+        match abbreviation(&token) {
+            Some(short) => {
+                if side == Side::Index {
+                    folded.push(token);
+                }
+                folded.push(short.to_string());
+            }
+            None => folded.push(token),
+        }
+    }
+    folded
+}
+
+/// The usual short form of a street-type word (and of "saint" and "mount",
+/// which meet the same abbreviations in names).
+fn abbreviation(token: &str) -> Option<&'static str> {
+    Some(match token {
+        "street" | "strasse" | "straße" => "st",
+        "saint" => "st",
+        "avenue" | "avenida" => "ave",
+        "road" => "rd",
+        "drive" => "dr",
+        "boulevard" => "blvd",
+        "lane" => "ln",
+        "court" => "ct",
+        "place" => "pl",
+        "highway" => "hwy",
+        "square" => "sq",
+        "terrace" => "ter",
+        "parkway" => "pkwy",
+        "circle" => "cir",
+        "mount" => "mt",
+        _ => return None,
+    })
+}
+
+/// Whether the text ends inside a word (no trailing separator), i.e. the last
+/// token may be an unfinished prefix.
+pub fn ends_mid_word(value: &str) -> bool {
+    value.chars().last().is_some_and(char::is_alphanumeric)
+}
+
+/// Stable 64-bit hash (FNV-1a with a final mix). Stored in the index, so it
+/// must never change without a rebuild.
+pub fn hash64(value: &str) -> u64 {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for byte in value.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    hash ^= hash >> 33;
+    hash = hash.wrapping_mul(0xff51afd7ed558ccd);
+    hash ^ (hash >> 33)
+}
+
+/// The three Bloom bits a token sets in a 64-bit name signature.
+pub fn signature_bits(token: &str) -> u64 {
+    let hash = hash64(token);
+    (1 << (hash & 63)) | (1 << ((hash >> 6) & 63)) | (1 << ((hash >> 12) & 63))
+}
+
+/// First `count` characters of a token, or `None` if it is shorter.
+pub fn char_prefix(token: &str, count: usize) -> Option<&str> {
+    let mut indices = token.char_indices();
+    match indices.nth(count) {
+        Some((end, _)) => Some(&token[..end]),
+        None => (token.chars().count() == count).then_some(token),
+    }
+}
+
+/// The bit a token's first two characters set in the 32-bit prefix signature.
+pub fn prefix2_bit(token: &str) -> u32 {
+    char_prefix(token, 2).map_or(0, |prefix| 1 << (hash64(prefix) >> 20 & 31))
+}
+
+/// The bit a token's first three characters set in the prefix signature.
+pub fn prefix3_bit(token: &str) -> u32 {
+    char_prefix(token, 3).map_or(0, |prefix| 1 << (hash64(prefix) >> 28 & 31))
+}
+
+/// Dictionary key of the list of records with a name word starting with
+/// these three characters.
+pub fn prefix3_term(token: &str) -> Option<String> {
+    char_prefix(token, 3).map(|prefix| format!("\u{1}{prefix}"))
+}
+
+/// Dictionary key of the list of records whose name has these two words
+/// side by side. A name made only of common words ("Best Breakfast Inc") has
+/// no rare word to drive from, but its word pairs are rare.
+pub fn pair_term(left: &str, right: &str) -> String {
+    format!("\u{3}{left} {right}")
+}
+
+/// Whether a dictionary term is a real word (not a prefix or pair list key).
+pub fn is_word_term(term: &str) -> bool {
+    !term.starts_with(['\u{1}', '\u{2}', '\u{3}']) && !is_gram(term)
+}
+
+/// The token itself and every single-character deletion of it: two tokens
+/// within one edit (insert, delete, substitute, or adjacent swap) of each
+/// other always share at least one of these.
+pub fn deletion_keys(token: &str) -> Vec<u64> {
+    let characters: Vec<char> = token.chars().collect();
+    let mut keys = vec![hash64(token)];
+    for skip in 0..characters.len() {
+        let variant: String = characters
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| *index != skip)
+            .map(|(_, character)| *character)
+            .collect();
+        keys.push(hash64(&variant));
+    }
+    keys.sort_unstable();
+    keys.dedup();
+    keys
+}
+
+/// 16-bit hash of a region code's suffix ("ma" of US-MA), as stored in a
+/// division's entry. Never zero.
+pub fn region_code_hash(suffix: &str) -> u16 {
+    ((hash64(&suffix.to_lowercase()) >> 24) as u16).max(1)
+}
+
+/// 8-bit hash of a country code, as stored in every entry. Never zero.
+pub fn country_code_hash(code: &str) -> u8 {
+    ((hash64(&code.to_lowercase()) >> 40) as u8).max(1)
+}
+
+/// 64-bit key of a locality's token sequence in the locality directory.
+pub fn locality_key(tokens: &[String]) -> u64 {
+    hash64(&tokens.join(" "))
+}
+
+/// 16-bit hash of a locality's token sequence. Zero means "no locality".
+pub fn locality_hash(tokens: &[String]) -> u16 {
+    if tokens.is_empty() {
+        return 0;
+    }
+    let hash = (hash64(&tokens.join(" ")) >> 16) as u16;
+    hash.max(1)
+}
+
+/// Damerau-Levenshtein distance, or `None` once it exceeds `limit`.
+pub fn edit_distance_within(left: &str, right: &str, limit: usize) -> Option<usize> {
+    let a: Vec<char> = left.chars().collect();
+    let b: Vec<char> = right.chars().collect();
+    if a.len().abs_diff(b.len()) > limit {
+        return None;
+    }
+    let mut previous2: Vec<usize> = vec![0; b.len() + 1];
+    let mut previous: Vec<usize> = (0..=b.len()).collect();
+    for i in 1..=a.len() {
+        let mut current = vec![i; b.len() + 1];
+        for j in 1..=b.len() {
+            let cost = usize::from(a[i - 1] != b[j - 1]);
+            let mut best = (previous[j] + 1)
+                .min(current[j - 1] + 1)
+                .min(previous[j - 1] + cost);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                best = best.min(previous2[j - 2] + 1);
+            }
+            current[j] = best;
+        }
+        previous2 = previous;
+        previous = current;
+    }
+    let distance = previous[b.len()];
+    (distance <= limit).then_some(distance)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn typed_and_corpus_spellings_agree() {
+        assert_eq!(tokenize("McDonald's"), tokenize("mcdonalds"));
+        assert_eq!(
+            tokenize("Bed Bath & Beyond"),
+            tokenize("bed bath and beyond")
+        );
+        assert_eq!(tokenize("Ørsted"), tokenize("orsted"));
+        assert_eq!(tokenize("Škoda Muzeum"), vec!["skoda", "muzeum"]);
+        assert_eq!(tokenize("Monte-Carlo"), vec!["monte", "carlo"]);
+    }
+
+    #[test]
+    fn unspaced_scripts_become_bigrams() {
+        assert_eq!(
+            tokenize_query("東京タワー"),
+            vec!["東京タ", "京タワ", "タワー"]
+        );
+        assert_eq!(tokenize("東京タワー").len(), 4 + 3);
+        for token in tokenize_query("なごみ屋 岡崎市") {
+            assert!(tokenize("なごみ屋 岡崎市").contains(&token));
+        }
+    }
+
+    #[test]
+    fn single_letters_are_also_joined() {
+        assert_eq!(tokenize_query("G.a.m.o"), vec!["gamo"]);
+        assert_eq!(tokenize_query("H&M"), vec!["hm"]);
+        assert!(tokenize("H&M").contains(&"hm".to_string()));
+        assert_eq!(
+            tokenize_query("Vitamin C Shop"),
+            vec!["vitamin", "c", "shop"]
+        );
+    }
+
+    #[test]
+    fn street_types_meet_their_abbreviations() {
+        assert_eq!(tokenize_query("Main Street"), tokenize_query("main st"));
+        assert_eq!(tokenize("Main Street"), vec!["main", "street", "st"]);
+        assert_eq!(tokenize_query("Saint Mary's"), tokenize_query("St. Marys"));
+    }
+
+    #[test]
+    fn one_edit_shares_a_deletion_key() {
+        for (typed, real) in [
+            ("eudgo", "edugo"),
+            ("kosk", "kiosk"),
+            ("filgo", "filho"),
+            ("hytco", "hutco"),
+        ] {
+            let typed_keys = deletion_keys(typed);
+            assert!(
+                deletion_keys(real)
+                    .iter()
+                    .any(|key| typed_keys.contains(key)),
+                "{typed}"
+            );
+        }
+    }
+
+    #[test]
+    fn edit_distance_counts_a_swap_as_one() {
+        assert_eq!(edit_distance_within("eudgo", "edugo", 1), Some(1));
+        assert_eq!(edit_distance_within("kosk", "kiosk", 1), Some(1));
+        assert_eq!(edit_distance_within("filgo", "filho", 1), Some(1));
+        assert_eq!(edit_distance_within("abcdef", "abxyef", 1), None);
+    }
+}
