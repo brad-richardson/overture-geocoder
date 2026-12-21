@@ -221,3 +221,53 @@ reproduces the hosted failure by DEFAULT rather than silently diverging.
 1.4 M FEWER -- yet its head is 5.54 GB against production's 5.14 GB, about 7.7%
 LARGER. Fewer places and a bigger head is not self-explanatory and should be
 understood before the release move is committed to, not after.
+
+## Serving a local build for search-quality evaluation
+
+Added 2026-12-21. The point is to score a ranking or index change without a
+deploy: `crates/geocoder-local` is a small native HTTP server that runs the
+Worker's own free-text `/v2/forward` code against files on disk.
+
+What is the same as production: tokenizing, the head, routed and phrase lanes,
+locality inference, scoring, and the cross-lane merge with divisions — it is
+the same Rust, compiled natively. What differs: storage is plain file reads
+(no R2, no Cache API), release admission is skipped (the build is named on the
+command line, so there is no catalog, release manifest, or readiness hashing),
+and there is no CPU limit. Latency from it is not representative; the
+`X-Storage-Reads` / `X-Storage-Bytes` response headers are the cost proxy.
+Structured address lookup and `/v2/reverse` are not served.
+
+One-time setup, the divisions core (about 150 MB without the ID index): copy
+`<version>/` minus `id-index/` from the production bucket into the serving
+root, keeping the keys as paths.
+
+Per build:
+
+```bash
+# 1. finalize + promote the finished build into the serving root (files only)
+PYTHON=.venv/bin/python scripts/local_serving_tree.sh \
+    /mnt/share/overture-local/planet-1216 2026-12-16.0 slice-2026-12-20.0 \
+    /mnt/share/overture-local/serve-root
+
+# 2. serve it
+cargo build --release -p geocoder-local --manifest-path crates/Cargo.toml
+crates/target/release/geocoder-local \
+    --root /mnt/share/overture-local/serve-root --core-version 2026-11-25.0 \
+    --places-routing slice-2026-12-20.0/families/places/routing.json \
+    --overture-release 2026-12-16.0 --build local-1216
+
+# 3. score it (no pacing needed against loopback)
+.venv/bin/python scripts/benchmark_v2_forward.py run \
+    --cases benchmarks/forward-eval-cases-v2.json \
+    --base-url http://127.0.0.1:8799 --interval 0 --skip-builtin \
+    --output /tmp/eval.json
+```
+
+A code-only change (scoring, lane logic) needs only a rebuild of step 2 and a
+rerun of step 3: seconds, against a build that already exists.
+
+The broad test set is `benchmarks/forward-eval-cases-v2.json`, built by
+`benchmarks/probes/2026-12-21-build-forward-eval-v2.py`. It is sampled from the
+corpus and scored by GERS id, so it measures retrieval and ranking of records
+the index holds, not source coverage. The independently sourced frozen sets
+keep the coverage question.

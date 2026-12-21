@@ -81,10 +81,10 @@ impl ShardLoader {
                     })
                 }
                 Ok(None) => {
-                    console_log!("No result in country {} reverse shard", country);
+                    geo_log!("No result in country {} reverse shard", country);
                 }
                 Err(e) => {
-                    console_log!(
+                    geo_log!(
                         "Warning: country reverse shard {} unavailable: {:?}",
                         country,
                         e

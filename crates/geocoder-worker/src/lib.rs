@@ -4,6 +4,40 @@
 
 use worker::*;
 
+/// Diagnostic logging: the Workers console in production. Native builds
+/// (tests and the local evaluation harness) have no console, and calling the
+/// `worker` macro there panics, so it compiles to a no-op instead.
+#[cfg(target_arch = "wasm32")]
+macro_rules! geo_log {
+    ($($t:tt)*) => { worker::console_log!($($t)*) };
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+macro_rules! geo_log {
+    ($($t:tt)*) => {{
+        if false {
+            let _ = format!($($t)*);
+        }
+    }};
+}
+
+/// Milliseconds since the Unix epoch, from the Workers clock in production
+/// and the system clock natively.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn now_millis() -> u64 {
+    Date::now().as_millis()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn now_millis() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_millis() as u64)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod local;
+
 mod address;
 mod address_construction_v1;
 mod address_pages;
@@ -256,7 +290,7 @@ fn add_timing(response: &mut Response, endpoint: &str, started_at_ms: u64) -> Re
     response
         .headers_mut()
         .set("Server-Timing", &format_server_timing(total_ms))?;
-    console_log!(
+    geo_log!(
         "request endpoint={} status={} total_ms={:.1}",
         endpoint,
         response.status_code(),

@@ -13,6 +13,8 @@ use std::rc::Rc;
 use worker::*;
 
 pub(crate) mod cache;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod cache_native;
 pub(crate) mod catalog;
 pub(crate) mod forward;
 pub(crate) mod id_index;
@@ -33,6 +35,7 @@ pub(crate) fn not_found(what: impl std::fmt::Display) -> Error {
 }
 
 /// Loads and caches shards from R2 with edge caching via Cache API.
+#[cfg(target_arch = "wasm32")]
 pub struct ShardLoader {
     bucket: Bucket,
     cache: Cache,
@@ -48,6 +51,7 @@ pub struct ShardLoader {
     ctx: Option<Rc<Context>>,
 }
 
+#[cfg(target_arch = "wasm32")]
 impl ShardLoader {
     pub fn new(env: &Env) -> Result<Self> {
         let bucket = env.bucket("SHARDS_BUCKET")?;
@@ -83,7 +87,39 @@ impl ShardLoader {
         loader.ctx = Some(ctx);
         Ok(loader)
     }
+}
 
+/// Native stand-in: the same read API served from a directory whose layout
+/// mirrors the bucket's object keys. No edge cache; see `cache_native`.
+#[cfg(not(target_arch = "wasm32"))]
+pub struct ShardLoader {
+    pub(crate) local_root: std::path::PathBuf,
+    catalog_key: String,
+    v2_catalog_key: String,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl ShardLoader {
+    pub fn new(_env: &Env) -> Result<Self> {
+        Err(Error::RustError(
+            "the Workers shard loader is unavailable in native builds".into(),
+        ))
+    }
+
+    pub fn with_context(env: &Env, _ctx: Rc<Context>) -> Result<Self> {
+        Self::new(env)
+    }
+
+    pub(crate) fn local(root: std::path::PathBuf) -> Self {
+        Self {
+            local_root: root,
+            catalog_key: "catalog.json".into(),
+            v2_catalog_key: "v2/catalog.json".into(),
+        }
+    }
+}
+
+impl ShardLoader {
     pub(crate) fn v2_catalog_key(&self) -> &str {
         &self.v2_catalog_key
     }

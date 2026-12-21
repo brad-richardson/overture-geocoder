@@ -609,6 +609,9 @@ def provider_case_request(provider, case, base_url, limit):
         if case.get("proximity"):
             lon, lat = case["proximity"]
             params["proximity"] = f"{lon},{lat}"
+        # Case-stated request parameters (e.g. autocomplete=true for the
+        # typeahead stratum) override the runner's defaults.
+        params.update(case.get("request_params") or {})
         return url, params
 
     if provider == "nominatim":

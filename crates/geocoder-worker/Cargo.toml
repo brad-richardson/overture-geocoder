@@ -6,7 +6,9 @@ license.workspace = true
 description = "Cloudflare Worker for Overture geocoding"
 
 [lib]
-crate-type = ["cdylib"]
+# `rlib` lets the native evaluation harness (crates/geocoder-local) link the
+# query path; the Worker itself is the `cdylib`.
+crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 # Cloudflare Workers

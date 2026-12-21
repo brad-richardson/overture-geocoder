@@ -504,7 +504,7 @@ impl ShardLoader {
         if let Some(footer_size) = footer_retry {
             // Footer larger than the default suffix window: re-read with the
             // exact size (cached under a size-specific key).
-            console_log!(
+            geo_log!(
                 "Footer {}B exceeds {}B window for {}, re-reading",
                 footer_size,
                 tail_bytes.len(),
@@ -583,7 +583,7 @@ impl ShardLoader {
         }
         let rg_length = rg_end - rg_start;
 
-        console_log!(
+        geo_log!(
             "ID lookup: shard={} file={}B rg={}/{} range={}..{} ({}B)",
             prefix,
             file_size,
@@ -661,7 +661,7 @@ impl ShardLoader {
                             &dictionary,
                         ),
                         Err(error) => {
-                            console_log!(
+                            geo_log!(
                                 "ID locator unavailable for {}: {:?}; returning legacy bbox",
                                 gers_id,
                                 error

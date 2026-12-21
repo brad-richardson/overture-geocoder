@@ -143,7 +143,7 @@ impl ShardLoader {
                 })
             });
             if let Some(db) = cached {
-                console_log!("Router cache HIT: {}", key);
+                geo_log!("Router cache HIT: {}", key);
                 return Ok(Some(db));
             }
 
@@ -159,15 +159,15 @@ impl ShardLoader {
                         cache.push((key.clone(), Rc::clone(&router), size));
                         while cache.len() > 2 {
                             let (evicted, _, _) = cache.remove(0);
-                            console_log!("Router cache evict: {}", evicted);
+                            geo_log!("Router cache evict: {}", evicted);
                         }
                     }
                 });
-                console_log!("Router DB loaded: {} ({}B)", key, size);
+                geo_log!("Router DB loaded: {} ({}B)", key, size);
                 return Ok(Some(router));
             }
         }
-        console_log!("Router DB not found for version {}", version);
+        geo_log!("Router DB not found for version {}", version);
         Ok(None)
     }
 }

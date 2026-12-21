@@ -130,7 +130,7 @@ macro_rules! with_version_fallback {
             match $body {
                 Ok(result) => {
                     if last_error.is_some() {
-                        console_log!(
+                        geo_log!(
                             "Fallback to version {} succeeded for {}",
                             $version,
                             $endpoint
@@ -139,7 +139,7 @@ macro_rules! with_version_fallback {
                     return Ok(result);
                 }
                 Err(e) if $crate::stac::catalog::is_retriable_error(&e) => {
-                    console_log!(
+                    geo_log!(
                         "Version {} not available for {}: {:?}, trying fallback",
                         $version,
                         $endpoint,
@@ -161,6 +161,7 @@ pub(crate) use with_version_fallback;
 /// to be redirected. The override is deliberately narrower than a general R2
 /// key: only the fixed smoke-family prefixes used by merge-only workflows are
 /// accepted, and only when the Worker declares a smoke/preview environment.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 pub(crate) fn resolve_catalog_key(
     environment: Option<&str>,
     override_key: Option<&str>,
@@ -185,6 +186,7 @@ pub(crate) fn resolve_catalog_key(
 /// A global-build preview needs one isolated catalog per workflow run. The
 /// middle component is dynamic but deliberately narrow and flat; arbitrary
 /// prefixes and traversal remain impossible.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 pub(crate) fn resolve_v2_catalog_key(
     environment: Option<&str>,
     override_key: Option<&str>,
@@ -302,7 +304,7 @@ impl ShardLoader {
         key: &str,
         parse_context: &str,
     ) -> Result<Rc<StacCollection>> {
-        let now = Date::now().as_millis();
+        let now = crate::now_millis();
         let memoized = COLLECTION_MEMO.with(|memo| {
             memo.borrow()
                 .get(key)

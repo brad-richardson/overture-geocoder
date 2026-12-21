@@ -5,8 +5,10 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use bytes::Bytes;
+#[cfg(target_arch = "wasm32")]
 use futures::StreamExt;
 use geocoder_core::Database;
+#[cfg(target_arch = "wasm32")]
 use sha2::{Digest, Sha256};
 use worker::*;
 
@@ -23,7 +25,7 @@ pub(crate) struct CacheRangeRead {
     pub cache_hit: bool,
 }
 
-fn validate_at_most_prefix_length(actual: usize, max_bytes: usize) -> Result<()> {
+pub(crate) fn validate_at_most_prefix_length(actual: usize, max_bytes: usize) -> Result<()> {
     if max_bytes == 0 || actual > max_bytes {
         return Err(Error::RustError(
             "Prefix response exceeds requested hard cap".into(),
@@ -50,8 +52,10 @@ pub(crate) const IMMUTABLE_CACHE_TTL: u64 = 7 * 24 * 3600;
 pub(crate) const ID_INDEX_CACHE_TTL: u64 = 3600;
 
 // Cache key prefix (uses custom domain for Cache API to work)
+#[cfg(target_arch = "wasm32")]
 const CACHE_PREFIX: &str = "https://geocoder.bradr.dev/__cache/";
 
+#[cfg(target_arch = "wasm32")]
 const NEGATIVE_CACHE_TTL: u64 = 30; // 30 seconds - avoids hammering R2 for missing objects
 
 // Isolate-level (in-memory) cache limits. Workers isolates persist across
@@ -84,6 +88,7 @@ thread_local! {
 }
 
 impl ShardLoader {
+    #[cfg(target_arch = "wasm32")]
     /// Stream an immutable object through SHA-256 without retaining its body.
     /// Used only during cold v2 release admission for identities explicitly
     /// pinned by the release manifest.
@@ -130,6 +135,7 @@ impl ShardLoader {
         Ok((actual_size, format!("{:x}", hasher.finalize())))
     }
 
+    #[cfg(target_arch = "wasm32")]
     /// Write bytes to the edge cache, off the critical path via `waitUntil`
     /// when an execution context is available (best effort either way;
     /// inline await otherwise). Takes `Bytes` so the caller only pays a
@@ -147,7 +153,7 @@ impl ShardLoader {
             }
             .await;
             if let Err(e) = result {
-                console_log!("Cache PUT failed for {}: {:?}", cache_key, e);
+                geo_log!("Cache PUT failed for {}: {:?}", cache_key, e);
             }
         };
         match &self.ctx {
@@ -156,6 +162,7 @@ impl ShardLoader {
         }
     }
 
+    #[cfg(target_arch = "wasm32")]
     /// Fetch from R2 with edge caching via Cache API.
     ///
     /// Caches both positive results (with the caller's TTL) and negative results
@@ -169,14 +176,14 @@ impl ShardLoader {
             let bytes = response.bytes().await?;
             // Empty body is our negative-cache sentinel (real R2 objects are never empty)
             if bytes.is_empty() {
-                console_log!("Cache HIT (negative): {}", key);
+                geo_log!("Cache HIT (negative): {}", key);
                 return Ok(None);
             }
-            console_log!("Cache HIT: {}", key);
+            geo_log!("Cache HIT: {}", key);
             return Ok(Some(Bytes::from(bytes)));
         }
 
-        console_log!("Cache MISS: {}", key);
+        geo_log!("Cache MISS: {}", key);
 
         // Fetch from R2
         let obj = self.bucket.get(key).execute().await?;
@@ -225,6 +232,7 @@ impl ShardLoader {
             .await
     }
 
+    #[cfg(target_arch = "wasm32")]
     /// Range-read one immutable or mutable object with the caller's cache TTL.
     /// The legacy wrapper above keeps the ID-index TTL; construction artifacts
     /// use the seven-day immutable TTL without cloning this range/cache path.
@@ -248,7 +256,7 @@ impl ShardLoader {
                     "Cached range length differs from requested extent".into(),
                 ));
             }
-            console_log!("Cache HIT range: {} ({}..{})", key, offset, offset + length);
+            geo_log!("Cache HIT range: {} ({}..{})", key, offset, offset + length);
             return Ok(Some(CacheRangeRead {
                 bytes: Bytes::from(bytes),
                 cache_hit: true,
@@ -284,6 +292,7 @@ impl ShardLoader {
         }))
     }
 
+    #[cfg(target_arch = "wasm32")]
     /// Read at most `max_bytes` from the start of an object and only cache the
     /// result after proving the object did not fill a `max + 1` sentinel range.
     /// This prevents a corrupt index from being fully materialized by
@@ -344,6 +353,7 @@ impl ShardLoader {
         }))
     }
 
+    #[cfg(target_arch = "wasm32")]
     /// Read up to `max_bytes` from the start of an object. Unlike the bounded
     /// whole-object helper above, a short response at EOF is valid: callers use
     /// this only for a fixed-size envelope/header prefix of a possibly larger
@@ -462,7 +472,7 @@ impl ShardLoader {
     /// cache. Saves a Cache API round trip per request for catalog/collection
     /// metadata; the memo TTL bounds staleness within an isolate.
     pub(crate) async fn memoized_get_text(&self, key: &str, ttl: u64) -> Result<Option<String>> {
-        let now = Date::now().as_millis();
+        let now = crate::now_millis();
         let memoized = TEXT_MEMO.with(|memo| {
             memo.borrow()
                 .get(key)
@@ -495,7 +505,7 @@ impl ShardLoader {
         max_bytes: usize,
         ttl: u64,
     ) -> Result<Option<String>> {
-        let now = Date::now().as_millis();
+        let now = crate::now_millis();
         let memoized = TEXT_MEMO.with(|memo| {
             memo.borrow()
                 .get(key)
@@ -554,6 +564,7 @@ impl ShardLoader {
         }
     }
 
+    #[cfg(target_arch = "wasm32")]
     /// Fetch parquet suffix (footer) from R2 with edge caching.
     ///
     /// Returns (file_size, tail_bytes) on success, None if the object doesn't exist.
@@ -572,18 +583,18 @@ impl ShardLoader {
         if let Some(mut response) = self.cache.get(&request, false).await? {
             let bytes = response.bytes().await?;
             if bytes.is_empty() {
-                console_log!("Cache HIT (negative suffix): {}", key);
+                geo_log!("Cache HIT (negative suffix): {}", key);
                 return Ok(None);
             }
             if bytes.len() > 8 {
                 let file_size = u64::from_le_bytes(bytes[..8].try_into().unwrap());
                 let tail_bytes = Bytes::from(bytes[8..].to_vec());
-                console_log!("Cache HIT suffix: {} ({}B)", key, tail_bytes.len());
+                geo_log!("Cache HIT suffix: {} ({}B)", key, tail_bytes.len());
                 return Ok(Some((file_size, tail_bytes)));
             }
         }
 
-        console_log!("Cache MISS suffix: {}", key);
+        geo_log!("Cache MISS suffix: {}", key);
 
         // Fetch suffix from R2
         let obj = self
@@ -636,7 +647,7 @@ impl ShardLoader {
                 })
         });
         if let Some((db, size)) = cached {
-            console_log!("DB cache HIT: {}", shard_key);
+            geo_log!("DB cache HIT: {}", shard_key);
             return Ok((db, size));
         }
 
@@ -667,7 +678,7 @@ impl ShardLoader {
                         || cache.iter().map(|(_, _, s)| *s).sum::<usize>() > DB_CACHE_MAX_BYTES)
                 {
                     let (evicted, _, _) = cache.remove(0);
-                    console_log!("DB cache evict: {}", evicted);
+                    geo_log!("DB cache evict: {}", evicted);
                 }
             }
         });

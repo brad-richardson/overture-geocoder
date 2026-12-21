@@ -188,6 +188,89 @@ impl V2Release {
     }
 }
 
+/// Build the in-memory release description the native harness serves from.
+///
+/// Production admits a release through the catalog, a SHA-pinned release
+/// manifest, and readiness hashing. A local evaluation run has none of that
+/// control plane and needs none of its guarantees: it names the divisions
+/// core version and the promoted Places routing object directly.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn local_release(
+    core_version: &str,
+    places_routing_key: Option<&str>,
+    overture_release: &str,
+    geocoder_build: &str,
+) -> V2Release {
+    let mut families = HashMap::new();
+    let mut operations = HashMap::new();
+    if let Some(routing_key) = places_routing_key {
+        let mut entrypoints = HashMap::new();
+        entrypoints.insert(
+            "forward".to_string(),
+            ArtifactIdentity {
+                object_key: routing_key.to_string(),
+                bytes: 0,
+                sha256: String::new(),
+            },
+        );
+        families.insert(
+            "places".to_string(),
+            FamilyReference {
+                source: FamilySource {
+                    kind: "local".into(),
+                    version: geocoder_build.into(),
+                    manifest_key: String::new(),
+                    manifest_sha256: String::new(),
+                },
+                manifest_key: String::new(),
+                manifest_digest: String::new(),
+                manifest_sha256: String::new(),
+                versions: FamilyVersions {
+                    format: crate::places_construction_v1::PLACES_CONSTRUCTION_FORMAT.into(),
+                    tokenizer: None,
+                    normalization: None,
+                },
+                coverage: Value::Null,
+                operations: vec!["forward".into()],
+                entrypoints,
+                operation_sources: HashMap::new(),
+            },
+        );
+        operations.insert("forward".to_string(), vec!["places".to_string()]);
+    }
+    V2Release {
+        schema: "local".into(),
+        geocoder_build: geocoder_build.into(),
+        overture_release: overture_release.into(),
+        data_version: DataVersion {
+            overture_release: overture_release.into(),
+            geocoder_build: geocoder_build.into(),
+        },
+        legacy_core: LegacyCore {
+            version: core_version.into(),
+            manifest_key: String::new(),
+            manifest_sha256: String::new(),
+            entrypoints: HashMap::new(),
+        },
+        families,
+        operations,
+        release_digest: String::new(),
+    }
+}
+
+/// Parse the `types` parameter for the native harness.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn local_parse_types(
+    raw: Option<&String>,
+) -> std::result::Result<HashSet<String>, String> {
+    parse_types(raw)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn local_has_structured_address(params: &HashMap<String, String>) -> bool {
+    has_structured_address(params)
+}
+
 fn valid_build(value: &str) -> bool {
     let Some((date, sequence)) = value.split_once('.') else {
         return false;
@@ -1182,7 +1265,7 @@ impl ShardLoader {
     }
 
     pub(crate) async fn load_v2_release(&self) -> Result<Rc<V2Release>> {
-        let now = Date::now().as_millis();
+        let now = crate::now_millis();
         let catalog_key = self.v2_catalog_key().to_string();
         if let Some(release) = V2_LIVE_RELEASE.with(|cached| {
             cached
@@ -2847,18 +2930,58 @@ pub(crate) async fn handle_forward(
         return versioned_response(&body, &release.data_version, 200);
     }
 
+    let base_location = UserLocation::from_request(&req);
+    match forward_text(&loader, &release, &params, &types, base_location).await? {
+        TextOutcome::Error {
+            code,
+            message,
+            status,
+        } => json_error(code, &message, status),
+        TextOutcome::Body(body) => versioned_response(&body, &release.data_version, 200),
+    }
+}
+
+/// Result of the free-text forward path, independent of the Workers
+/// `Response` type so a native harness can run the identical query logic.
+pub(crate) enum TextOutcome {
+    Error {
+        code: &'static str,
+        message: String,
+        status: u16,
+    },
+    Body(Value),
+}
+
+fn text_error(code: &'static str, message: &str, status: u16) -> Result<TextOutcome> {
+    Ok(TextOutcome::Error {
+        code,
+        message: message.to_string(),
+        status,
+    })
+}
+
+/// Free-text `/v2/forward`: divisions lane, Places lanes, and the cross-lane
+/// merge. `base_location` carries any request-derived location bias (the
+/// Cloudflare geo headers in production; empty in the native harness).
+pub(crate) async fn forward_text(
+    loader: &ShardLoader,
+    release: &V2Release,
+    params: &HashMap<String, String>,
+    types: &HashSet<String>,
+    base_location: UserLocation,
+) -> Result<TextOutcome> {
     let Some(query) = params.get("q") else {
-        return json_error(
+        return text_error(
             "invalid_request",
             "q or structured address fields are required",
             400,
         );
     };
     if query.is_empty() || query.len() > MAX_QUERY_BYTES {
-        return json_error("invalid_request", "q is empty or too long", 400);
+        return text_error("invalid_request", "q is empty or too long", 400);
     }
     if types.contains("address") {
-        return json_error(
+        return text_error(
             "capability_unavailable",
             "free-text address search is not available; supply structured street, number, and country fields",
             400,
@@ -2866,15 +2989,15 @@ pub(crate) async fn handle_forward(
     }
     let limit = match parse_limit(params.get("limit")) {
         Ok(value) => value,
-        Err(message) => return json_error("invalid_request", &message, 400),
+        Err(message) => return text_error("invalid_request", &message, 400),
     };
     let autocomplete = match parse_bool(params.get("autocomplete"), true) {
         Ok(value) => value,
-        Err(message) => return json_error("invalid_request", &message, 400),
+        Err(message) => return text_error("invalid_request", &message, 400),
     };
-    let proximity = match parse_proximity(&params) {
+    let proximity = match parse_proximity(params) {
         Ok(value) => value,
-        Err(message) => return json_error("invalid_request", &message, 400),
+        Err(message) => return text_error("invalid_request", &message, 400),
     };
     let division_types: HashSet<_> = types
         .iter()
@@ -2886,7 +3009,7 @@ pub(crate) async fn handle_forward(
     // them against exact-name POIs before the cross-lane merge.
     let mut division_candidates: Vec<(f64, Value, Option<f64>)> = Vec::new();
     if !division_types.is_empty() {
-        let mut user_location = UserLocation::from_request(&req);
+        let mut user_location = base_location;
         if let Some((longitude, latitude)) = proximity {
             user_location.lon = Some(longitude);
             user_location.lat = Some(latitude);
@@ -2931,7 +3054,7 @@ pub(crate) async fn handle_forward(
             .filter(|family| family.entrypoints.contains_key("forward"));
         let Some(family) = places_family else {
             if params.contains_key("types") {
-                return json_error("capability_unavailable", "Places data is unavailable", 503);
+                return text_error("capability_unavailable", "Places data is unavailable", 503);
             }
             let features = division_candidates
                 .into_iter()
@@ -2942,10 +3065,10 @@ pub(crate) async fn handle_forward(
                 features,
                 json!({"mode": "text", "places": "unavailable"}),
             );
-            return versioned_response(&body, &release.data_version, 200);
+            return Ok(TextOutcome::Body(body));
         };
         let mut places = search_places(
-            &loader,
+            loader,
             family,
             query.as_str(),
             proximity,
@@ -2969,13 +3092,13 @@ pub(crate) async fn handle_forward(
         // first attempt is the pre-retry behaviour, so a query that works
         // today takes exactly the same path and stops immediately.
         for (attempt_index, (place_query, inference)) in
-            infer_places_locality(&loader, release.core_version(), &suffix_candidates)
+            infer_places_locality(loader, release.core_version(), &suffix_candidates)
                 .await?
                 .into_iter()
                 .enumerate()
         {
             let mut routed = search_places(
-                &loader,
+                loader,
                 family,
                 &place_query,
                 Some((inference.longitude, inference.latitude)),
@@ -3006,7 +3129,7 @@ pub(crate) async fn handle_forward(
         // answer a no-proximity query gets, with distances attached.
         if division_candidates.is_empty() && places.is_empty() {
             let fallback =
-                search_places_prefix_head_fallback(&loader, family, query.as_str(), proximity)
+                search_places_prefix_head_fallback(loader, family, query.as_str(), proximity)
                     .await?;
             if !fallback.is_empty() {
                 places = fallback;
@@ -3061,13 +3184,13 @@ pub(crate) async fn handle_forward(
         &release.data_version,
         features,
         text_metadata(
-            &types,
+            types,
             proximity,
             places_locality_inference,
             places_prefix_head_fallback,
         ),
     );
-    versioned_response(&body, &release.data_version, 200)
+    Ok(TextOutcome::Body(body))
 }
 
 pub(crate) async fn handle_reverse(

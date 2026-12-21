@@ -355,7 +355,7 @@ impl ShardLoader {
 
         let suffix_shards = Self::select_shards_by_country_suffix(&query.text, &collection);
         if !suffix_shards.is_empty() {
-            console_log!(
+            geo_log!(
                 "Suffix heuristic selected: {:?} for query {:?}",
                 suffix_shards,
                 query.text
@@ -366,7 +366,7 @@ impl ShardLoader {
             Ok(Some(router)) => {
                 let shards = self.select_shards_from_router(&router, &query.text, &collection);
                 if !shards.is_empty() {
-                    console_log!(
+                    geo_log!(
                         "Router selected shards: {:?} for query {:?}",
                         shards,
                         query.text
@@ -375,20 +375,20 @@ impl ShardLoader {
                 shards
             }
             Ok(None) => {
-                console_log!(
+                geo_log!(
                     "Router DB not available for version {}, using suffix only",
                     version
                 );
                 Vec::new()
             }
             Err(e) => {
-                console_log!("Router load failed: {:?}, using suffix only", e);
+                geo_log!("Router load failed: {:?}, using suffix only", e);
                 Vec::new()
             }
         };
 
         let nearby_shards = self.select_nearby_shards(&collection, user_location);
-        console_log!("Nearby shards: {:?}", nearby_shards);
+        geo_log!("Nearby shards: {:?}", nearby_shards);
 
         let includes_place = query.includes_place();
 
@@ -416,13 +416,13 @@ impl ShardLoader {
             user_location,
             includes_place,
         );
-        console_log!("Final extra shards: {:?}", extra);
+        geo_log!("Final extra shards: {:?}", extra);
 
         let mut shard_ids = vec!["HEAD".to_string()];
         shard_ids.extend(extra.clone());
 
         if !places_extra.is_empty() {
-            console_log!("Places extra shards: {:?}", places_extra);
+            geo_log!("Places extra shards: {:?}", places_extra);
         }
 
         let mut all_shard_ids = shard_ids.clone();
@@ -447,7 +447,7 @@ impl ShardLoader {
                 }
                 Err(e) if shard_id == "HEAD" => return Err(e),
                 Err(e) => {
-                    console_log!("Warning: shard {} unavailable: {:?}", shard_id, e);
+                    geo_log!("Warning: shard {} unavailable: {:?}", shard_id, e);
                 }
             }
         }
