@@ -48,34 +48,6 @@ fn io<T>(result: std::io::Result<T>, what: &str) -> Result<T, String> {
     result.map_err(|error| format!("{what}: {error}"))
 }
 
-/// Fields of one TSV row: id, name, brand, category, locality, region,
-/// country, prominence, lat, lon, signals.
-pub fn split_row(line: &str) -> Option<[&str; ROW_FIELDS]> {
-    let mut fields = [""; ROW_FIELDS];
-    let mut count = 0;
-    for part in line.split('\t') {
-        if count == ROW_FIELDS {
-            return None;
-        }
-        fields[count] = part;
-        count += 1;
-    }
-    (count >= 11).then_some(fields)
-}
-
-/// Every name a record answers to: its primary name, then its alternates.
-pub fn names_of<'a>(fields: &[&'a str; ROW_FIELDS]) -> impl Iterator<Item = &'a str> {
-    std::iter::once(fields[1]).chain(
-        fields[FIELD_ALT_NAMES]
-            .split('|')
-            .filter(|name| !name.is_empty()),
-    )
-}
-
-pub fn is_division(fields: &[&str; ROW_FIELDS]) -> bool {
-    fields[FIELD_KIND] == "division"
-}
-
 pub fn build(tsv: &Path, out: &Path, log: &mut dyn FnMut(&str)) -> Result<BuildStats, String> {
     io(std::fs::create_dir_all(out), "create output directory")?;
     let file = io(File::open(tsv), "open input")?;
@@ -652,15 +624,6 @@ pub fn build(tsv: &Path, out: &Path, log: &mut dyn FnMut(&str)) -> Result<BuildS
     Ok(stats)
 }
 
-/// Generic words a division's name may carry that a query usually leaves
-/// out: "Town of Arbor Vitae", "DeWitt Charter Township".
-pub const AREA_NAME_PREFIXES: [&[&str]; 5] = [
-    &["city", "of"],
-    &["town", "of"],
-    &["village", "of"],
-    &["township", "of"],
-    &["borough", "of"],
-];
 const AREA_NAME_SUFFIXES: [&[&str]; 5] = [
     &["charter", "township"],
     &["township"],

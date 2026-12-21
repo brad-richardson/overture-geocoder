@@ -486,6 +486,7 @@ dependencies = [
 name = "geocoder-local"
 version = "0.4.0"
 dependencies = [
+ "futures-executor",
  "geocoder-proto",
  "geocoder-worker",
  "serde_json",
@@ -497,9 +498,21 @@ dependencies = [
 name = "geocoder-proto"
 version = "0.4.0"
 dependencies = [
+ "futures-util",
  "memmap2",
  "serde_json",
  "unicode-normalization",
+]
+
+[[package]]
+name = "geocoder-proto-worker"
+version = "0.4.0"
+dependencies = [
+ "console_error_panic_hook",
+ "geocoder-proto",
+ "getrandom 0.2.16",
+ "serde_json",
+ "worker",
 ]
 
 [[package]]

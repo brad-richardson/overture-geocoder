@@ -1,0 +1,87 @@
+//! The HTTP answer for a forward query, shared by the local server and the
+//! Worker: the same response shape as `/v2/forward`.
+
+use std::collections::HashMap;
+
+use serde_json::{json, Value};
+
+use crate::search::{Index, Query, Storage};
+
+/// (status, body, storage reads, storage bytes)
+pub async fn forward<S: Storage>(
+    index: &Index<S>,
+    params: &HashMap<String, String>,
+) -> (u16, Value, u64, u64) {
+    let Some(text) = params.get("q") else {
+        return (
+            400,
+            json!({"error": "invalid_request", "message": "q is required"}),
+            0,
+            0,
+        );
+    };
+    let proximity = params.get("proximity").and_then(|value| {
+        let (lon, lat) = value.split_once(',')?;
+        Some((lon.trim().parse().ok()?, lat.trim().parse().ok()?))
+    });
+    let query = Query {
+        text,
+        proximity,
+        autocomplete: params
+            .get("autocomplete")
+            .is_none_or(|value| value != "false"),
+        limit: params
+            .get("limit")
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(10usize)
+            .clamp(1, 50),
+    };
+    index.take_stats();
+    let result = index.search(&query).await;
+    let (reads, bytes) = index.take_stats();
+    let breakdown: serde_json::Map<String, Value> = index
+        .take_breakdown()
+        .into_iter()
+        .map(|(what, (reads, bytes))| (what, json!([reads, bytes])))
+        .collect();
+    let hits = match result {
+        Ok(hits) => hits,
+        Err(message) => {
+            return (
+                503,
+                json!({"error": "storage_unavailable", "message": message}),
+                reads,
+                bytes,
+            )
+        }
+    };
+    let features: Vec<Value> = hits
+        .iter()
+        .map(|hit| {
+            json!({
+                "type": "Feature",
+                "id": hit.id,
+                "geometry": {"type": "Point", "coordinates": [hit.lon, hit.lat]},
+                "properties": {
+                    "name": hit.name,
+                    "feature_type": if hit.kind == "division" { hit.category.as_str() } else { hit.kind.as_str() },
+                    "category": hit.category,
+                    "brand": hit.brand,
+                    "locality": hit.locality,
+                    "region": hit.region,
+                    "country": hit.country,
+                    "relevance": hit.score,
+                    "distance_km": hit.distance_km,
+                    "match": hit.match_kind,
+                },
+            })
+        })
+        .collect();
+    (
+        200,
+        json!({"type": "FeatureCollection", "features": features,
+               "metadata": {"mode": "text", "engine": "proto", "storage": breakdown}}),
+        reads,
+        bytes,
+    )
+}

@@ -217,3 +217,41 @@ impl TermLayout {
         (self.top_entries() * ENTRY_BYTES + self.chunks() * 4 + self.df * ENTRY_BYTES) as u64
     }
 }
+
+/// Fields of one TSV row: id, name, brand, category, locality, region,
+/// country, prominence, lat, lon, signals.
+pub fn split_row(line: &str) -> Option<[&str; ROW_FIELDS]> {
+    let mut fields = [""; ROW_FIELDS];
+    let mut count = 0;
+    for part in line.split('\t') {
+        if count == ROW_FIELDS {
+            return None;
+        }
+        fields[count] = part;
+        count += 1;
+    }
+    (count >= 11).then_some(fields)
+}
+
+/// Every name a record answers to: its primary name, then its alternates.
+pub fn names_of<'a>(fields: &[&'a str; ROW_FIELDS]) -> impl Iterator<Item = &'a str> {
+    std::iter::once(fields[1]).chain(
+        fields[FIELD_ALT_NAMES]
+            .split('|')
+            .filter(|name| !name.is_empty()),
+    )
+}
+
+pub fn is_division(fields: &[&str; ROW_FIELDS]) -> bool {
+    fields[FIELD_KIND] == "division"
+}
+
+/// Generic words a division's name may carry that a query usually leaves
+/// out: "Town of Arbor Vitae", "DeWitt Charter Township".
+pub const AREA_NAME_PREFIXES: [&[&str]; 5] = [
+    &["city", "of"],
+    &["town", "of"],
+    &["village", "of"],
+    &["township", "of"],
+    &["borough", "of"],
+];

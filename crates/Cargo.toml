@@ -6,6 +6,7 @@ members = [
     "geocoder-cli",
     "geocoder-local",
     "geocoder-proto",
+    "geocoder-proto-worker",
     "geocoder-worker",
 ]
 

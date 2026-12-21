@@ -30,8 +30,12 @@
 //!
 //! Nothing here is wired to production or to the construction-v1 contracts.
 
+pub mod api;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod build;
 pub mod format;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod fs;
 pub mod numbers;
 pub mod search;
 pub mod text;

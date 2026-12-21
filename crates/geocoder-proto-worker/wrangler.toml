@@ -1,0 +1,30 @@
+# PROTOTYPE Worker for the v2 search-engine-layout index. Separate from the
+# production `geocoder` Worker on purpose: its own name, its own workers.dev
+# URL, its own bucket. Nothing here reads or writes what v1 serves from.
+name = "geocoder-v2-proto"
+main = "build/worker/shim.mjs"
+compatibility_date = "2026-05-01"
+workers_dev = true
+
+[observability]
+# As in production: do not persist request URLs (they hold search text).
+enabled = false
+
+[build]
+command = "command -v worker-build >/dev/null 2>&1 || cargo install -q --locked worker-build@0.7.5 && worker-build --release"
+
+[limits]
+cpu_ms = 2000
+
+[[r2_buckets]]
+binding = "INDEX_BUCKET"
+bucket_name = "geocoder-v2-proto"
+
+[[unsafe.bindings]]
+name = "RATE_LIMITER"
+type = "ratelimit"
+namespace_id = "2001"
+simple = { limit = 600, period = 60 }
+
+[vars]
+INDEX_PREFIX = "index-v7-2026-12-16.0/"

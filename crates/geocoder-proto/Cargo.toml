@@ -7,6 +7,9 @@ description = "PROTOTYPE: complete-postings search index over range-readable fil
 publish = false
 
 [dependencies]
-memmap2 = "0.9"
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 serde_json = { workspace = true }
 unicode-normalization = "0.1"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+memmap2 = "0.9"

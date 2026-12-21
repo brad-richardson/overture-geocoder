@@ -1,0 +1,17 @@
+[package]
+name = "geocoder-proto-worker"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "PROTOTYPE: the search-engine-layout index served from R2 by a separate Worker"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+worker = "0.7"
+geocoder-proto = { path = "../geocoder-proto" }
+serde_json = { workspace = true }
+getrandom = { version = "0.2", features = ["js"] }
+console_error_panic_hook = "0.1"

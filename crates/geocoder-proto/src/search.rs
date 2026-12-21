@@ -23,12 +23,12 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::fs::File;
-use std::os::unix::fs::FileExt;
-use std::path::Path;
+use std::future::Future;
+use std::pin::Pin;
 use std::rc::Rc;
 
-use crate::build::{is_division, split_row, AREA_NAME_PREFIXES};
+use futures_util::future::join_all;
+
 use crate::format::*;
 use crate::numbers::{decode_block, normalize_number, parse_pointer, NumberRow};
 use crate::text::{
@@ -203,15 +203,55 @@ struct Scope<'a> {
     areas: &'a [Vec<Area>],
 }
 
-pub struct Index {
-    postings: File,
-    dict: File,
-    records: File,
+/// Where the index files are read from: local files, or an object store
+/// read by byte range. Reads are asynchronous because a Worker's are.
+pub trait Storage {
+    /// `length` bytes of `file` from `offset`.
+    fn read(
+        &self,
+        file: &str,
+        offset: u64,
+        length: usize,
+    ) -> impl Future<Output = Result<Vec<u8>, String>>;
+    /// The whole of a (small) file.
+    fn read_all(&self, file: &str) -> impl Future<Output = Result<Vec<u8>, String>>;
+    /// A file's size, or `None` if it does not exist.
+    fn size(&self, file: &str) -> impl Future<Output = Result<Option<u64>, String>>;
+}
+
+const POSTINGS: &str = "postings.bin";
+const DICT: &str = "terms.dict";
+const RECORDS: &str = "records.bin";
+const AREAS: &str = "areas.bin";
+const FUZZY: &str = "fuzzy.bin";
+const LOCALITY: &str = "locality.bin";
+const NUMBERS: &str = "numbers.bin";
+
+/// The parts of the index held in memory: sparse indexes into the range-read
+/// files. Loaded once and shared by every query.
+pub struct Tables {
     dict_index: Vec<(String, u64)>,
     dict_len: u64,
     cells: Vec<(u32, u32)>,
     record_offsets: Vec<u64>,
     record_count: u32,
+    areas_index: Vec<u64>,
+    areas_len: u64,
+    fuzzy_index: Vec<u64>,
+    fuzzy_len: u64,
+    locality_index: Vec<u64>,
+    locality_len: u64,
+    /// Whether the index has house-number blocks.
+    has_numbers: bool,
+}
+
+/// One query's view of the index: the shared tables, the storage, and the
+/// reads and caches of the query in progress. Make one per query.
+pub struct Index<S> {
+    storage: S,
+    tables: Rc<Tables>,
+    /// The first storage failure of the current query.
+    failure: RefCell<Option<String>>,
     reads: Cell<u64>,
     bytes: Cell<u64>,
     /// Reads and bytes by what was read, for finding where a query's cost
@@ -223,18 +263,10 @@ pub struct Index {
     term_cache: RefCell<HashMap<String, Option<TermLayout>>>,
     area_cache: RefCell<HashMap<String, Vec<Area>>>,
     area_rows: RefCell<HashMap<u64, Rc<Vec<AreaRow>>>>,
-    areas: File,
-    areas_index: Vec<u64>,
-    /// House-number blocks, when the index has addresses.
-    numbers: Option<File>,
     number_reads: Cell<usize>,
     /// Record blocks read for the current query.
     record_reads: Cell<usize>,
     mode_record_reads: Cell<usize>,
-    fuzzy: File,
-    fuzzy_index: Vec<u64>,
-    locality: File,
-    locality_index: Vec<u64>,
 }
 
 fn haversine_km(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
@@ -266,20 +298,28 @@ struct Candidate {
     pre: f64,
 }
 
-impl Index {
-    pub fn open(dir: &Path) -> Result<Self, String> {
-        let open = |name: &str| {
-            File::open(dir.join(name)).map_err(|error| format!("open {name}: {error}"))
-        };
-        let read = |name: &str| {
-            std::fs::read(dir.join(name)).map_err(|error| format!("read {name}: {error}"))
-        };
+impl Tables {
+    /// Load the in-memory tables: about 40 MB of sparse indexes at planet
+    /// scale, read in parallel.
+    pub async fn load<S: Storage>(storage: &S) -> Result<Self, String> {
+        let names = [
+            "terms.idx",
+            "cells.idx",
+            "records.idx",
+            "areas.idx",
+            "fuzzy.idx",
+            "locality.idx",
+            "meta.json",
+        ];
+        let files = join_all(names.iter().map(|name| storage.read_all(name))).await;
+        let mut files = files.into_iter();
+        let mut next = || files.next().expect("one result per name");
         let keys = |raw: Vec<u8>| -> Vec<u64> {
             raw.chunks_exact(8)
                 .map(|row| u64::from_le_bytes(row.try_into().unwrap()))
                 .collect()
         };
-        let raw_index = read("terms.idx")?;
+        let raw_index = next()?;
         let mut dict_index = Vec::new();
         let mut at = 0;
         while at < raw_index.len() {
@@ -291,7 +331,8 @@ impl Index {
             dict_index.push((term, offset));
             at += 10 + length;
         }
-        let cells = read("cells.idx")?
+        drop(raw_index);
+        let cells = next()?
             .chunks_exact(8)
             .map(|row| {
                 (
@@ -300,23 +341,46 @@ impl Index {
                 )
             })
             .collect();
-        let record_offsets: Vec<u64> = read("records.idx")?
-            .chunks_exact(8)
-            .map(|row| u64::from_le_bytes(row.try_into().unwrap()))
-            .collect();
-        let meta: serde_json::Value = serde_json::from_slice(&read("meta.json")?)
-            .map_err(|error| format!("meta.json: {error}"))?;
-        let dict = open("terms.dict")?;
-        let dict_len = dict.metadata().map_err(|error| error.to_string())?.len();
+        let record_offsets = keys(next()?);
+        let areas_index = keys(next()?);
+        let fuzzy_index = keys(next()?);
+        let locality_index = keys(next()?);
+        let meta: serde_json::Value =
+            serde_json::from_slice(&next()?).map_err(|error| format!("meta.json: {error}"))?;
+        let sizes = join_all(
+            [DICT, AREAS, FUZZY, LOCALITY, NUMBERS]
+                .iter()
+                .map(|name| storage.size(name)),
+        )
+        .await;
+        let size = |at: usize| -> Result<u64, String> {
+            sizes[at]
+                .clone()?
+                .ok_or_else(|| "an index file is missing".to_string())
+        };
         Ok(Self {
-            postings: open("postings.bin")?,
-            dict,
-            records: open("records.bin")?,
             dict_index,
-            dict_len,
+            dict_len: size(0)?,
             cells,
             record_offsets,
             record_count: meta["records"].as_u64().unwrap_or(0) as u32,
+            areas_index,
+            areas_len: size(1)?,
+            fuzzy_index,
+            fuzzy_len: size(2)?,
+            locality_index,
+            locality_len: size(3)?,
+            has_numbers: sizes[4].clone()?.is_some(),
+        })
+    }
+}
+
+impl<S: Storage> Index<S> {
+    pub fn new(storage: S, tables: Rc<Tables>) -> Self {
+        Self {
+            storage,
+            tables,
+            failure: RefCell::new(None),
             reads: Cell::new(0),
             bytes: Cell::new(0),
             breakdown: RefCell::new(BTreeMap::new()),
@@ -324,17 +388,19 @@ impl Index {
             term_cache: RefCell::new(HashMap::new()),
             area_cache: RefCell::new(HashMap::new()),
             area_rows: RefCell::new(HashMap::new()),
-            areas: open("areas.bin")?,
-            areas_index: keys(read("areas.idx")?),
-            numbers: File::open(dir.join("numbers.bin")).ok(),
             number_reads: Cell::new(0),
             record_reads: Cell::new(0),
             mode_record_reads: Cell::new(0),
-            fuzzy: open("fuzzy.bin")?,
-            fuzzy_index: keys(read("fuzzy.idx")?),
-            locality: open("locality.bin")?,
-            locality_index: keys(read("locality.idx")?),
-        })
+        }
+    }
+
+    pub async fn open(storage: S) -> Result<Self, String> {
+        let tables = Rc::new(Tables::load(&storage).await?);
+        Ok(Self::new(storage, tables))
+    }
+
+    pub fn tables(&self) -> Rc<Tables> {
+        Rc::clone(&self.tables)
     }
 
     /// Storage reads and bytes since the last call.
@@ -356,23 +422,40 @@ impl Index {
         slot.1 += bytes as u64;
     }
 
-    fn read_at(&self, what: &str, file: &File, offset: u64, length: usize) -> Vec<u8> {
-        let mut buffer = vec![0u8; length];
-        file.read_exact_at(&mut buffer, offset)
-            .expect("index file shorter than its own directory says");
+    /// A range of a file. A failed read is remembered and comes back empty,
+    /// which every parser here reads as "nothing there"; `search` then
+    /// reports the failure instead of the results.
+    async fn read_at(&self, what: &str, file: &str, offset: u64, length: usize) -> Vec<u8> {
         self.charge(what, length);
-        buffer
+        match self.storage.read(file, offset, length).await {
+            Ok(bytes) if bytes.len() == length => bytes,
+            Ok(bytes) => {
+                self.fail(format!("{file}: short read ({} of {length})", bytes.len()));
+                Vec::new()
+            }
+            Err(error) => {
+                self.fail(format!("{file}: {error}"));
+                Vec::new()
+            }
+        }
+    }
+
+    fn fail(&self, message: String) {
+        self.failure.borrow_mut().get_or_insert(message);
     }
 
     // ---- dictionary -----------------------------------------------------
 
-    fn dict_block(&self, block: usize) -> Vec<(String, TermLayout)> {
-        let start = self.dict_index[block].1;
+    async fn dict_block(&self, block: usize) -> Vec<(String, TermLayout)> {
+        let start = self.tables.dict_index[block].1;
         let end = self
+            .tables
             .dict_index
             .get(block + 1)
-            .map_or(self.dict_len, |(_, offset)| *offset);
-        let raw = self.read_at("dict", &self.dict, start, (end - start) as usize);
+            .map_or(self.tables.dict_len, |(_, offset)| *offset);
+        let raw = self
+            .read_at("dict", DICT, start, (end - start) as usize)
+            .await;
         let mut terms = Vec::with_capacity(DICT_BLOCK_TERMS);
         let mut at = 0;
         while at < raw.len() {
@@ -391,21 +474,26 @@ impl Index {
         // The sparse block index (about 2 MB at planet scale) is small enough
         // for a Worker to hold in memory after first use, as it does the
         // router today, so only the block read itself is charged.
-        self.dict_index
+        self.tables
+            .dict_index
             .partition_point(|(first, _)| first.as_str() <= term)
             .checked_sub(1)
     }
 
-    fn lookup(&self, term: &str) -> Option<TermLayout> {
-        if let Some(layout) = self.term_cache.borrow().get(term) {
-            return *layout;
+    async fn lookup(&self, term: &str) -> Option<TermLayout> {
+        let cached = self.term_cache.borrow().get(term).copied();
+        if let Some(layout) = cached {
+            return layout;
         }
-        let layout = self.block_of(term).and_then(|block| {
-            self.dict_block(block)
+        let layout = match self.block_of(term) {
+            Some(block) => self
+                .dict_block(block)
+                .await
                 .into_iter()
                 .find(|(candidate, _)| candidate == term)
-                .map(|(_, layout)| layout)
-        });
+                .map(|(_, layout)| layout),
+            None => None,
+        };
         self.term_cache
             .borrow_mut()
             .insert(term.to_string(), layout);
@@ -414,10 +502,12 @@ impl Index {
 
     /// Rows of a sorted fixed-width directory whose 8-byte key equals `key`.
     /// One page read, two when the key's rows straddle a page boundary.
-    fn directory_rows(
+    #[allow(clippy::too_many_arguments)]
+    async fn directory_rows(
         &self,
         what: &str,
-        file: &File,
+        file: &str,
+        file_len: u64,
         index: &[u64],
         row_bytes: usize,
         key: u64,
@@ -430,12 +520,9 @@ impl Index {
         let last = page.saturating_add(max_pages);
         while page < index.len() && page < last && index[page] <= key {
             let offset = (page * DIRECTORY_PAGE_ROWS * row_bytes) as u64;
-            let length = file
-                .metadata()
-                .map_or(0, |meta| meta.len())
-                .saturating_sub(offset);
+            let length = file_len.saturating_sub(offset);
             let length = (length as usize).min(DIRECTORY_PAGE_ROWS * row_bytes);
-            let raw = self.read_at(what, file, offset, length);
+            let raw = self.read_at(what, file, offset, length).await;
             rows.extend(
                 raw.chunks_exact(row_bytes)
                     .filter(|row| u64::from_le_bytes(row[..8].try_into().unwrap()) == key)
@@ -447,17 +534,23 @@ impl Index {
     }
 
     /// Posting lists of terms within one edit of `token`, shortest first.
-    fn fuzzy_lists(&self, token: &str, own: Option<TermLayout>) -> Vec<TermLayout> {
+    async fn fuzzy_lists(&self, token: &str, own: Option<TermLayout>) -> Vec<TermLayout> {
         let mut lists: Vec<TermLayout> = Vec::new();
-        for key in deletion_keys(token) {
-            for row in self.directory_rows(
+        // One page per deletion key, all at once.
+        let pages = join_all(deletion_keys(token).into_iter().map(|key| {
+            self.directory_rows(
                 "fuzzy",
-                &self.fuzzy,
-                &self.fuzzy_index,
+                FUZZY,
+                self.tables.fuzzy_len,
+                &self.tables.fuzzy_index,
                 FUZZY_ROW_BYTES,
                 key,
                 usize::MAX,
-            ) {
+            )
+        }))
+        .await;
+        for rows in pages {
+            for row in rows {
                 let df = u32::from_le_bytes(row[8..12].try_into().unwrap()) as usize;
                 let offset = u64::from_le_bytes(row[12..20].try_into().unwrap());
                 let is_own = own.is_some_and(|layout| layout.offset == offset);
@@ -473,16 +566,18 @@ impl Index {
 
     /// Centres (longitude, latitude) of the largest clusters of records whose
     /// locality is exactly these tokens.
-    fn locality_points(&self, tokens: &[String]) -> Vec<(f64, f64)> {
+    async fn locality_points(&self, tokens: &[String]) -> Vec<(f64, f64)> {
         let key = locality_key(tokens);
         self.directory_rows(
             "locality",
-            &self.locality,
-            &self.locality_index,
+            LOCALITY,
+            self.tables.locality_len,
+            &self.tables.locality_index,
             LOCALITY_ROW_BYTES,
             key,
             usize::MAX,
         )
+        .await
         .iter()
         .take(LOCALITY_WINDOWS)
         .map(|row| {
@@ -498,32 +593,30 @@ impl Index {
 
     // ---- postings -------------------------------------------------------
 
-    fn read_entries(&self, what: &str, offset: u64, count: usize) -> Vec<Entry> {
+    async fn read_entries(&self, what: &str, offset: u64, count: usize) -> Vec<Entry> {
         if count == 0 {
             return Vec::new();
         }
-        self.read_at(what, &self.postings, offset, count * ENTRY_BYTES)
+        self.read_at(what, POSTINGS, offset, count * ENTRY_BYTES)
+            .await
             .chunks_exact(ENTRY_BYTES)
             .map(Entry::decode)
             .collect()
     }
 
     fn cell_range(&self, code: u32) -> Option<(u32, u32)> {
-        let at = self
-            .cells
-            .binary_search_by_key(&code, |(cell, _)| *cell)
-            .ok()?;
-        let end = self
-            .cells
+        let cells = &self.tables.cells;
+        let at = cells.binary_search_by_key(&code, |(cell, _)| *cell).ok()?;
+        let end = cells
             .get(at + 1)
-            .map_or(self.record_count, |(_, doc)| *doc);
-        Some((self.cells[at].1, end))
+            .map_or(self.tables.record_count, |(_, doc)| *doc);
+        Some((cells[at].1, end))
     }
 
     /// Entries of a long list at a spot, reading only the chunks its cells
     /// touch. Near a point: widen a square of cells until enough entries pass
     /// `accept`. Within a box: the box's cells, once.
-    fn window(
+    async fn window(
         &self,
         layout: &TermLayout,
         spot: Spot,
@@ -531,12 +624,8 @@ impl Index {
         max_radius: i64,
     ) -> Vec<Entry> {
         let skip: Vec<u32> = self
-            .read_at(
-                "skip",
-                &self.postings,
-                layout.skip_offset(),
-                layout.chunks() * 4,
-            )
+            .read_at("skip", POSTINGS, layout.skip_offset(), layout.chunks() * 4)
+            .await
             .chunks_exact(4)
             .map(|row| u32::from_le_bytes(row.try_into().unwrap()))
             .collect();
@@ -601,27 +690,37 @@ impl Index {
             }
             wanted.sort_unstable();
             wanted.dedup();
+            // Runs of adjacent chunks, each one read; the runs of a ring are
+            // read together.
+            let mut runs: Vec<(usize, usize)> = Vec::new();
+            let mut planned = loaded.len();
             let mut at = 0;
-            while at < wanted.len() && loaded.len() < WINDOW_MAX_CHUNKS {
-                // Coalesce a run of adjacent chunks into one read.
+            while at < wanted.len() && planned < WINDOW_MAX_CHUNKS {
                 let mut end = at + 1;
                 while end < wanted.len()
                     && wanted[end] == wanted[end - 1] + 1
-                    && loaded.len() + (end - at) < WINDOW_MAX_CHUNKS
+                    && planned + (end - at) < WINDOW_MAX_CHUNKS
                 {
                     end += 1;
                 }
+                planned += end - at;
+                runs.push((at, end));
+                at = end;
+            }
+            let reads = join_all(runs.iter().map(|&(at, end)| {
                 let first_entry = wanted[at] * CHUNK_ENTRIES;
                 let count = ((wanted[end - 1] + 1) * CHUNK_ENTRIES).min(layout.df) - first_entry;
-                let entries = self.read_entries(
+                self.read_entries(
                     "chunk",
                     layout.entries_offset() + (first_entry * ENTRY_BYTES) as u64,
                     count,
-                );
+                )
+            }))
+            .await;
+            for (&(at, _), entries) in runs.iter().zip(reads) {
                 for (index, chunk) in entries.chunks(CHUNK_ENTRIES).enumerate() {
                     loaded.insert(wanted[at] + index, chunk.to_vec());
                 }
-                at = end;
             }
             if !widen || loaded.len() >= WINDOW_MAX_CHUNKS {
                 break;
@@ -642,7 +741,7 @@ impl Index {
     /// long ones a geographic window around each given point, or the
     /// top-by-prominence list when there is no point. Read once per query and
     /// reused across interpretations.
-    fn gather(
+    async fn gather(
         &self,
         layout: &TermLayout,
         points: &[Spot],
@@ -652,26 +751,12 @@ impl Index {
     ) -> Vec<Entry> {
         let whole = layout.df <= SMALL_LIST
             || (points.is_empty() && !top_only && layout.df <= FULL_READ_MAX);
-        let mut out: Vec<Entry> = Vec::new();
-        let mut take = |key: u64, read: &dyn Fn() -> Vec<Entry>| {
-            let cached = self.list_cache.borrow().get(&(layout.offset, key)).cloned();
-            let entries = cached.unwrap_or_else(|| {
-                let entries = Rc::new(read());
-                self.list_cache
-                    .borrow_mut()
-                    .insert((layout.offset, key), Rc::clone(&entries));
-                entries
-            });
-            out.extend(entries.iter().filter(|entry| accept(entry)).copied());
-        };
+        // (cache key, where to read)
+        let mut parts: Vec<(u64, Option<Spot>)> = Vec::new();
         if whole {
-            take(0, &|| {
-                self.read_entries("whole", layout.entries_offset(), layout.df)
-            });
+            parts.push((0, None));
         } else if points.is_empty() {
-            take(1, &|| {
-                self.read_entries("top", layout.top_offset(), layout.top_entries())
-            });
+            parts.push((1, None));
         } else {
             for spot in points {
                 let key = match *spot {
@@ -680,32 +765,62 @@ impl Index {
                         (1 << 60) + morton((ymin + ymax) / 2.0, (xmin + xmax) / 2.0)
                     }
                 };
-                take(key, &|| self.window(layout, *spot, accept, max_radius));
+                parts.push((key, Some(*spot)));
             }
+        }
+        let mut out: Vec<Entry> = Vec::new();
+        for (key, spot) in parts {
+            let cached = self.list_cache.borrow().get(&(layout.offset, key)).cloned();
+            let entries = match cached {
+                Some(entries) => entries,
+                None => {
+                    let read = match (key, spot) {
+                        (_, Some(spot)) => self.window(layout, spot, accept, max_radius).await,
+                        (0, None) => {
+                            self.read_entries("whole", layout.entries_offset(), layout.df)
+                                .await
+                        }
+                        (_, None) => {
+                            self.read_entries("top", layout.top_offset(), layout.top_entries())
+                                .await
+                        }
+                    };
+                    let entries = Rc::new(read);
+                    self.list_cache
+                        .borrow_mut()
+                        .insert((layout.offset, key), Rc::clone(&entries));
+                    entries
+                }
+            };
+            out.extend(entries.iter().filter(|entry| accept(entry)).copied());
         }
         out
     }
 
     // ---- records --------------------------------------------------------
 
-    fn fetch_records(&self, docs: &[u32]) -> HashMap<u32, String> {
+    async fn fetch_records(&self, docs: &[u32]) -> HashMap<u32, String> {
         let mut blocks: Vec<u32> = docs.iter().map(|doc| doc / RECORD_BLOCK as u32).collect();
         blocks.sort_unstable();
         blocks.dedup();
+        // A query that verifies nothing would otherwise read every finalist
+        // of every mode: stop at the budget instead.
+        let allowed = (RECORD_BUDGET.saturating_sub(self.record_reads.get()))
+            .min(MODE_RECORD_BUDGET.saturating_sub(self.mode_record_reads.get()));
+        blocks.truncate(allowed);
+        self.record_reads
+            .set(self.record_reads.get() + blocks.len());
+        self.mode_record_reads
+            .set(self.mode_record_reads.get() + blocks.len());
+        // The blocks of one batch are independent: read them together.
+        let raws = join_all(blocks.iter().map(|&block| {
+            let start = self.tables.record_offsets[block as usize];
+            let end = self.tables.record_offsets[block as usize + 1];
+            self.read_at("record", RECORDS, start, (end - start) as usize)
+        }))
+        .await;
         let mut lines: HashMap<u32, String> = HashMap::new();
-        for block in blocks {
-            // A query that verifies nothing would otherwise read every
-            // finalist of every mode: stop at the budget instead.
-            if self.record_reads.get() >= RECORD_BUDGET
-                || self.mode_record_reads.get() >= MODE_RECORD_BUDGET
-            {
-                break;
-            }
-            self.record_reads.set(self.record_reads.get() + 1);
-            self.mode_record_reads.set(self.mode_record_reads.get() + 1);
-            let start = self.record_offsets[block as usize];
-            let end = self.record_offsets[block as usize + 1];
-            let raw = self.read_at("record", &self.records, start, (end - start) as usize);
+        for (block, raw) in blocks.into_iter().zip(raws) {
             let text = String::from_utf8_lossy(&raw);
             for (index, line) in text.lines().enumerate() {
                 let doc = block * RECORD_BLOCK as u32 + index as u32;
@@ -720,7 +835,7 @@ impl Index {
     /// Whether the locality words are the record's own city, then nothing
     /// but where that city is: the record's region or country, by code or
     /// by name, and perhaps a postcode ("hermiston or 97838").
-    fn city_text_matches(&self, fields: &[&str; ROW_FIELDS], locality: &[String]) -> bool {
+    async fn city_text_matches(&self, fields: &[&str; ROW_FIELDS], locality: &[String]) -> bool {
         let city = tokenize_query(fields[4]);
         if city.is_empty() || !locality.starts_with(&city) {
             return false;
@@ -737,42 +852,54 @@ impl Index {
             .map_or(fields[5], |(_, suffix)| suffix);
         let region = (!suffix.is_empty()).then(|| region_code_hash(suffix));
         let country = (!fields[6].is_empty()).then(|| country_code_hash(fields[6]));
-        self.rest_fits(rest, region, country)
+        self.rest_fits(rest, region, country).await
     }
 
-    fn rest_fits(&self, rest: &[String], region: Option<u16>, country: Option<u8>) -> bool {
-        if rest.is_empty() {
-            return true;
-        }
-        (1..=QUALIFIER_WORDS.min(rest.len())).any(|length| {
-            let (group, later) = rest.split_at(length);
-            let by_code = length == 1
-                && group[0].chars().count() <= 3
-                && (Some(region_code_hash(&group[0])) == region
-                    || Some(country_code_hash(&group[0])) == country);
-            let by_name = || {
-                self.area_rows(group).iter().any(|parent| {
-                    if parent.kind & AREA_REGION != 0 {
-                        Some(parent.region_code) == region && Some(parent.country_code) == country
-                    } else {
-                        parent.kind & AREA_COUNTRY != 0 && Some(parent.country_code) == country
-                    }
-                })
-            };
-            (by_code || by_name()) && self.rest_fits(later, region, country)
+    fn rest_fits<'a>(
+        &'a self,
+        rest: &'a [String],
+        region: Option<u16>,
+        country: Option<u8>,
+    ) -> Pin<Box<dyn Future<Output = bool> + 'a>> {
+        Box::pin(async move {
+            if rest.is_empty() {
+                return true;
+            }
+            for length in 1..=QUALIFIER_WORDS.min(rest.len()) {
+                let (group, later) = rest.split_at(length);
+                let by_code = length == 1
+                    && group[0].chars().count() <= 3
+                    && (Some(region_code_hash(&group[0])) == region
+                        || Some(country_code_hash(&group[0])) == country);
+                let fits = by_code
+                    || self.area_rows(group).await.iter().any(|parent| {
+                        if parent.kind & AREA_REGION != 0 {
+                            Some(parent.region_code) == region
+                                && Some(parent.country_code) == country
+                        } else {
+                            parent.kind & AREA_COUNTRY != 0 && Some(parent.country_code) == country
+                        }
+                    });
+                if fits && self.rest_fits(later, region, country).await {
+                    return true;
+                }
+            }
+            false
         })
     }
 
     /// The row for a house number on an address street, read from the
     /// street's block. At most `NUMBER_BLOCKS` blocks are read per query.
-    fn house_number(&self, pointer: &str, number: &str, partial: bool) -> Option<NumberRow> {
-        let file = self.numbers.as_ref()?;
+    async fn house_number(&self, pointer: &str, number: &str, partial: bool) -> Option<NumberRow> {
+        if !self.tables.has_numbers {
+            return None;
+        }
         let (offset, length) = parse_pointer(pointer)?;
         if self.number_reads.get() >= NUMBER_BLOCKS {
             return None;
         }
         self.number_reads.set(self.number_reads.get() + 1);
-        let rows = decode_block(&self.read_at("numbers", file, offset, length));
+        let rows = decode_block(&self.read_at("numbers", NUMBERS, offset, length).await);
         // The bare number before any of its units.
         let exact = |row: &&NumberRow| row.number == number;
         rows.iter()
@@ -788,31 +915,40 @@ impl Index {
 
     // ---- query ----------------------------------------------------------
 
-    pub fn search(&self, query: &Query) -> Vec<Hit> {
+    /// Answer a query, or say which storage read failed.
+    pub async fn search(&self, query: &Query<'_>) -> Result<Vec<Hit>, String> {
         self.list_cache.borrow_mut().clear();
         self.term_cache.borrow_mut().clear();
         self.area_cache.borrow_mut().clear();
         self.area_rows.borrow_mut().clear();
         self.number_reads.set(0);
         self.record_reads.set(0);
-        self.run(query)
+        self.failure.borrow_mut().take();
+        let hits = self.run(query).await;
+        match self.failure.borrow_mut().take() {
+            Some(message) => Err(message),
+            None => Ok(hits),
+        }
     }
 
     /// The best-known divisions with exactly this name. One page read.
-    fn area_rows(&self, name: &[String]) -> Rc<Vec<AreaRow>> {
+    async fn area_rows(&self, name: &[String]) -> Rc<Vec<AreaRow>> {
         let key = locality_key(name);
-        if let Some(rows) = self.area_rows.borrow().get(&key) {
-            return Rc::clone(rows);
+        let cached = self.area_rows.borrow().get(&key).cloned();
+        if let Some(rows) = cached {
+            return rows;
         }
         let rows: Rc<Vec<AreaRow>> = Rc::new(
             self.directory_rows(
                 "areas",
-                &self.areas,
-                &self.areas_index,
+                AREAS,
+                self.tables.areas_len,
+                &self.tables.areas_index,
                 AREA_ROW_BYTES,
                 key,
                 AREA_PAGES,
             )
+            .await
             .iter()
             .map(|row| AreaRow::decode(row))
             .collect(),
@@ -825,37 +961,45 @@ impl Index {
     /// them is its region's or country's code ("ma", "us"), or names a
     /// region, country or area that holds it ("massachusetts", "middlesex
     /// county").
-    fn qualifies(&self, row: &AreaRow, qualifiers: &[String]) -> bool {
-        if qualifiers.is_empty() {
-            return true;
-        }
-        (1..=QUALIFIER_WORDS.min(qualifiers.len())).any(|length| {
-            let (group, rest) = qualifiers.split_at(length);
-            let by_code = length == 1
-                && group[0].chars().count() <= 3
-                && (region_code_hash(&group[0]) == row.region_code
-                    || country_code_hash(&group[0]) == row.country_code);
-            let by_name = || {
-                self.area_rows(group).iter().any(|parent| {
-                    parent.doc != row.doc
-                        && if parent.kind & AREA_REGION != 0 {
-                            parent.region_code == row.region_code
-                                && parent.country_code == row.country_code
-                        } else if parent.kind & AREA_COUNTRY != 0 {
-                            parent.country_code == row.country_code
-                        } else {
-                            parent.covers(row.lat, row.lon)
-                        }
-                })
-            };
-            (by_code || by_name()) && self.qualifies(row, rest)
+    fn qualifies<'a>(
+        &'a self,
+        row: &'a AreaRow,
+        qualifiers: &'a [String],
+    ) -> Pin<Box<dyn Future<Output = bool> + 'a>> {
+        Box::pin(async move {
+            if qualifiers.is_empty() {
+                return true;
+            }
+            for length in 1..=QUALIFIER_WORDS.min(qualifiers.len()) {
+                let (group, rest) = qualifiers.split_at(length);
+                let by_code = length == 1
+                    && group[0].chars().count() <= 3
+                    && (region_code_hash(&group[0]) == row.region_code
+                        || country_code_hash(&group[0]) == row.country_code);
+                let fits = by_code
+                    || self.area_rows(group).await.iter().any(|parent| {
+                        parent.doc != row.doc
+                            && if parent.kind & AREA_REGION != 0 {
+                                parent.region_code == row.region_code
+                                    && parent.country_code == row.country_code
+                            } else if parent.kind & AREA_COUNTRY != 0 {
+                                parent.country_code == row.country_code
+                            } else {
+                                parent.covers(row.lat, row.lon)
+                            }
+                    });
+                if fits && self.qualifies(row, rest).await {
+                    return true;
+                }
+            }
+            false
         })
     }
 
     /// The divisions a run of words names ("stoneham ma"), best first: the
     /// longest leading run that is a division's name, the rest qualifying
     /// it. Trailing words with digits (a postcode) are ignored.
-    fn resolve_areas(&self, locality: &[String]) -> Vec<Area> {
+    async fn resolve_areas(&self, locality: &[String]) -> Vec<Area> {
         let mut tokens = locality;
         while tokens.len() > 1
             && tokens
@@ -865,17 +1009,25 @@ impl Index {
             tokens = &tokens[..tokens.len() - 1];
         }
         let key = tokens.join(" ");
-        if let Some(areas) = self.area_cache.borrow().get(&key) {
-            return areas.clone();
+        let cached = self.area_cache.borrow().get(&key).cloned();
+        if let Some(areas) = cached {
+            return areas;
         }
         let mut areas: Vec<Area> = Vec::new();
         for length in (1..=tokens.len()).rev() {
             let (name, qualifiers) = tokens.split_at(length);
-            let rows = self.area_rows(name);
-            areas = rows
-                .iter()
-                .filter(|row| self.qualifies(row, qualifiers))
-                .take(RESOLVED_AREAS)
+            let rows = self.area_rows(name).await;
+            let mut fitting: Vec<&AreaRow> = Vec::new();
+            for row in rows.iter() {
+                if fitting.len() == RESOLVED_AREAS {
+                    break;
+                }
+                if self.qualifies(row, qualifiers).await {
+                    fitting.push(row);
+                }
+            }
+            areas = fitting
+                .into_iter()
                 .map(|row| Area {
                     short_id: format!("{:08x}", row.short_id),
                     lat: row.lat,
@@ -895,7 +1047,7 @@ impl Index {
         areas
     }
 
-    fn run(&self, query: &Query) -> Vec<Hit> {
+    async fn run(&self, query: &Query<'_>) -> Vec<Hit> {
         let words: Vec<&str> = query.text.split_whitespace().collect();
         if words.is_empty() {
             return Vec::new();
@@ -967,10 +1119,14 @@ impl Index {
         // longer ones ("st stoneham ma") are not looked up: each lookup costs
         // several reads and a fully qualified place has already been found.
         // The area directory answers each lookup with one page read.
+        // Every word of the query is looked up sooner or later: do it in one
+        // round of dictionary reads.
+        let all = tokenize_query(query.text);
+        join_all(all.iter().map(|token| self.lookup(token))).await;
         let mut settled: Option<(&[String], Vec<Area>)> = None;
-        let areas: Vec<Vec<Area>> = interpretations
-            .iter()
-            .map(|interpretation| {
+        let mut areas: Vec<Vec<Area>> = Vec::new();
+        for interpretation in &interpretations {
+            areas.push({
                 if let Some((locality, found)) = settled
                     .as_ref()
                     .filter(|(locality, _)| *locality != interpretation.locality)
@@ -984,32 +1140,40 @@ impl Index {
                                 .copied()
                                 .eq(interpretation.locality[..extra].iter().map(String::as_str))
                         });
-                    return if generic { found.clone() } else { Vec::new() };
-                }
-                // Not worth a lookup unless the rest of the query could be a
-                // name: at most one of its words absent from the index.
-                let unknown = interpretation
-                    .name
-                    .iter()
-                    .filter(|token| self.lookup(token).is_none())
-                    .count();
-                if interpretation.locality.is_empty()
-                    || unknown > usize::from(interpretation.name.len() >= 2)
-                {
-                    Vec::new()
-                } else {
-                    let areas = self.resolve_areas(&interpretation.locality);
-                    // ("massachusetts usa" does not settle it: a town may
-                    // still come before.)
-                    if areas.iter().any(|area| {
-                        area.qualified && area.region_code.is_none() && area.country_code.is_none()
-                    }) {
-                        settled = Some((&interpretation.locality, areas.clone()));
+                    if generic {
+                        found.clone()
+                    } else {
+                        Vec::new()
                     }
-                    areas
+                } else {
+                    // Not worth a lookup unless the rest of the query could be a
+                    // name: at most one of its words absent from the index.
+                    let mut unknown = 0;
+                    for token in &interpretation.name {
+                        if self.lookup(token).await.is_none() {
+                            unknown += 1;
+                        }
+                    }
+                    if interpretation.locality.is_empty()
+                        || unknown > usize::from(interpretation.name.len() >= 2)
+                    {
+                        Vec::new()
+                    } else {
+                        let areas = self.resolve_areas(&interpretation.locality).await;
+                        // ("massachusetts usa" does not settle it: a town may
+                        // still come before.)
+                        if areas.iter().any(|area| {
+                            area.qualified
+                                && area.region_code.is_none()
+                                && area.country_code.is_none()
+                        }) {
+                            settled = Some((&interpretation.locality, areas.clone()));
+                        }
+                        areas
+                    }
                 }
-            })
-            .collect();
+            });
+        }
         // Strict first; widen only when strict finds nothing.
         let scope = Scope { areas: &areas };
         for mode in [
@@ -1019,8 +1183,10 @@ impl Index {
             Mode::IgnoreLocality,
         ] {
             self.mode_record_reads.set(0);
-            let candidates = self.candidates(&interpretations, query, mode, &scope);
-            let hits = self.verify(candidates, &interpretations, query, mode, &scope);
+            let candidates = self.candidates(&interpretations, query, mode, &scope).await;
+            let hits = self
+                .verify(candidates, &interpretations, query, mode, &scope)
+                .await;
             if !hits.is_empty() {
                 return hits;
             }
@@ -1028,12 +1194,12 @@ impl Index {
         Vec::new()
     }
 
-    fn candidates(
+    async fn candidates(
         &self,
         interpretations: &[Interpretation],
-        query: &Query,
+        query: &Query<'_>,
         mode: Mode,
-        scope: &Scope,
+        scope: &Scope<'_>,
     ) -> Vec<Candidate> {
         // Keyed by record and interpretation: "Cesar Department" must be
         // checked as that whole name even though the same region also looks
@@ -1060,10 +1226,12 @@ impl Index {
             } else {
                 (&name[..], None)
             };
-            let known: Vec<(&String, TermLayout)> = exact
-                .iter()
-                .filter_map(|token| self.lookup(token).map(|layout| (token, layout)))
-                .collect();
+            let mut known: Vec<(&String, TermLayout)> = Vec::new();
+            for token in exact {
+                if let Some(layout) = self.lookup(token).await {
+                    known.push((token, layout));
+                }
+            }
             let missing = exact.len() - known.len();
             let allowed_misses = usize::from(matches!(mode, Mode::OneTypo | Mode::Fuzzy));
             if missing > allowed_misses {
@@ -1086,9 +1254,10 @@ impl Index {
                     .collect()
             };
             let prefix_bits = prefix.map_or(0, |token| prefix2_bit(token) | prefix3_bit(token));
-            let prefix_list = prefix
-                .and_then(|token| prefix3_term(token))
-                .and_then(|term| self.lookup(&term));
+            let prefix_list = match prefix.and_then(|token| prefix3_term(token)) {
+                Some(term) => self.lookup(&term).await,
+                None => None,
+            };
 
             // (list, what it stands for, signature misses allowed)
             let mut drivers: Vec<(TermLayout, Driver, usize)> = Vec::new();
@@ -1109,7 +1278,9 @@ impl Index {
                                 {
                                     continue;
                                 }
-                                if let Some(list) = self.lookup(&pair_term(&pair[0], &pair[1])) {
+                                if let Some(list) =
+                                    self.lookup(&pair_term(&pair[0], &pair[1])).await
+                                {
                                     options.push((list, Driver::Pair, 0));
                                 }
                             }
@@ -1135,17 +1306,19 @@ impl Index {
                     // Lists of terms one edit away from the likeliest
                     // suspect: an unknown word if there is one, else the
                     // rarest.
-                    let mut suspects: Vec<(&String, Option<TermLayout>)> = exact
+                    let mut suspects: Vec<(&String, Option<TermLayout>)> = Vec::new();
+                    for token in exact
                         .iter()
                         .filter(|token| token.chars().count() >= 4 && !is_gram(token))
-                        .map(|token| (token, self.lookup(token)))
-                        .collect();
+                    {
+                        suspects.push((token, self.lookup(token).await));
+                    }
                     suspects.sort_by_key(|(_, layout)| layout.map_or(0, |layout| layout.df));
                     for (token, own) in suspects.into_iter().take(FUZZY_TOKENS) {
                         if missing == 1 && own.is_some() {
                             continue;
                         }
-                        for list in self.fuzzy_lists(token, own) {
+                        for list in self.fuzzy_lists(token, own).await {
                             drivers.push((list, Driver::Token(token), 0));
                         }
                     }
@@ -1203,6 +1376,7 @@ impl Index {
                     .collect(),
                 None if needs_place && !interpretation.locality.is_empty() => self
                     .locality_points(&interpretation.locality)
+                    .await
                     .into_iter()
                     .map(|(lon, lat)| Spot::Near(lon, lat))
                     .collect(),
@@ -1271,7 +1445,9 @@ impl Index {
                 } else {
                     i64::MAX
                 };
-                let mut entries = self.gather(layout, &points, &accept, max_radius, false);
+                let mut entries = self
+                    .gather(layout, &points, &accept, max_radius, false)
+                    .await;
                 let wide_parent = areas
                     .iter()
                     .any(|area| area.region_code.is_some() || area.country_code.is_some());
@@ -1285,7 +1461,7 @@ impl Index {
                     // when the place named is a whole region or country: a
                     // window around its centre would miss "Vista" in "Vista
                     // CA", so the list's most prominent entries are read too.
-                    entries.extend(self.gather(layout, &[], &accept, max_radius, true));
+                    entries.extend(self.gather(layout, &[], &accept, max_radius, true).await);
                 }
                 for entry in entries {
                     let mut pre = f64::from(entry.prominence) / 255.0 * 0.5
@@ -1373,13 +1549,13 @@ impl Index {
     /// requested number of results is confirmed. Records are the most
     /// expensive thing a query reads, so most queries should fetch about
     /// `limit` of them rather than every finalist.
-    fn verify(
+    async fn verify(
         &self,
         candidates: Vec<Candidate>,
         interpretations: &[Interpretation],
-        query: &Query,
+        query: &Query<'_>,
         mode: Mode,
-        scope: &Scope,
+        scope: &Scope<'_>,
     ) -> Vec<Hit> {
         let mut hits: Vec<Hit> = Vec::new();
         let mut seen: HashSet<String> = HashSet::new();
@@ -1397,7 +1573,8 @@ impl Index {
                 scope,
                 &mut hits,
                 &mut seen,
-            );
+            )
+            .await;
             rest = later;
             size = (query.limit.saturating_sub(hits.len()) + 2).max(VERIFY_BATCH_SPARE);
         }
@@ -1412,13 +1589,13 @@ impl Index {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn verify_batch(
+    async fn verify_batch(
         &self,
         candidates: &[Candidate],
         interpretations: &[Interpretation],
-        query: &Query,
+        query: &Query<'_>,
         mode: Mode,
-        scope: &Scope,
+        scope: &Scope<'_>,
         hits: &mut Vec<Hit>,
         seen: &mut HashSet<String>,
     ) {
@@ -1426,7 +1603,7 @@ impl Index {
             .iter()
             .map(|candidate| candidate.entry.doc)
             .collect();
-        let lines = self.fetch_records(&docs);
+        let lines = self.fetch_records(&docs).await;
         for candidate in candidates {
             let Some(line) = lines.get(&candidate.entry.doc) else {
                 continue;
@@ -1475,6 +1652,7 @@ impl Index {
                 let lat: f64 = fields[8].parse().unwrap_or(0.0);
                 let lon: f64 = fields[9].parse().unwrap_or(0.0);
                 self.city_text_matches(&fields, &interpretation.locality)
+                    .await
                     || scope.areas[candidate.interpretation].iter().any(|area| {
                         if area.extent.is_some() {
                             // The record was stamped with every division
@@ -1515,7 +1693,7 @@ impl Index {
                         let partial = interpretation.number_last
                             && query.autocomplete
                             && ends_mid_word(query.text);
-                        found = self.house_number(fields[0], number, partial);
+                        found = self.house_number(fields[0], number, partial).await;
                         if found.is_none() {
                             continue;
                         }

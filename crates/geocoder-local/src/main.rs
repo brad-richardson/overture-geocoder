@@ -14,8 +14,13 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::Instant;
 
+use futures_executor::block_on;
+use geocoder_proto::api::forward;
+use geocoder_proto::fs::FsStorage;
+use geocoder_proto::search::{Index, Tables};
 use geocoder_worker::local::{LocalConfig, LocalGeocoder};
 use serde_json::json;
 use tiny_http::{Header, Method, Response, Server};
@@ -62,76 +67,6 @@ fn parse_args() -> Result<Args, String> {
     })
 }
 
-/// Answer `/proto/v2/forward` from the prototype index, in the same response
-/// shape as `/v2/forward` so the benchmark runner needs no changes. Places
-/// only: the prototype has no divisions lane.
-fn proto_forward(
-    index: &geocoder_proto::search::Index,
-    params: &HashMap<String, String>,
-) -> (u16, serde_json::Value, u64, u64) {
-    let Some(text) = params.get("q") else {
-        return (
-            400,
-            json!({"error": "invalid_request", "message": "q is required"}),
-            0,
-            0,
-        );
-    };
-    let proximity = params.get("proximity").and_then(|value| {
-        let (lon, lat) = value.split_once(',')?;
-        Some((lon.trim().parse().ok()?, lat.trim().parse().ok()?))
-    });
-    let query = geocoder_proto::search::Query {
-        text,
-        proximity,
-        autocomplete: params
-            .get("autocomplete")
-            .is_none_or(|value| value != "false"),
-        limit: params
-            .get("limit")
-            .and_then(|value| value.parse().ok())
-            .unwrap_or(10usize)
-            .clamp(1, 50),
-    };
-    index.take_stats();
-    let hits = index.search(&query);
-    let (reads, bytes) = index.take_stats();
-    let breakdown: serde_json::Map<String, serde_json::Value> = index
-        .take_breakdown()
-        .into_iter()
-        .map(|(what, (reads, bytes))| (what, json!([reads, bytes])))
-        .collect();
-    let features: Vec<serde_json::Value> = hits
-        .iter()
-        .map(|hit| {
-            json!({
-                "type": "Feature",
-                "id": hit.id,
-                "geometry": {"type": "Point", "coordinates": [hit.lon, hit.lat]},
-                "properties": {
-                    "name": hit.name,
-                    "feature_type": if hit.kind == "division" { hit.category.as_str() } else { hit.kind.as_str() },
-                    "category": hit.category,
-                    "brand": hit.brand,
-                    "locality": hit.locality,
-                    "region": hit.region,
-                    "country": hit.country,
-                    "relevance": hit.score,
-                    "distance_km": hit.distance_km,
-                    "match": hit.match_kind,
-                },
-            })
-        })
-        .collect();
-    (
-        200,
-        json!({"type": "FeatureCollection", "features": features,
-               "metadata": {"mode": "text", "engine": "proto", "storage": breakdown}}),
-        reads,
-        bytes,
-    )
-}
-
 fn header(name: &str, value: &str) -> Header {
     Header::from_bytes(name.as_bytes(), value.as_bytes()).expect("static header is valid")
 }
@@ -158,11 +93,9 @@ fn main() {
             std::process::exit(1);
         }
     };
-    let proto = match args
-        .proto_index
-        .as_deref()
-        .map(geocoder_proto::search::Index::open)
-    {
+    let proto = match args.proto_index.as_deref().map(|dir| {
+        block_on(Tables::load(&FsStorage::new(dir))).map(|tables| (dir, Rc::new(tables)))
+    }) {
         Some(Ok(index)) => Some(index),
         Some(Err(message)) => {
             eprintln!("error: prototype index: {message}");
@@ -203,7 +136,10 @@ fn main() {
                             .query_pairs()
                             .map(|(key, value)| (key.into_owned(), value.into_owned()))
                             .collect();
-                        proto_forward(index, &params)
+                        // A fresh view per query over the shared tables,
+                        // as the Worker does.
+                        let view = Index::new(FsStorage::new(index.0), Rc::clone(&index.1));
+                        block_on(forward(&view, &params))
                     }
                     None => (404, json!({"error": "not_found"}), 0, 0),
                 },
