@@ -1603,27 +1603,42 @@ impl<S: Storage> Index<S> {
                 .total_cmp(&left.pre)
                 .then(left.entry.doc.cmp(&right.entry.doc))
         });
-        let (mut places, mut divisions) = (0usize, 0usize);
+        // Divisions answering the whole query ("Central African Republic")
+        // are counted apart from those answering its first words with the
+        // rest read as a place ("Central" in "African Republic"): there can
+        // be dozens of the latter, and they must not use up the room.
+        let whole = |candidate: &Candidate| {
+            let reading = &interpretations[candidate.interpretation];
+            reading.locality.is_empty() && reading.number.is_none()
+        };
+        let (mut places, mut divisions, mut whole_divisions) = (0usize, 0usize, 0usize);
         ranked.retain(|candidate| {
-            let (count, limit) = if candidate.entry.flags & FLAG_DIVISION != 0 {
-                (&mut divisions, DIVISION_FINALISTS)
-            } else {
+            let (count, limit) = if candidate.entry.flags & FLAG_DIVISION == 0 {
                 (&mut places, FINALISTS)
+            } else if whole(candidate) {
+                (&mut whole_divisions, DIVISION_FINALISTS)
+            } else {
+                (&mut divisions, DIVISION_FINALISTS)
             };
             *count += 1;
             *count <= limit
         });
         // The best divisions go first whatever their pre-rank: the query may
         // be a division's whole name ("North Korea") while its first word
-        // also matches plenty inside the place its last word names.
+        // also matches plenty inside the place its last word names. One
+        // answering the whole query goes before the others.
         let mut head = 0;
-        for at in 0..ranked.len() {
-            if head == DIVISION_HEAD {
-                break;
-            }
-            if ranked[at].entry.flags & FLAG_DIVISION != 0 {
-                ranked[head..=at].rotate_right(1);
-                head += 1;
+        for whole_first in [true, false] {
+            for at in head..ranked.len() {
+                if head == DIVISION_HEAD || (whole_first && head == 1) {
+                    break;
+                }
+                if ranked[at].entry.flags & FLAG_DIVISION != 0
+                    && (!whole_first || whole(&ranked[at]))
+                {
+                    ranked[head..=at].rotate_right(1);
+                    head += 1;
+                }
             }
         }
         ranked
