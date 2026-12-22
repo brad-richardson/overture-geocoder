@@ -11,12 +11,16 @@ use std::rc::Rc;
 use std::task::{Context as TaskContext, Poll, Waker};
 use std::time::Duration;
 
-use futures_util::future::{select, Either, FutureExt, LocalBoxFuture, Shared};
+use futures_util::future::{join_all, select, Either, FutureExt, LocalBoxFuture, Shared};
 
 use geocoder_proto::api::forward;
 use geocoder_proto::search::{Index, Storage, Tables};
+use worker::wasm_bindgen::JsValue;
 use worker::wasm_bindgen_futures::spawn_local;
-use worker::{event, Bucket, Cache, Context, Date, Delay, Env, Method, Request, Response, Result};
+use worker::{
+    event, Bucket, Cache, Context, Date, Delay, Env, Method, Request, RequestInit, Response,
+    Result, Stub,
+};
 
 thread_local! {
     /// The in-memory tables of the index named by `INDEX_PREFIX`, loaded by
@@ -164,16 +168,34 @@ impl Drop for Connection {
 }
 
 type Fetched = Rc<std::result::Result<Vec<u8>, String>>;
-/// A request several reads wait on.
+type Bytes = std::result::Result<Vec<u8>, String>;
+/// A request to R2 that several reads may wait on.
 type SharedRequest = Shared<LocalBoxFuture<'static, Fetched>>;
+/// A call to the lookup object that several reads wait on.
+type SharedBatch = Shared<LocalBoxFuture<'static, Rc<Vec<Bytes>>>>;
+/// Where each read of one step gets its bytes, in the order they were asked.
+type SharedRoutes = Shared<LocalBoxFuture<'static, Rc<Vec<Source>>>>;
 
-/// A read waiting to be planned with the others asked for at the same moment.
-struct Asked {
-    key: String,
+/// One read the search asked for.
+#[derive(Clone)]
+struct Want {
+    file: String,
     offset: u64,
     length: u64,
-    /// The request that will answer it, and where that request starts.
-    answer: Rc<RefCell<Option<(SharedRequest, u64)>>>,
+}
+
+impl Want {
+    /// Its key in the data centre's cache.
+    fn edge_key(&self, edge: &str) -> String {
+        format!("{edge}{}/{}-{}", self.file, self.offset, self.length)
+    }
+}
+
+/// A read waiting to be routed with the others asked for in the same step.
+struct Asked {
+    want: Want,
+    /// The step's routes, and which of them is this read's.
+    answer: Rc<RefCell<Option<(SharedRoutes, usize)>>>,
 }
 
 /// Lets every read asked for in the same step register before any is sent.
@@ -192,16 +214,36 @@ impl Future for Step {
     }
 }
 
-struct R2Storage {
+/// The small lookup files a Durable Object holds as well (see
+/// `crates/geocoder-proto-lookup`). R2 has them too and answers whenever the
+/// object does not.
+const LOOKUP_FILES: [&str; 4] = [
+    "terms-inline.dict",
+    "fuzzy.bin",
+    "areas.bin",
+    "locality.bin",
+];
+/// How long the lookup object gets before its reads go to R2 instead.
+const LOOKUP_WAIT_MS: u64 = 400;
+/// After it fails or is too slow, this isolate leaves it alone this long, so
+/// a broken object costs one wait, not one per call.
+const LOOKUP_REST_MS: u64 = 30_000;
+
+thread_local! {
+    /// Until when (ms) this isolate does not ask the lookup object.
+    static LOOKUP_RESTS_UNTIL: Cell<u64> = const { Cell::new(0) };
+}
+
+/// How long the data centre may keep a block. Blocks never change: a new
+/// index has a new prefix, so new keys.
+const EDGE_SECONDS: u32 = 30 * 24 * 3600;
+
+/// Where reads go, in the order tried: the data centre's cache, the lookup
+/// object (for its files), R2.
+struct Net {
     bucket: Bucket,
     prefix: String,
     wire: Rc<Wire>,
-    /// Reads of this request answered from the isolate's block cache.
-    cached: Cell<u64>,
-    /// Whether to use the isolate's block cache (`mem=0` turns it off;
-    /// `cache=0` turns off this and the data centre's cache, to measure what
-    /// a query costs with nothing remembered).
-    use_cache: bool,
     /// Send a slow request again after this many ms (`hedge=250`; 0 = never,
     /// the default). Measured 2026-12-22: at 250 ms it adds 3.8 requests per
     /// query and the duplicate answers first for 0.14 of them; no gain.
@@ -209,7 +251,6 @@ struct R2Storage {
     /// Answer reads of one file that are at most this many bytes apart with
     /// one request (`merge=65536`; `merge=0` = each read is its own request).
     merge_gap: Option<u64>,
-    asked: RefCell<Vec<Asked>>,
     /// Where blocks are kept in the data centre's cache: a made-up URL prefix
     /// holding the host and the index version, never anything of the query.
     /// `None` on workers.dev, where that cache does nothing, and with `edge=0`.
@@ -220,11 +261,31 @@ struct R2Storage {
     edge_ms: Cell<u64>,
     /// Blocks still being written there when the answer is ready.
     edge_writes: RefCell<Vec<LocalBoxFuture<'static, ()>>>,
+    /// The lookup object of this index version (`lookup=0` leaves it out).
+    lookup: Option<Stub>,
+    lookup_wait: u64,
+    /// Calls to it, reads it answered, ms in those calls, and reads that went
+    /// to R2 because it was slow, failed or not loaded for this index.
+    lookup_calls: Cell<u64>,
+    lookup_reads: Cell<u64>,
+    lookup_ms: Cell<u64>,
+    lookup_fell_back: Cell<u64>,
 }
 
-/// How long the data centre may keep a block. Blocks never change: a new
-/// index has a new prefix, so new keys.
-const EDGE_SECONDS: u32 = 30 * 24 * 3600;
+fn add(counter: &Cell<u64>, by: u64) {
+    counter.set(counter.get() + by);
+}
+
+struct R2Storage {
+    net: Rc<Net>,
+    /// Reads of this request answered from the isolate's block cache.
+    cached: Cell<u64>,
+    /// Whether to use the isolate's block cache (`mem=0` turns it off;
+    /// `cache=0` turns off this and the data centre's cache, to measure what
+    /// a query costs with nothing remembered).
+    use_cache: bool,
+    asked: RefCell<Vec<Asked>>,
+}
 
 impl R2Storage {
     fn new(
@@ -232,6 +293,7 @@ impl R2Storage {
         prefix: String,
         params: &HashMap<String, String>,
         host: Option<&str>,
+        lookup: Option<Stub>,
     ) -> Self {
         let number = |name: &str| params.get(name).and_then(|value| value.parse::<u64>().ok());
         let edge = host
@@ -239,65 +301,279 @@ impl R2Storage {
             .filter(|_| number("cache") != Some(0) && number("edge") != Some(0))
             .map(|host| format!("https://{host}/__block/{prefix}"));
         Self {
-            edge,
-            edge_hits: Cell::new(0),
-            edge_misses: Cell::new(0),
-            edge_ms: Cell::new(0),
-            edge_writes: RefCell::new(Vec::new()),
-            bucket,
-            prefix,
-            wire: Wire::new(number("gate") == Some(1)),
+            net: Rc::new(Net {
+                bucket,
+                prefix,
+                wire: Wire::new(number("gate") == Some(1)),
+                duplicate_after: number("hedge").unwrap_or(0).min(5000),
+                merge_gap: match number("merge") {
+                    Some(0) => None,
+                    gap => Some(gap.unwrap_or(MERGE_GAP).min(MERGED_MAX)),
+                },
+                edge,
+                edge_hits: Cell::new(0),
+                edge_misses: Cell::new(0),
+                edge_ms: Cell::new(0),
+                edge_writes: RefCell::new(Vec::new()),
+                lookup: lookup.filter(|_| number("lookup") != Some(0)),
+                lookup_wait: number("lookup_wait")
+                    .unwrap_or(LOOKUP_WAIT_MS)
+                    .clamp(1, 5000),
+                lookup_calls: Cell::new(0),
+                lookup_reads: Cell::new(0),
+                lookup_ms: Cell::new(0),
+                lookup_fell_back: Cell::new(0),
+            }),
             cached: Cell::new(0),
             use_cache: number("cache") != Some(0) && number("mem") != Some(0),
-            duplicate_after: number("hedge").unwrap_or(0).min(5000),
-            merge_gap: match number("merge") {
-                Some(0) => None,
-                gap => Some(gap.unwrap_or(MERGE_GAP).min(MERGED_MAX)),
-            },
             asked: RefCell::new(Vec::new()),
         }
     }
 
-    /// Plans the reads asked for in this step: sorts them by file and offset
-    /// and gives neighbours one request.
-    fn plan(&self, gap: u64) {
-        let mut asked = std::mem::take(&mut *self.asked.borrow_mut());
+    /// Hands the reads asked for in this step to one future that routes
+    /// them together.
+    fn plan(&self) {
+        let asked = std::mem::take(&mut *self.asked.borrow_mut());
         if asked.is_empty() {
             return;
         }
-        asked.sort_by(|a, b| (&a.key, a.offset).cmp(&(&b.key, b.offset)));
-        let mut at = 0;
-        while at < asked.len() {
-            let start = asked[at].offset;
-            let mut end = start + asked[at].length;
-            let mut next = at + 1;
-            while next < asked.len()
-                && asked[next].key == asked[at].key
-                && asked[next].offset <= end + gap
-                && (asked[next].offset + asked[next].length).max(end) - start <= MERGED_MAX
-            {
-                end = end.max(asked[next].offset + asked[next].length);
-                next += 1;
-            }
-            let wire = &self.wire;
-            wire.merged.set(wire.merged.get() + (next - at - 1) as u64);
-            let request = fetch(
-                self.bucket.clone(),
-                asked[at].key.clone(),
-                start,
-                end - start,
-                self.duplicate_after,
-                Rc::clone(wire),
-                next - at,
-            )
-            .boxed_local()
-            .shared();
-            for one in &asked[at..next] {
-                *one.answer.borrow_mut() = Some((request.clone(), start));
-            }
-            at = next;
+        let wants = asked.iter().map(|one| one.want.clone()).collect();
+        let routes = route(Rc::clone(&self.net), wants).boxed_local().shared();
+        for (at, one) in asked.iter().enumerate() {
+            *one.answer.borrow_mut() = Some((routes.clone(), at));
         }
     }
+}
+
+/// Where one read's bytes come from, once the step's reads have been routed.
+#[derive(Clone)]
+enum Source {
+    /// The data centre's cache had it.
+    Hit(Vec<u8>),
+    /// The lookup object's call (or R2 behind it) answers it, at this place.
+    Batch(SharedBatch, usize),
+    /// An R2 request starting at this offset holds it.
+    Range(SharedRequest, u64),
+}
+
+/// Routes the reads of one step: asks the data centre's cache for all of
+/// them at once, then gives what is still missing to the lookup object (one
+/// call for all its files' reads) or to R2 (neighbours sharing a request).
+/// Each read then waits only for the request that holds its own bytes.
+async fn route(net: Rc<Net>, wants: Vec<Want>) -> Rc<Vec<Source>> {
+    let mut sources: Vec<Option<Source>> = vec![None; wants.len()];
+    if let Some(edge) = &net.edge {
+        let started = Date::now().as_millis();
+        let found = join_all(wants.iter().map(|want| async move {
+            match Cache::default()
+                .get(want.edge_key(edge).as_str(), true)
+                .await
+            {
+                Ok(Some(mut response)) => response.bytes().await.ok(),
+                _ => None,
+            }
+            .filter(|bytes| bytes.len() as u64 == want.length)
+        }))
+        .await;
+        add(
+            &net.edge_ms,
+            Date::now().as_millis().saturating_sub(started),
+        );
+        for (slot, found) in sources.iter_mut().zip(found) {
+            add(
+                if found.is_some() {
+                    &net.edge_hits
+                } else {
+                    &net.edge_misses
+                },
+                1,
+            );
+            *slot = found.map(Source::Hit);
+        }
+    }
+    let missing: Vec<usize> = (0..wants.len())
+        .filter(|&at| sources[at].is_none())
+        .collect();
+    let (to_lookup, to_r2): (Vec<usize>, Vec<usize>) = missing
+        .iter()
+        .partition(|&&at| net.lookup.is_some() && LOOKUP_FILES.contains(&wants[at].file.as_str()));
+    let pick = |ats: &[usize]| ats.iter().map(|&at| wants[at].clone()).collect::<Vec<_>>();
+    if !to_lookup.is_empty() {
+        let batch = lookup_or_r2(Rc::clone(&net), pick(&to_lookup))
+            .boxed_local()
+            .shared();
+        for (place, &at) in to_lookup.iter().enumerate() {
+            sources[at] = Some(Source::Batch(batch.clone(), place));
+        }
+    }
+    for (&at, (request, start)) in to_r2.iter().zip(requests(&net, &pick(&to_r2))) {
+        sources[at] = Some(Source::Range(request, start));
+    }
+    Rc::new(
+        sources
+            .into_iter()
+            .map(|source| source.expect("every read is routed"))
+            .collect(),
+    )
+}
+
+/// The lookup object's answers for `wants`, with R2 filling in whatever it
+/// did not answer.
+async fn lookup_or_r2(net: Rc<Net>, wants: Vec<Want>) -> Rc<Vec<Bytes>> {
+    let looked = lookup(&net, wants.clone()).await;
+    let fallen: Vec<usize> = (0..wants.len())
+        .filter(|&at| looked[at].is_none())
+        .collect();
+    let mut answers: Vec<Bytes> = looked
+        .into_iter()
+        .map(|bytes| bytes.ok_or_else(|| "read not answered".to_string()))
+        .collect();
+    if !fallen.is_empty() {
+        add(&net.lookup_fell_back, fallen.len() as u64);
+        let again: Vec<Want> = fallen.iter().map(|&at| wants[at].clone()).collect();
+        let read = join_all(
+            requests(&net, &again)
+                .into_iter()
+                .zip(&again)
+                .map(|((request, start), want)| async move { cut(&request.await, start, want) }),
+        )
+        .await;
+        for (&at, bytes) in fallen.iter().zip(read) {
+            answers[at] = bytes;
+        }
+    }
+    Rc::new(answers)
+}
+
+/// A read's bytes out of the request that holds them.
+fn cut(fetched: &Fetched, start: u64, want: &Want) -> Bytes {
+    match &**fetched {
+        Ok(bytes) => {
+            let from = ((want.offset - start) as usize).min(bytes.len());
+            Ok(bytes[from..(from + want.length as usize).min(bytes.len())].to_vec())
+        }
+        Err(message) => Err(message.clone()),
+    }
+}
+
+/// One call to the lookup object for all of `wants`. `None` for a read means
+/// "ask R2": the object was slow, failed, or is not loaded for this index.
+async fn lookup(net: &Rc<Net>, wants: Vec<Want>) -> Vec<Option<Vec<u8>>> {
+    let asked = Date::now().as_millis();
+    let resting = LOOKUP_RESTS_UNTIL.with(Cell::get) > asked;
+    let Some(stub) = net
+        .lookup
+        .as_ref()
+        .filter(|_| !wants.is_empty() && !resting)
+    else {
+        return vec![None; wants.len()];
+    };
+    let call = async {
+        let ranges: Vec<serde_json::Value> = wants
+            .iter()
+            .map(|want| serde_json::json!([want.file, want.offset, want.length]))
+            .collect();
+        let mut init = RequestInit::new();
+        init.with_method(Method::Post)
+            .with_body(Some(JsValue::from_str(
+                &serde_json::Value::Array(ranges).to_string(),
+            )));
+        let request =
+            Request::new_with_init(&format!("https://lookup/get?v={}", net.prefix), &init)?;
+        let mut response = stub.fetch_with_request(request).await?;
+        if response.status_code() != 200 {
+            return Err(worker::Error::RustError(format!(
+                "lookup answered {}",
+                response.status_code()
+            )));
+        }
+        let lengths = response.headers().get("X-Lengths")?.unwrap_or_default();
+        Ok((lengths, response.bytes().await?))
+    };
+    let wait = Box::pin(Delay::from(Duration::from_millis(net.lookup_wait)));
+    let answered = match select(Box::pin(call), wait).await {
+        Either::Left((answered, _)) => answered.ok(),
+        Either::Right(_) => None,
+    };
+    let took = Date::now().as_millis().saturating_sub(asked);
+    add(&net.lookup_calls, 1);
+    add(&net.lookup_ms, took);
+    net.wire.sent.borrow_mut().push(Sent {
+        file: "lookup".to_string(),
+        asked: asked.saturating_sub(net.wire.began),
+        waited: 0,
+        took,
+        bytes: wants.iter().map(|want| want.length).sum(),
+        served: wants.len(),
+        duplicated: false,
+    });
+    let Some((lengths, bytes)) = answered else {
+        LOOKUP_RESTS_UNTIL.with(|until| until.set(Date::now().as_millis() + LOOKUP_REST_MS));
+        return vec![None; wants.len()];
+    };
+    let lengths: Vec<usize> = lengths
+        .split(',')
+        .filter_map(|length| length.parse().ok())
+        .collect();
+    if lengths.len() != wants.len() || lengths.iter().sum::<usize>() != bytes.len() {
+        return vec![None; wants.len()];
+    }
+    add(&net.lookup_reads, wants.len() as u64);
+    let mut at = 0;
+    lengths
+        .into_iter()
+        .map(|length| {
+            at += length;
+            Some(bytes[at - length..at].to_vec())
+        })
+        .collect()
+}
+
+/// The R2 requests that hold `wants`, neighbours in one file sharing one:
+/// for each read, its request and where that request starts.
+fn requests(net: &Rc<Net>, wants: &[Want]) -> Vec<(SharedRequest, u64)> {
+    let mut order: Vec<usize> = (0..wants.len()).collect();
+    order.sort_by(|&a, &b| {
+        (&wants[a].file, wants[a].offset).cmp(&(&wants[b].file, wants[b].offset))
+    });
+    // Each request: where it starts and ends, and the reads it serves.
+    let mut planned: Vec<(u64, u64, Vec<usize>)> = Vec::new();
+    for at in order {
+        let want = &wants[at];
+        let end = want.offset + want.length;
+        match (planned.last_mut(), net.merge_gap) {
+            (Some((start, last_end, served)), Some(gap))
+                if wants[served[0]].file == want.file
+                    && want.offset <= *last_end + gap
+                    && end.max(*last_end) - *start <= MERGED_MAX =>
+            {
+                *last_end = end.max(*last_end);
+                served.push(at);
+            }
+            _ => planned.push((want.offset, end, vec![at])),
+        }
+    }
+    add(&net.wire.merged, (wants.len() - planned.len()) as u64);
+    let mut out: Vec<Option<(SharedRequest, u64)>> = vec![None; wants.len()];
+    for (start, end, served) in planned {
+        let request = fetch(
+            net.bucket.clone(),
+            format!("{}{}", net.prefix, wants[served[0]].file),
+            start,
+            end - start,
+            net.duplicate_after,
+            Rc::clone(&net.wire),
+            served.len(),
+        )
+        .boxed_local()
+        .shared();
+        for at in served {
+            out[at] = Some((request.clone(), start));
+        }
+    }
+    out.into_iter()
+        .map(|one| one.expect("every read has a request"))
+        .collect()
 }
 
 /// One range of one object, sent again if it is slow.
@@ -402,85 +678,44 @@ impl Storage for R2Storage {
         offset: u64,
         length: usize,
     ) -> std::result::Result<Vec<u8>, String> {
-        let key = (format!("{}{file}", self.prefix), offset, length);
+        let key = (format!("{}{file}", self.net.prefix), offset, length);
         if self.use_cache {
             if let Some(block) = BLOCKS.with(|blocks| blocks.borrow_mut().get(&key)) {
                 self.cached.set(self.cached.get() + 1);
                 return Ok(block.to_vec());
             }
         }
-        let edge_key = self
-            .edge
-            .as_ref()
-            .map(|edge| format!("{edge}{file}/{offset}-{length}"));
-        if let Some(edge_key) = &edge_key {
-            let started = Date::now().as_millis();
-            let found = match Cache::default().get(edge_key.as_str(), true).await {
-                Ok(Some(mut response)) => response.bytes().await.ok(),
-                _ => None,
-            };
-            self.edge_ms
-                .set(self.edge_ms.get() + Date::now().as_millis().saturating_sub(started));
-            if let Some(bytes) = found.filter(|bytes| bytes.len() == length) {
-                self.edge_hits.set(self.edge_hits.get() + 1);
-                BLOCKS.with(|blocks| blocks.borrow_mut().put(key, Rc::new(bytes.clone())));
-                return Ok(bytes);
-            }
-            self.edge_misses.set(self.edge_misses.get() + 1);
-        }
-        let (fetched, start) = match self.merge_gap {
-            None => (
-                fetch(
-                    self.bucket.clone(),
-                    key.0.clone(),
-                    offset,
-                    length as u64,
-                    self.duplicate_after,
-                    Rc::clone(&self.wire),
-                    1,
-                )
-                .await,
-                offset,
-            ),
-            Some(gap) => {
-                let answer = Rc::new(RefCell::new(None));
-                self.asked.borrow_mut().push(Asked {
-                    key: key.0.clone(),
-                    offset,
-                    length: length as u64,
-                    answer: Rc::clone(&answer),
-                });
-                Step(false).await;
-                self.plan(gap);
-                let (request, start) = answer.borrow_mut().take().ok_or("read not planned")?;
-                (request.await, start)
-            }
+        let want = Want {
+            file: file.to_string(),
+            offset,
+            length: length as u64,
         };
-        let bytes = match &*fetched {
-            Ok(bytes) => {
-                let from = ((offset - start) as usize).min(bytes.len());
-                Ok(bytes[from..(from + length).min(bytes.len())].to_vec())
-            }
-            Err(message) => Err(message.clone()),
+        let answer = Rc::new(RefCell::new(None));
+        self.asked.borrow_mut().push(Asked {
+            want: want.clone(),
+            answer: Rc::clone(&answer),
+        });
+        Step(false).await;
+        self.plan();
+        let (routes, at) = answer.borrow_mut().take().ok_or("read not planned")?;
+        let source = routes.await[at].clone();
+        let fresh = !matches!(source, Source::Hit(_));
+        let bytes = match source {
+            Source::Hit(bytes) => Ok(bytes),
+            Source::Batch(batch, place) => batch.await[place].clone(),
+            Source::Range(request, start) => cut(&request.await, start, &want),
         };
-        if let (true, Ok(bytes)) = (self.use_cache, &bytes) {
-            BLOCKS.with(|blocks| blocks.borrow_mut().put(key, Rc::new(bytes.clone())));
-        }
-        // A short read (the end of a file) is not kept: a hit is checked by length.
-        if let (Some(edge_key), Ok(block)) = (edge_key, &bytes) {
+        // Keep it in the data centre's cache for the next query. A short read
+        // (the end of a file) is not kept: a hit is checked by length.
+        if let (true, Some(edge), Ok(block)) = (fresh, &self.net.edge, &bytes) {
             if block.len() == length {
-                let block = block.clone();
-                self.edge_writes.borrow_mut().push(
+                let (key, block) = (want.edge_key(edge), block.clone());
+                self.net.edge_writes.borrow_mut().push(
                     async move {
                         if let Ok(mut response) = Response::from_bytes(block) {
-                            let cache_control =
-                                format!("public, max-age={EDGE_SECONDS}, immutable");
-                            if response
-                                .headers_mut()
-                                .set("Cache-Control", &cache_control)
-                                .is_ok()
-                            {
-                                drop(Cache::default().put(edge_key.as_str(), response).await);
+                            let keep = format!("public, max-age={EDGE_SECONDS}, immutable");
+                            if response.headers_mut().set("Cache-Control", &keep).is_ok() {
+                                drop(Cache::default().put(key.as_str(), response).await);
                             }
                         }
                     }
@@ -488,13 +723,17 @@ impl Storage for R2Storage {
                 );
             }
         }
+        if let (true, Ok(bytes)) = (self.use_cache, &bytes) {
+            BLOCKS.with(|blocks| blocks.borrow_mut().put(key, Rc::new(bytes.clone())));
+        }
         bytes
     }
 
     async fn read_all(&self, file: &str) -> std::result::Result<Vec<u8>, String> {
         let object = self
+            .net
             .bucket
-            .get(format!("{}{file}", self.prefix))
+            .get(format!("{}{file}", self.net.prefix))
             .execute()
             .await
             .map_err(|error| error.to_string())?
@@ -505,8 +744,9 @@ impl Storage for R2Storage {
 
     async fn size(&self, file: &str) -> std::result::Result<Option<u64>, String> {
         Ok(self
+            .net
             .bucket
-            .head(format!("{}{file}", self.prefix))
+            .head(format!("{}{file}", self.net.prefix))
             .await
             .map_err(|error| error.to_string())?
             .map(|object| object.size()))
@@ -530,7 +770,13 @@ async fn diag(storage: &R2Storage, params: &HashMap<String, String>) -> serde_js
     // Test objects under `diag/` are addressed by their whole key.
     let mut plain = params.clone();
     plain.insert("cache".to_string(), "0".to_string());
-    let test_objects = R2Storage::new(storage.bucket.clone(), String::new(), &plain, None);
+    let test_objects = R2Storage::new(
+        storage.net.bucket.clone(),
+        String::new(),
+        &plain,
+        None,
+        None,
+    );
     let (storage, file) = match params.get("key") {
         Some(key) if key.starts_with("diag/") => (&test_objects, key.as_str()),
         _ => (storage, file),
@@ -596,9 +842,9 @@ async fn diag(storage: &R2Storage, params: &HashMap<String, String>) -> serde_js
     serde_json::json!({
         "file": file, "size": size, "length": length, "parallel": parallel,
         "total_ms": Date::now().as_millis().saturating_sub(started),
-        "read_ms": storage.wire.sent.borrow().iter().map(|sent| sent.took).collect::<Vec<_>>(),
-        "wait_ms": storage.wire.sent.borrow().iter().map(|sent| sent.waited).collect::<Vec<_>>(),
-        "duplicates": storage.wire.duplicates.get(), "duplicate_wins": storage.wire.duplicate_wins.get(),
+        "read_ms": storage.net.wire.sent.borrow().iter().map(|sent| sent.took).collect::<Vec<_>>(),
+        "wait_ms": storage.net.wire.sent.borrow().iter().map(|sent| sent.waited).collect::<Vec<_>>(),
+        "duplicates": storage.net.wire.duplicates.get(), "duplicate_wins": storage.net.wire.duplicate_wins.get(),
         "failures": failures,
     })
 }
@@ -650,11 +896,18 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
         .map(|(key, value)| (key.into_owned(), value.into_owned()))
         .collect();
     let host = url.host_str().map(str::to_string);
+    // One lookup object per index version, named by it: a new index never
+    // reads an old dictionary.
+    let lookup = env
+        .durable_object("LOOKUP")
+        .ok()
+        .and_then(|objects| objects.id_from_name(&prefix).ok()?.get_stub().ok());
     let storage = R2Storage::new(
         env.bucket("INDEX_BUCKET")?,
         prefix.clone(),
         &params,
         host.as_deref(),
+        lookup,
     );
     if url.path() == "/diag" {
         return json(200, &diag(&storage, &params).await);
@@ -686,7 +939,7 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
     let index = Index::new(storage, tables);
     let (status, body, reads, bytes) = forward(&index, &params).await;
     let finished = Date::now().as_millis();
-    let wire = &index.storage().wire;
+    let wire = &index.storage().net.wire;
     // Requests sent while the tables loaded are not the query's.
     let query_began = loaded.saturating_sub(wire.began);
     let sent = wire.sent.borrow();
@@ -729,7 +982,18 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
     headers.set("X-Read-Ms", &read_ms.join(","))?;
     headers.set("X-Read-Log", &log.join(","))?;
     headers.set("X-Wire", &wire_summary)?;
-    let storage = index.storage();
+    let storage = &index.storage().net;
+    headers.set(
+        "X-Lookup",
+        &format!(
+            "on={} calls={} reads={} ms={} fell_back={}",
+            u8::from(storage.lookup.is_some()),
+            storage.lookup_calls.get(),
+            storage.lookup_reads.get(),
+            storage.lookup_ms.get(),
+            storage.lookup_fell_back.get()
+        ),
+    )?;
     headers.set(
         "X-Edge",
         &format!(

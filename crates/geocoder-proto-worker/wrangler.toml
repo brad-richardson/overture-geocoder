@@ -24,6 +24,13 @@ cpu_ms = 2000
 binding = "INDEX_BUCKET"
 bucket_name = "geocoder-v2-proto"
 
+# The small lookup files, held by a Durable Object of the separate Worker
+# `geocoder-v2-lookup` (crates/geocoder-proto-lookup). Deploy that one first.
+[[durable_objects.bindings]]
+name = "LOOKUP"
+class_name = "Lookup"
+script_name = "geocoder-v2-lookup"
+
 [[unsafe.bindings]]
 name = "RATE_LIMITER"
 type = "ratelimit"
