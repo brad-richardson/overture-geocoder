@@ -158,6 +158,28 @@ level 1 reads (up to eight requests in the same round as the three-letter
 list). The next index version (v8) answers both with a column that costs
 no bytes; see `2026-12-22-v2-index-v8-plan.md`.
 
+**On the new index (v8, switched on 13:16 UTC).** Its prefix lists say
+how each word goes on, so the extra lists are not read. Same test, 198
+names: p50 527 ms, p95 1146 ms (typed in full 505 / 1102, part-typed 547 /
+1501), 8.2 requests, 4.7 records. So about the same as level 1 on v7, not
+better: the time is now two record rounds after the list round, and one
+slow read in any of them.
+
+**Where this leaves the aim** (p50 under 500 ms, p95 under 1.2 s, no set
+worse): p95 is reached, p50 is at 505 to 527 ms. What would bring p50
+under: reading the first seven records at once instead of five and then
+two (one round less for about half the queries, two more reads each); it
+lost when tried in the exact pass on ordinary queries, so it would need
+its own measurement for typeahead only. Not done.
+
+**Several words, the last one being typed** ("helsinki cathedral"): the
+candidates come from the Helsinki list, and those with no word that begins
+with "cathedral" are no longer read: 31 records to 4, 2.2 s to 0.66 s.
+Over 110 multi-word queries from the four sets it made no difference
+(p50 632 and 659 ms, p95 2.5 and 2.2 s): their slow ones are typos and
+addresses, not this. Words that begin very many others ("bridge") are not
+covered: "golden gate bridge" still reads 20 records.
+
 **Level 2 (`completions=2`, not the default).** The lists of those words
 are where the candidates come from, instead of the three-letter list. It
 finds much more, and for that reason it moves cases in the sets:

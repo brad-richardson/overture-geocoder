@@ -1,9 +1,37 @@
 # v2 prototype: a second index version (v8) beside the present one
 
-Date: 2026-12-22. Status: **cost written before building; the build waits for
-the Germany rebuild on this machine to finish.** The present index
-(`index-v7-2026-12-16.0/`) and its lookup object stay until Brad says
-otherwise.
+Date: 2026-12-22. Status: **built, loaded and switched on at 13:16 UTC on
+2026-12-22.** The prototype (`geocoder-v2.bradr.dev`) serves
+`index-v8-2026-12-16.0/`. The earlier index (`index-v7-2026-12-16.0/`) and
+its lookup object are untouched and stay until Brad says otherwise.
+
+## Result
+
+| | v7 | v8 |
+|---|---|---|
+| Addresses, rank 1 | 879 of 900 | 879 |
+| Feature in place | 1188 of 1250 | 1188 |
+| Divisions | 867 of 900 | 867 |
+| Places | 1784 of 2000 | 1787 (+3, none lost) |
+| Held-out part of all four | 1405 of 1510 | 1405 |
+| "tokyo tower" | other places called Tokyo Tower; the monument not listed | the monument first |
+| "Hytco Moss Point", "Delent Saint-Estève" (typo before a town) | nothing | found |
+| "Kani Traders Bengaluru", "Kuka Denpasar" | nothing / another place | unchanged: not fixed |
+| Typeahead, big names, first time, inside the Worker | p50 505 ms, p95 1177 ms | p50 527 ms, p95 1146 ms |
+
+The local run; the live run against the switched Worker is noted at the
+end of this file when it finishes. 52,231 places took another name from
+their building.
+
+**To switch back:** in `crates/geocoder-proto-worker/wrangler.toml` set
+`INDEX_PREFIX = "index-v7-2026-12-16.0/"` and `LOOKUP_TYPOS_OBJECT = "0"`,
+then `wrangler deploy`. Immediate; nothing of v7 was changed.
+
+**What it cost.** Upload: 79.83 GB in 23 objects, about eight minutes, no
+charge. Load: 698,760 rows written into two objects (3.99 GB and 5.01 GB)
+in about six minutes; inside the monthly allowance, $0.70 at list price.
+Three builds of 35 to 45 minutes on this machine (the first two each
+showed one thing still missing for "tokyo tower").
 
 ## What changes in v8
 
@@ -74,12 +102,12 @@ incomplete and read those files from R2 (slower, never wrong), and the old
 version would go on serving until the switch. Nothing breaks, but the
 release would not go out.
 
-So v8 is loaded as **two objects from the start**:
+So v8 was loaded as **two objects from the start**:
 
 | Object | Files | v8 size | Room |
 |---|---|---|---|
-| `<index version>` | dictionary, areas, towns, house-number pointers, name table | about 3.9 GB | 2.5 times |
-| `<index version>#typos` | typo file | about 5.0 GB | 2 times |
+| `<index version>` | dictionary, areas, towns, house-number pointers, name table | 3.99 GB | 2.5 times |
+| `<index version>#typos` | typo file | 5.01 GB | 2 times |
 
 The Worker sends each read to the object that holds its file; a round that
 needs both makes two calls side by side. The typo file is only read after
@@ -90,12 +118,13 @@ gigabyte whatever the number of objects, so the split costs nothing.
 
 ## When the old version can go
 
-Both are kept from the day v8 is switched on. If no set loses and nothing
-is reported against it, **v7 (R2 prefix `index-v7-2026-12-16.0/` and its
-lookup object) could go from seven days after the switch**; the date is
-written here when the switch happens. Removing it is Brad's: this plan
-deletes nothing. Until then the two together cost about $3 a month more
-(10 cents a day).
+Both are kept since the switch on 2026-12-22. If nothing is reported
+against v8, **v7 could go from 2026-12-29**: the R2 prefix
+`index-v7-2026-12-16.0/` (78 GB) and the lookup object named
+`index-v7-2026-12-16.0/` (7.11 GB). Removing them is Brad's; nothing here
+deletes anything. Until then the two together cost about $3 a month more
+(10 cents a day): $1.20 for the second index in R2 and $1.80 for the
+second set of lookup objects.
 
 ## Order of work
 
