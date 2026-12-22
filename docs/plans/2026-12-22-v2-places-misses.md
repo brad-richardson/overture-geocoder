@@ -58,7 +58,7 @@ Rank-1 counts, all four sets, before → after each change. "Held-out" is the
 | **End** | **879 / 900 (97.7%)** | **1188 / 1250 (95.0%)** | **867 / 900 (96.3%)** | **1784 / 2000 (89.2%)** | **1405 / 1510 (93.0%)** |
 
 No set lost at any step. Held-out part: 1398 → 1405 of 1510 (92.6% → 93.0%),
-against 3294 → 3313 of 3540 on the looked-at part (93.1% → 93.6%), so the
+against 3288 → 3313 of 3540 on the looked-at part (92.9% → 93.6%), so the
 gain is not only on what was read. Top-10: divisions 885 → 890, places 1937 →
 1945, the other two unchanged.
 
