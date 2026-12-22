@@ -88,8 +88,8 @@ before the Eiffel Tower. In 10 of the 11 the right answer is second.
 
 **Places are weak in both.** 7 or 6 of 80 first, 15 or 21 in the first
 five. Of the 20 places with a short beginning ("lou", "bab", "colo",
-"cape") neither setting has one in the first ten: both list towns, regions
-and businesses. A landmark comes up only once most of its name is typed.
+"cape") one is in the first ten under either setting ("ajan", Ajanta
+Caves): both list towns, regions and businesses. A landmark comes up only once most of its name is typed.
 
 ## What I would do
 
