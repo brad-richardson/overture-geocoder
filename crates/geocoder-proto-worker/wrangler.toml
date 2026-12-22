@@ -35,7 +35,8 @@ script_name = "geocoder-v2-lookup"
 name = "RATE_LIMITER"
 type = "ratelimit"
 namespace_id = "2001"
-simple = { limit = 600, period = 60 }
+# Per IP. 120 a minute is plenty for a person and a slow test run; v1 allows 60.
+simple = { limit = 120, period = 60 }
 
 [vars]
 INDEX_PREFIX = "index-v7-2026-12-16.0/"

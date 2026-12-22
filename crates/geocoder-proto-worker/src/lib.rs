@@ -874,6 +874,28 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
                 &serde_json::json!({"status": "ok", "engine": "proto", "index": prefix}),
             )
         }
+        // One plain page that asks v1 and v2 the same question from the
+        // browser. Kept out of search engines; it stores and logs nothing.
+        "/" => {
+            let mut response = Response::from_html(include_str!("page.html"))?;
+            let headers = response.headers_mut();
+            headers.set("X-Robots-Tag", "noindex, nofollow")?;
+            headers.set("Cache-Control", "public, max-age=300")?;
+            headers.set("Referrer-Policy", "no-referrer")?;
+            headers.set(
+                "Content-Security-Policy",
+                "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; \
+                 connect-src 'self' https://geocoder.bradr.dev; base-uri 'none'; form-action 'none'",
+            )?;
+            return Ok(response);
+        }
+        "/robots.txt" => {
+            let mut response = Response::ok("User-agent: *\nDisallow: /\n")?;
+            response
+                .headers_mut()
+                .set("X-Robots-Tag", "noindex, nofollow")?;
+            return Ok(response);
+        }
         "/v2/forward" | "/proto/v2/forward" | "/diag" => {}
         _ => return Response::error("Not found", 404),
     }
