@@ -1,7 +1,8 @@
 """Runs benchmarks/typeahead-fair-cases-v1.json against a prototype server and scores it.
 
 Right: a country whose code is the one meant; a town (any division) with one of the town's names within 50 km;
-a place with one of its names (in any language, or containing / contained in one) within 5 km. Counted at rank 1
+a place with one of its names (in any language; for a record that is not a division also one containing or
+contained in a name) within 5 km. Counted at rank 1
 and within the first 5, as a typeahead list shows them.
 Usage: proto_run_fair_typeahead.py <cases.json> <base-url> <out.json> [extra query params, e.g. completions=2] [pause seconds]
 """
@@ -22,7 +23,9 @@ def right(case, feature):
     if km(case["lat"], case["lon"], lat, lon) > case["tolerance_km"]: return False
     name = norm(props.get("name") or ""); names = {norm(n) for n in case["names"]}
     if case["group"] == "town": return kind in DIVISIONS and name in names
-    return kind not in ("street", "address") and bool(name) and any(name == n or (len(n) >= 4 and (n in name or name in n)) for n in names)
+    if kind in ("street", "address") or not name: return False
+    # The town a landmark stands in is not the landmark ("Sydney" for the Sydney Opera House).
+    return name in names or (kind not in DIVISIONS and any(len(n) >= 4 and (n in name or name in n) for n in names))
 rows = []
 for case in cases:
     params = {"q": case["query"], "limit": "10", "cache": "0", **extra}
