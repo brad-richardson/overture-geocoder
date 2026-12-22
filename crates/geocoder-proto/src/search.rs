@@ -108,6 +108,8 @@ const EARTH_RADIUS_KM: f64 = 6371.0088;
 /// Tie-break for a name written exactly as typed, accents and punctuation
 /// included. Small: it only orders names that are otherwise the same.
 const EXACT_FORM_BONUS: f64 = 0.03;
+/// For a prominent city, over a region or county of the same name.
+const CITY_OVER_REGION_BONUS: f64 = 0.04;
 /// For a prominent division whose name is the whole query, two words or more.
 const WHOLE_DIVISION_BONUS: f64 = 0.15;
 
@@ -1812,7 +1814,12 @@ impl<S: Storage> Index<S> {
                         None => {
                             let dy = area.radius_km / 111.0;
                             let dx = dy / area.lat.to_radians().cos().max(0.1);
-                            Spot::Within([area.lon - dx, area.lat - dy, area.lon + dx, area.lat + dy])
+                            Spot::Within([
+                                area.lon - dx,
+                                area.lat - dy,
+                                area.lon + dx,
+                                area.lat + dy,
+                            ])
                         }
                     })
                     .collect();
@@ -2206,6 +2213,14 @@ impl<S: Storage> Index<S> {
                 // The whole query is this division's name, word for word
                 // ("Volgograd Oblast"): it is meant, rather than the city
                 // of Volgograd found inside it, or a street or a business.
+                // A city and the region named after it ("Ruse", "Setif"):
+                // the city is what the bare name usually means.
+                if fields[3] == "locality"
+                    && completion == 1.0
+                    && interpretation.locality.is_empty()
+                {
+                    score += CITY_OVER_REGION_BONUS * division_bonus(prominence) / 0.25;
+                }
                 if whole_name && interpretation.locality.is_empty() {
                     score += WHOLE_DIVISION_BONUS * division_bonus(prominence) / 0.25;
                 }
