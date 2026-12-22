@@ -102,6 +102,8 @@ const LOCALITY_WINDOWS: usize = 4;
 const FUZZY_TOKENS: usize = 1;
 /// Candidate term lists tried per suspect word, shortest first.
 const FUZZY_LISTS: usize = 8;
+/// And as many of the most common of them.
+const FUZZY_COMMON_LISTS: usize = 8;
 const EARTH_RADIUS_KM: f64 = 6371.0088;
 /// Tie-break for a name written exactly as typed, accents and punctuation
 /// included. Small: it only orders names that are otherwise the same.
@@ -750,13 +752,21 @@ impl<S: Storage> Index<S> {
                 let df = u32::from_le_bytes(row[8..12].try_into().unwrap()) as usize;
                 let offset = u64::from_le_bytes(row[12..20].try_into().unwrap());
                 let is_own = own.is_some_and(|layout| layout.offset == offset);
-                if !is_own && df <= SMALL_LIST && !lists.iter().any(|list| list.offset == offset) {
+                if !is_own && !lists.iter().any(|list| list.offset == offset) {
                     lists.push(TermLayout { df, offset });
                 }
             }
         }
         lists.sort_by_key(|list| list.df);
+        // The rarest are cheap to read, but the word that was meant is more
+        // often a common one ("bircks" for "bricks") with dozens of rarer
+        // spellings in front of it: take from both ends.
+        // A long list is read only near the place the query names, or its
+        // most prominent entries, like any other long list.
+        let common = lists.split_off(lists.len().saturating_sub(FUZZY_COMMON_LISTS));
+        lists.retain(|list| list.df <= SMALL_LIST);
         lists.truncate(FUZZY_LISTS);
+        lists.extend(common);
         lists
     }
 
