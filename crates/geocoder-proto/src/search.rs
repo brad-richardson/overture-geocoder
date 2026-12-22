@@ -1784,20 +1784,35 @@ impl<S: Storage> Index<S> {
             Some((lon, lat)) => vec![Spot::Near(lon, lat)],
             // A division the query named: read long lists inside it, or
             // around its centre if it is a whole region or country.
-            None if !areas.is_empty() => areas
-                .iter()
-                .map(|area| match area.extent {
-                    _ if area.region_code.is_some() || area.country_code.is_some() => {
-                        Spot::Near(area.lon, area.lat)
+            None if !areas.is_empty() => {
+                let mut spots: Vec<Spot> = areas
+                    .iter()
+                    .map(|area| match area.extent {
+                        _ if area.region_code.is_some() || area.country_code.is_some() => {
+                            Spot::Near(area.lon, area.lat)
+                        }
+                        Some(extent) => Spot::Within(extent),
+                        None => {
+                            let dy = area.radius_km / 111.0;
+                            let dx = dy / area.lat.to_radians().cos().max(0.1);
+                            Spot::Within([area.lon - dx, area.lat - dy, area.lon + dx, area.lat + dy])
+                        }
+                    })
+                    .collect();
+                // Records may give these words as their town where no
+                // division of that name is ("Haldimand" the county, beside
+                // Haldimand the township): look around those clusters too,
+                // unless an area found already holds them. Only once the
+                // exact pass has found nothing: it is one more lookup.
+                if needs_place && mode != Mode::Strict {
+                    for (lon, lat) in self.locality_points(&interpretation.locality).await {
+                        if !areas.iter().any(|area| area.covers(lat, lon)) {
+                            spots.push(Spot::Near(lon, lat));
+                        }
                     }
-                    Some(extent) => Spot::Within(extent),
-                    None => {
-                        let dy = area.radius_km / 111.0;
-                        let dx = dy / area.lat.to_radians().cos().max(0.1);
-                        Spot::Within([area.lon - dx, area.lat - dy, area.lon + dx, area.lat + dy])
-                    }
-                })
-                .collect(),
+                }
+                spots
+            }
             None if needs_place && !interpretation.locality.is_empty() => self
                 .locality_points(&interpretation.locality)
                 .await
