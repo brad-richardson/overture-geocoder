@@ -1465,6 +1465,39 @@ impl<S: Storage> Index<S> {
             }
         }
 
+        // "Pennsylvania Ave NW" is "Pennsylvania Avenue Northwest" in one
+        // source and "PENNSYLVANIA AVE NW" in another: each reading is also
+        // tried with its compass words written the other way.
+        let mut with_compass = Vec::with_capacity(interpretations.len());
+        for interpretation in interpretations {
+            let swapped: Vec<String> = interpretation
+                .sequence
+                .iter()
+                .map(|token| {
+                    compass_other_form(token).map_or_else(|| token.clone(), str::to_string)
+                })
+                .collect();
+            let variant = (interpretation.sequence.len() >= 2
+                && swapped != interpretation.sequence)
+                .then(|| {
+                    let mut name: Vec<String> = Vec::new();
+                    for token in &swapped {
+                        if !name.contains(token) {
+                            name.push(token.clone());
+                        }
+                    }
+                    Interpretation {
+                        name,
+                        sequence: swapped,
+                        typed: String::new(),
+                        ..interpretation.clone()
+                    }
+                });
+            with_compass.push(interpretation);
+            with_compass.extend(variant);
+        }
+        let interpretations = with_compass;
+
         // Which divisions the trailing words of each interpretation name.
         // Interpretations run from the shortest locality to the longest. Once
         // one resolves to a division named with its context ("stoneham ma"),
@@ -2316,6 +2349,29 @@ enum Driver<'a> {
     Prefix,
     /// Records with two of the query's words side by side.
     Pair,
+}
+
+/// The other way of writing a compass word in a street name.
+fn compass_other_form(token: &str) -> Option<&'static str> {
+    Some(match token {
+        "n" => "north",
+        "s" => "south",
+        "e" => "east",
+        "w" => "west",
+        "ne" => "northeast",
+        "nw" => "northwest",
+        "se" => "southeast",
+        "sw" => "southwest",
+        "north" => "n",
+        "south" => "s",
+        "east" => "e",
+        "west" => "w",
+        "northeast" => "ne",
+        "northwest" => "nw",
+        "southeast" => "se",
+        "southwest" => "sw",
+        _ => return None,
+    })
 }
 
 /// Extra score for a division, growing with its size: nothing for a hamlet,
