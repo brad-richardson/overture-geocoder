@@ -1,6 +1,8 @@
 # v2 prototype: edge caching on a custom domain (decision note)
 
-Date: 2026-12-22. Status: **open, Brad's decision. No DNS change has been made.**
+Date: 2026-12-22. Status: **approved by Brad and deployed the same day** (see
+"Outcome" at the end). The text below is the note as written before the
+decision.
 
 ## The decision
 
@@ -73,3 +75,37 @@ takes as long as its slowest read), and is being worked on separately.
 
 Rollback: remove the custom domain from `geocoder-v2-proto`; the Worker keeps
 working on `workers.dev` with its in-memory cache only.
+
+## Outcome (2026-12-22)
+
+Brad approved one hostname, `geocoder-v2.bradr.dev`, for prototyping. It was
+not in use (no DNS record, no Worker domain). It is now a custom domain of
+`geocoder-v2-proto`; `geocoder.bradr.dev`, the v1 Worker and its bucket were
+not changed, and the v1 check was clean before and after (0 errors, 0 result
+differences, p95 110 ms before, 148 and 109 ms after).
+
+Cache keys are `https://<host>/__block/<index version>/<file>/<offset>-<length>`:
+no query text. Blocks are kept for 30 days; a new index has new keys.
+
+Same 400 queries on the new hostname, in-Worker ms, each query run four ways
+back to back:
+
+| Case | p50 | p90 | p95 | p99 | R2 requests per query |
+|------|-----|-----|-----|-----|-----------------------|
+| Nothing cached | 712 | 1489 | 2043 | 3162 | 17.6 |
+| Edge cache on, query not seen before | 590 | 1389 | 1832 | 4035 | 18.7 |
+| Edge cache only, query repeated | 14 | 27 | 36 | 90 | 0 |
+| Edge and in-memory cache, query repeated | 9 | 17 | 24 | 60 | 0 |
+
+- A repeated query no longer depends on which isolate answers: every block
+  came from the data centre's cache (20.8 per query) and none from R2.
+- Asking the cache costs little: 21 lookups per query added up to 89 ms, run
+  six at a time, about 15 ms of the query's time. (The second row is faster
+  than the first mostly because R2 had just served the same ranges.)
+- Different queries share few blocks: in a query not seen before, 6% of
+  blocks were already cached at the start of the run and 14% by the last
+  hundred queries. So this fixes repeats, not first-time searches.
+- Results were identical in all four cases.
+
+Rollback: remove the `routes` line from
+`crates/geocoder-proto-worker/wrangler.toml` and run `wrangler deploy` there.
