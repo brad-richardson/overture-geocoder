@@ -134,3 +134,41 @@ Cost of the test: a few thousand requests; nothing lasting.
 The v2 numbers have to be good enough (first-time latency is about 0.8 s
 median today), the index has to be rebuilt on each release by a workflow, and
 `CLAUDE.md` and the README must stop saying `/v2/*` returns 404.
+
+## Rehearsal on the prototype hostname (2026-12-22)
+
+Done, without touching v1 or its routes:
+
+- `geocoder-v2.bradr.dev/v1/search`, `/v1/reverse`, `/v1/id/<id>` and
+  `/v1/health` are passed through by the prototype Worker to the live v1
+  (GET and HEAD only; anything else under `/v1/` is 404, POST is 405). The
+  bodies are byte-for-byte what v1 returns directly (four requests compared).
+  The answer carries `X-Served-By: v1 (passed through by the v2 prototype)`.
+- `/v2/forward` on the same hostname is the prototype.
+- v1 before and after: 53 requests, 0 errors, 0 differences.
+
+What this does and does not show. It shows clients one hostname with both
+versions under a prefix, and it gives the Explore page one origin to try. It
+is not how production would work: here v1's answers travel through the v2
+Worker, so v1 sees Cloudflare's address instead of the person's (its rate
+limit and its location bias both use that address), and each v1 request costs
+a v2 Worker request. In production v1 keeps the bare paths and serves them
+itself.
+
+Not done, and left for Brad: the routing test proper. It needs a second
+Worker with a route `geocoder-v2.bradr.dev/v2/*` beside the custom domain, to
+see in practice that the route wins for `/v2/*` and everything else still
+reaches the Worker that owns the hostname. That adds a route to the zone and
+a second Worker, which nobody has approved. It takes about ten minutes and is
+removed afterwards with `wrangler delete`.
+
+To remove the pass-through: delete the `/v1/` arms and `V1_ORIGIN` in
+`crates/geocoder-proto-worker/src/lib.rs` and deploy.
+
+## The lookup object now also holds the name table
+
+`names.bin` (52 MB) is a sixth file tied to the index version. The monthly
+switch builds it with `proto-names <index-dir>` (43 s) after the index, uploads
+it with the rest, and loads it into the new version's object before the
+Worker's `INDEX_PREFIX` moves. If it is missing the Worker reads it from R2;
+if it is absent from the index altogether the Worker searches as before.

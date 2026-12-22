@@ -227,6 +227,8 @@ const LOOKUP_FILES: [&str; 6] = [
 ];
 /// How long the lookup object gets before its reads go to R2 instead.
 const LOOKUP_WAIT_MS: u64 = 400;
+/// The live v1, for the one-hostname rehearsal's `/v1/*` paths. Read only.
+const V1_ORIGIN: &str = "https://geocoder.bradr.dev";
 /// After it fails or is too slow, this isolate leaves it alone this long, so
 /// a broken object costs one wait, not one per call.
 const LOOKUP_REST_MS: u64 = 30_000;
@@ -898,6 +900,10 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
             return Ok(response);
         }
         "/v2/forward" | "/proto/v2/forward" | "/diag" => {}
+        // Rehearsal of v1 and v2 under one hostname: v1's part is passed
+        // through, read only, to the live v1 (below, after the rate limit).
+        "/v1/search" | "/v1/reverse" | "/v1/health" => {}
+        path if path.starts_with("/v1/id/") => {}
         _ => return Response::error("Not found", 404),
     }
     let ip = req
@@ -914,6 +920,31 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
                 return Ok(response);
             }
         }
+    }
+    if let Some(rest) = url.path().strip_prefix("/v1") {
+        let mut target = format!("{V1_ORIGIN}{rest}");
+        if let Some(query) = url.query() {
+            target.push('?');
+            target.push_str(query);
+        }
+        let mut upstream = worker::Fetch::Url(worker::Url::parse(&target)?)
+            .send()
+            .await?;
+        let status = upstream.status_code();
+        let kind = upstream.headers().get("Content-Type")?;
+        let version = upstream.headers().get("X-Data-Version")?;
+        let mut response = Response::from_bytes(upstream.bytes().await?)?.with_status(status);
+        let headers = response.headers_mut();
+        if let Some(kind) = kind {
+            headers.set("Content-Type", &kind)?;
+        }
+        if let Some(version) = version {
+            headers.set("X-Data-Version", &version)?;
+        }
+        headers.set("X-Served-By", "v1 (passed through by the v2 prototype)")?;
+        headers.set("X-Robots-Tag", "noindex, nofollow")?;
+        headers.set("Access-Control-Allow-Origin", "*")?;
+        return Ok(response);
     }
     let params: HashMap<String, String> = url
         .query_pairs()

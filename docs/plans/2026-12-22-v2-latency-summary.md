@@ -99,3 +99,19 @@ starting the wider passes' lookups while the strict pass is still running).
 If about 3 seconds is acceptable for the slowest queries, the prototype is
 already there for first-time queries (p99 2.5 to 2.6 s) and far under it for
 repeats.
+
+## Added later the same day: names of countries, regions and large towns
+
+A query that is just such a name was no faster than any other: 418 names
+(all country names, the 200 most prominent cities), first time, p50 579 ms,
+p95 1083 ms, 6.7 R2 requests. With the name table in the lookup object:
+
+| | p50 | p95 | p99 | R2 requests |
+|---|---|---|---|---|
+| Before | 579 | 1083 | 1777 | 6.7 |
+| With the name table | 29 | 36 | 58 | 0 |
+
+Same top answer for every name. Details and cost in
+`2026-12-22-v2-lookup-object.md`. The ranking changes of the same day are in
+`2026-12-22-v2-places-misses.md`; their effect on the 400-query latency sample
+was not re-measured.
