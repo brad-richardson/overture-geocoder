@@ -322,3 +322,45 @@ pub fn write(dir: &Path) -> Result<AccelStats, String> {
     write_pointers(dir)?;
     Ok(stats)
 }
+
+/// Rewrite the cell index and the record offsets of a built index as tables
+/// of steps (see `compact`), and say so in `meta.json`. Returns the bytes
+/// before and after.
+pub fn compact_tables(dir: &Path) -> Result<(u64, u64), String> {
+    use crate::compact::{join_cells, Steps};
+    let meta_path = dir.join("meta.json");
+    let mut meta: serde_json::Value =
+        serde_json::from_slice(&io(std::fs::read(&meta_path), "meta.json")?)
+            .map_err(|error| format!("meta.json: {error}"))?;
+    if meta["tables"].as_str() == Some("steps") {
+        return Err("the tables are steps already".to_string());
+    }
+    let cells = io(std::fs::read(dir.join("cells.idx")), "cells.idx")?;
+    let offsets = io(std::fs::read(dir.join("records.idx")), "records.idx")?;
+    let before = (cells.len() + offsets.len()) as u64;
+    let word = |row: &[u8]| u64::from(u32::from_le_bytes(row.try_into().unwrap()));
+    let codes = Steps::from_values(cells.chunks_exact(8).map(|row| word(&row[..4])))?;
+    let docs = Steps::from_values(cells.chunks_exact(8).map(|row| word(&row[4..])))?;
+    let offsets = Steps::from_values(
+        offsets
+            .chunks_exact(8)
+            .map(|row| u64::from_le_bytes(row.try_into().unwrap())),
+    )?;
+    let (cells, offsets) = (join_cells(&codes, &docs), offsets.to_bytes());
+    let after = (cells.len() + offsets.len()) as u64;
+    // New files beside the old, then moved over them: the directory may be
+    // links to another index's files, which must stay as they are.
+    for (name, bytes) in [("cells.idx", cells), ("records.idx", offsets)] {
+        let fresh = dir.join(format!("{name}.steps"));
+        io(std::fs::write(&fresh, bytes), name)?;
+        io(std::fs::rename(&fresh, dir.join(name)), name)?;
+    }
+    meta["tables"] = serde_json::json!("steps");
+    let fresh = dir.join("meta.json.steps");
+    io(
+        std::fs::write(&fresh, serde_json::to_vec_pretty(&meta).unwrap()),
+        "meta.json",
+    )?;
+    io(std::fs::rename(&fresh, &meta_path), "meta.json")?;
+    Ok((before, after))
+}

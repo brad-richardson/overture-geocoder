@@ -35,6 +35,7 @@ use futures_util::lock::Mutex;
 /// and find the value.
 type Once<T> = Rc<Mutex<Option<T>>>;
 
+use crate::compact::{DictIndex, Steps};
 use crate::format::*;
 use crate::numbers::{decode_block, normalize_number, parse_pointer, NumberRow};
 use crate::text::{
@@ -315,10 +316,13 @@ pub const POINTER_PAGE_ROWS: usize = 768;
 /// The parts of the index held in memory: sparse indexes into the range-read
 /// files. Loaded once and shared by every query.
 pub struct Tables {
-    dict_index: Vec<(String, u64)>,
+    dict_index: DictIndex,
     dict_len: u64,
-    cells: Vec<(u32, u32)>,
-    record_offsets: Vec<u64>,
+    /// The cells that hold records (ascending), and the first record of
+    /// each.
+    cell_codes: Steps,
+    cell_docs: Steps,
+    record_offsets: Steps,
     record_count: u32,
     areas_index: Vec<u64>,
     areas_len: u64,
@@ -357,6 +361,29 @@ pub struct Tables {
 const BLOOM_PROBES: u64 = 5;
 
 impl Tables {
+    /// Bytes the tables hold in memory, by part.
+    pub fn held(&self) -> Vec<(&'static str, usize)> {
+        vec![
+            ("dictionary index", self.dict_index.bytes()),
+            ("cells", self.cell_codes.bytes() + self.cell_docs.bytes()),
+            ("record offsets", self.record_offsets.bytes()),
+            ("areas index", self.areas_index.len() * 8),
+            ("area filter", self.area_bloom.len()),
+            ("typo index", self.fuzzy_index.len() * 8),
+            ("locality index", self.locality_index.len() * 8),
+            (
+                "skip tables",
+                self.skip_offsets.len() * 8 + (self.skip_starts.len() + self.skip_values.len()) * 4,
+            ),
+            (
+                "common words",
+                self.common.iter().map(|word| word.len() + 40).sum(),
+            ),
+            ("pointer index", self.pointer_index.len() * 4),
+            ("name index", self.name_index.len() * 8),
+        ]
+    }
+
     fn dict_file(&self) -> &'static str {
         if self.inline_df > 0 {
             "terms-inline.dict"
@@ -548,29 +575,37 @@ impl Tables {
                 .map(|row| u64::from_le_bytes(row.try_into().unwrap()))
                 .collect()
         };
-        let raw_index = next()?;
-        let mut dict_index = Vec::new();
-        let mut at = 0;
-        while at < raw_index.len() {
-            let offset = u64::from_le_bytes(raw_index[at..at + 8].try_into().unwrap());
-            let length =
-                u16::from_le_bytes(raw_index[at + 8..at + 10].try_into().unwrap()) as usize;
-            let term = String::from_utf8(raw_index[at + 10..at + 10 + length].to_vec())
-                .map_err(|_| "dictionary index is not UTF-8")?;
-            dict_index.push((term, offset));
-            at += 10 + length;
-        }
-        drop(raw_index);
-        let cells = next()?
-            .chunks_exact(8)
-            .map(|row| {
+        let dict_index = DictIndex::from_bytes(next()?)?;
+        // The cell index and the record offsets: as steps (index v9 on), or
+        // as the plain rows of the older indexes, turned into steps here.
+        let raw_cells = next()?;
+        let as_steps = meta["tables"].as_str() == Some("steps");
+        let (cell_codes, cell_docs) = match as_steps {
+            true => {
+                let (codes, docs) = crate::compact::split_cells(&raw_cells)
+                    .ok_or("cells.idx is not a table of steps")?;
+                (Steps::from_bytes(codes)?, Steps::from_bytes(docs)?)
+            }
+            false => {
+                let word = |row: &[u8]| u64::from(u32::from_le_bytes(row.try_into().unwrap()));
                 (
-                    u32::from_le_bytes(row[0..4].try_into().unwrap()),
-                    u32::from_le_bytes(row[4..8].try_into().unwrap()),
+                    Steps::from_values(raw_cells.chunks_exact(8).map(|row| word(&row[..4])))?,
+                    Steps::from_values(raw_cells.chunks_exact(8).map(|row| word(&row[4..])))?,
                 )
-            })
-            .collect();
-        let record_offsets = keys(next()?);
+            }
+        };
+        drop(raw_cells);
+        let raw_offsets = next()?;
+        let record_offsets = if as_steps {
+            Steps::from_bytes(&raw_offsets)?
+        } else {
+            Steps::from_values(
+                raw_offsets
+                    .chunks_exact(8)
+                    .map(|row| u64::from_le_bytes(row.try_into().unwrap())),
+            )?
+        };
+        drop(raw_offsets);
         let areas_index = keys(next()?);
         let fuzzy_index = keys(next()?);
         let locality_index = keys(next()?);
@@ -640,7 +675,8 @@ impl Tables {
         Ok(Self {
             dict_index,
             dict_len: size(0)?,
-            cells,
+            cell_codes,
+            cell_docs,
             record_offsets,
             record_count: meta["records"].as_u64().unwrap_or(0) as u32,
             areas_index,
@@ -880,12 +916,13 @@ impl<S: Storage> Index<S> {
     // ---- dictionary -----------------------------------------------------
 
     async fn dict_block(&self, block: usize) -> Vec<(String, TermLayout, Option<Rc<Vec<Entry>>>)> {
-        let start = self.tables.dict_index[block].1;
-        let end = self
-            .tables
-            .dict_index
-            .get(block + 1)
-            .map_or(self.tables.dict_len, |(_, offset)| *offset);
+        let index = &self.tables.dict_index;
+        let start = index.offset(block);
+        let end = if block + 1 < index.len() {
+            index.offset(block + 1)
+        } else {
+            self.tables.dict_len
+        };
         let raw = self
             .read_at(
                 "dict",
@@ -918,10 +955,7 @@ impl<S: Storage> Index<S> {
         // The sparse block index (about 2 MB at planet scale) is small enough
         // for a Worker to hold in memory after first use, as it does the
         // router today, so only the block read itself is charged.
-        self.tables
-            .dict_index
-            .partition_point(|(first, _)| first.as_str() <= term)
-            .checked_sub(1)
+        self.tables.dict_index.block_of(term)
     }
 
     /// Name signatures of the words that begin with `prefix`, from the
@@ -934,10 +968,9 @@ impl<S: Storage> Index<S> {
         let index = &self.tables.dict_index;
         let first = self.block_of(prefix).unwrap_or(0);
         // Blocks after the first hold such words only if they start with one.
-        let more = index[first + 1..]
-            .iter()
+        let more = (first + 1..index.len())
             .take(COMPLETION_BLOCKS)
-            .take_while(|(term, _)| term.starts_with(prefix))
+            .take_while(|block| index.term(*block).starts_with(prefix))
             .count();
         if more >= COMPLETION_BLOCKS {
             return None;
@@ -964,10 +997,9 @@ impl<S: Storage> Index<S> {
         }
         let index = &self.tables.dict_index;
         let first = self.block_of(prefix).unwrap_or(0);
-        let more = index[first + 1..]
-            .iter()
+        let more = (first + 1..index.len())
             .take(COMPLETION_RANGE_BLOCKS)
-            .take_while(|(term, _)| term.starts_with(prefix))
+            .take_while(|block| index.term(*block).starts_with(prefix))
             .count();
         if more >= COMPLETION_RANGE_BLOCKS {
             return None;
@@ -1211,12 +1243,15 @@ impl<S: Storage> Index<S> {
     }
 
     fn cell_range(&self, code: u32) -> Option<(u32, u32)> {
-        let cells = &self.tables.cells;
-        let at = cells.binary_search_by_key(&code, |(cell, _)| *cell).ok()?;
-        let end = cells
-            .get(at + 1)
-            .map_or(self.tables.record_count, |(_, doc)| *doc);
-        Some((cells[at].1, end))
+        let tables = &self.tables;
+        let at = tables.cell_codes.find(u64::from(code)).ok()?;
+        let first = tables.cell_docs.get(at) as u32;
+        let end = if at + 1 < tables.cell_docs.len() {
+            tables.cell_docs.get(at + 1) as u32
+        } else {
+            tables.record_count
+        };
+        Some((first, end))
     }
 
     /// Entries of a long list at a spot, reading only the chunks its cells
@@ -1465,8 +1500,8 @@ impl<S: Storage> Index<S> {
             .filter(|block| !self.record_blocks.borrow().contains_key(block))
             .collect();
         let raws = join_all(missing.iter().map(|&block| {
-            let start = self.tables.record_offsets[block as usize];
-            let end = self.tables.record_offsets[block as usize + 1];
+            let start = self.tables.record_offsets.get(block as usize);
+            let end = self.tables.record_offsets.get(block as usize + 1);
             self.read_at("record", RECORDS, start, (end - start) as usize)
         }))
         .await;

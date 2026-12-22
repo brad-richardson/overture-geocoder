@@ -35,6 +35,7 @@ pub mod accel;
 pub mod api;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod build;
+pub mod compact;
 pub mod format;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod fs;

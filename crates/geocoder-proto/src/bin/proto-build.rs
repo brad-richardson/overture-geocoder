@@ -17,6 +17,11 @@ fn main() {
                 eprintln!("error: {message}");
                 std::process::exit(1);
             }
+            // The tables a Worker holds, in their compact form (index v9 on).
+            if let Err(message) = geocoder_proto::accel::compact_tables(Path::new(&args[1])) {
+                eprintln!("error: {message}");
+                std::process::exit(1);
+            }
             eprintln!(
                 "[{:7.1}s] done: {} records, {} terms, {} postings, {} cells; postings {:.2} GB, records {:.2} GB, dictionary {:.2} GB; {} fuzzy rows, {} locality rows",
                 started.elapsed().as_secs_f64(),

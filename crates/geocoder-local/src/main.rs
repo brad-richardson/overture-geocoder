@@ -10,9 +10,11 @@
 //! geocoder-local --index /mnt/share/overture-local/proto/index-v7-2026-12-16.0
 //! ```
 
+use std::alloc::{GlobalAlloc, Layout, System};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use futures_executor::block_on;
@@ -68,6 +70,32 @@ fn header(name: &str, value: &str) -> Header {
     Header::from_bytes(name.as_bytes(), value.as_bytes()).expect("static header")
 }
 
+/// Counts what is allocated, to say what the tables hold.
+struct Counting;
+
+static HELD: AtomicUsize = AtomicUsize::new(0);
+static MOST: AtomicUsize = AtomicUsize::new(0);
+
+// SAFETY: every call is passed to the system allocator unchanged; the
+// counters are only read for a log line.
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        let held = HELD.fetch_add(layout.size(), Ordering::Relaxed) + layout.size();
+        MOST.fetch_max(held, Ordering::Relaxed);
+        // SAFETY: the caller's contract is the system allocator's.
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
+        HELD.fetch_sub(layout.size(), Ordering::Relaxed);
+        // SAFETY: the caller's contract is the system allocator's.
+        unsafe { System.dealloc(pointer, layout) }
+    }
+}
+
+#[global_allocator]
+static ALLOCATOR: Counting = Counting;
+
 fn main() {
     let args = match parse_args() {
         Ok(args) => args,
@@ -83,6 +111,20 @@ fn main() {
             std::process::exit(1);
         }
     };
+    // What the tables cost in memory: by part, and as the allocator saw it
+    // (held now, and the most held at once while they loaded).
+    let parts: Vec<String> = tables
+        .held()
+        .into_iter()
+        .filter(|(_, bytes)| *bytes > 0)
+        .map(|(part, bytes)| format!("{part} {:.1}", bytes as f64 / 1e6))
+        .collect();
+    eprintln!(
+        "tables in memory: {:.1} MB held, {:.1} MB at the most while loading ({})",
+        HELD.load(Ordering::Relaxed) as f64 / 1e6,
+        MOST.load(Ordering::Relaxed) as f64 / 1e6,
+        parts.join(", ")
+    );
     let server = match Server::http(&args.listen) {
         Ok(server) => server,
         Err(error) => {
