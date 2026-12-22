@@ -119,9 +119,26 @@ async fn diag(storage: &R2Storage, params: &HashMap<String, String>) -> serde_js
             .clamp(1, max)
     };
     let length = number("length", 57_344, 1 << 20);
+    let file = if params.contains_key("spread") && !file.starts_with("diag/") {
+        return serde_json::json!({"error": "spread is for diag/ keys"});
+    } else {
+        file
+    };
     let count = number("n", 12, 24);
     let seed = number("seed", 1, u64::MAX);
-    let size = match storage.size(file).await {
+    // `spread=K&first=F`: read object `<key><F+i mod K>` for the i-th read, to
+    // time many small objects instead of ranges of one.
+    let spread = params
+        .get("spread")
+        .and_then(|value| value.parse::<u64>().ok());
+    let first = number("first", 1, u64::MAX) - 1;
+    let keys: Vec<String> = (0..count)
+        .map(|at| match spread {
+            Some(objects) => format!("{file}{}", (first + at) % objects.max(1)),
+            None => file.to_string(),
+        })
+        .collect();
+    let size = match storage.size(&keys[0]).await {
         Ok(Some(size)) => size,
         _ => return serde_json::json!({"error": "no such object"}),
     };
@@ -130,7 +147,7 @@ async fn diag(storage: &R2Storage, params: &HashMap<String, String>) -> serde_js
             let mixed = (at + 1)
                 .wrapping_mul(seed)
                 .wrapping_mul(0x9E37_79B9_7F4A_7C15);
-            mixed % (size - length)
+            mixed % (size - length).max(1)
         })
         .collect();
     let started = Date::now().as_millis();
@@ -139,13 +156,14 @@ async fn diag(storage: &R2Storage, params: &HashMap<String, String>) -> serde_js
     if parallel {
         let reads = offsets
             .iter()
-            .map(|&offset| storage.read(file, offset, length as usize));
+            .zip(&keys)
+            .map(|(&offset, key)| storage.read(key, offset, length as usize));
         for result in geocoder_proto::search::join_all(reads).await {
             failures += usize::from(result.is_err());
         }
     } else {
-        for &offset in &offsets {
-            failures += usize::from(storage.read(file, offset, length as usize).await.is_err());
+        for (&offset, key) in offsets.iter().zip(&keys) {
+            failures += usize::from(storage.read(key, offset, length as usize).await.is_err());
         }
     }
     serde_json::json!({
