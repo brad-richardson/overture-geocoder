@@ -111,8 +111,8 @@ const COMPLETION_MIN_LETTERS: usize = 4;
 /// ...and those words fill at most this many dictionary blocks, and number
 /// at most this many: past that their signatures together let nearly every
 /// record through.
-const COMPLETION_BLOCKS: usize = 3;
-const COMPLETION_TERMS: usize = 48;
+const COMPLETION_BLOCKS: usize = 16;
+const COMPLETION_TERMS: usize = 64;
 /// The lists of the words that begin with what is typed are read in place
 /// of the three-letter list when those words fill at most this many
 /// dictionary blocks: every short list (it comes with its word), and this
@@ -823,7 +823,7 @@ impl<S: Storage> Index<S> {
     /// sorted dictionary; `None` when they are too many to tell records
     /// apart by, or the prefix is too short.
     async fn completions(&self, prefix: &str) -> Option<Vec<u64>> {
-        if self.completions.get() != 2 || prefix.chars().count() < COMPLETION_MIN_LETTERS {
+        if self.completions.get() == 0 || prefix.chars().count() < COMPLETION_MIN_LETTERS {
             return None;
         }
         let index = &self.tables.dict_index;
@@ -2379,9 +2379,14 @@ impl<S: Storage> Index<S> {
                         } else if entry.prefix_sig & prefix_bits != prefix_bits {
                             return false;
                         }
-                        if completions.as_ref().is_some_and(|signatures| {
-                            !signatures.iter().any(|bits| entry.name_sig & bits == *bits)
-                        }) {
+                        // Level 2 leaves out a record with no word that
+                        // begins with what is being typed; level 1 keeps
+                        // the candidates as they were and spares its record.
+                        if widened
+                            && completions.as_ref().is_some_and(|signatures| {
+                                !signatures.iter().any(|bits| entry.name_sig & bits == *bits)
+                            })
+                        {
                             return false;
                         }
                         let misses = others
@@ -2479,7 +2484,16 @@ impl<S: Storage> Index<S> {
                         && !matching.contains(&entry.doc)
                         && !unread.iter().any(|bits| entry.name_sig & bits == *bits))
                         || (*stands_for == Driver::Prefix
-                            && entry.prefix_sig & continues != continues),
+                            && entry.prefix_sig & continues != continues)
+                        // Found through another word of the query: it must
+                        // still have a word that begins with the typed one.
+                        // (Not in the typo passes: there the typed word
+                        // may itself be the misspelled one.)
+                        || (matches!(stands_for, Driver::Token(_) | Driver::Pair)
+                            && matches!(mode, Mode::Strict | Mode::IgnoreLocality)
+                            && completions.as_ref().is_some_and(|signatures| {
+                                !signatures.iter().any(|bits| entry.name_sig & bits == *bits)
+                            })),
                 };
                 match pool.get(&(entry.doc, index)) {
                     Some(existing) if existing.pre >= pre => {}
