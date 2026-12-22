@@ -61,7 +61,6 @@ const mockGeoJSONResponse = {
   features: [
     {
       type: "Feature",
-      id: "abc-123",
       properties: {
         gers_id: "abc-123",
         name: "Boston",
@@ -209,6 +208,7 @@ describe("OvertureGeocoder", () => {
       expect(url).toContain("format=geojson");
       expect(result.type).toBe("FeatureCollection");
       expect(result.features).toHaveLength(1);
+      expect(result.features[0].id).toBe("abc-123");
     });
 
     it("should include custom headers", async () => {
@@ -245,6 +245,21 @@ describe("OvertureGeocoder", () => {
       expect(result.type).toBe("FeatureCollection");
       expect(result.features).toHaveLength(1);
       expect(result.features[0].geometry.type).toBe("Point");
+      expect(result.features[0].id).toBe("abc-123");
+    });
+  });
+
+  describe("reverseGeoJSON", () => {
+    it("should set the feature id from properties.gers_id", async () => {
+      const mockFetch = createMockFetch(mockGeoJSONResponse);
+      const client = new OvertureGeocoder({ fetch: mockFetch });
+
+      const direct = await client.reverseGeoJSON(42.36, -71.05);
+      const viaFormat = await client.reverse(42.36, -71.05, { format: "geojson" });
+
+      expect(mockFetch.mock.calls[0][0]).toContain("/reverse?");
+      expect(direct.features[0].id).toBe("abc-123");
+      expect(viaFormat).toEqual(direct);
     });
   });
 

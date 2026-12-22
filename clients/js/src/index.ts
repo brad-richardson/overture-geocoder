@@ -124,7 +124,10 @@ export interface IdLookupResult {
 /** Response from GET /health. */
 export interface HealthStatus {
   status: string;
+  /** Data build version (e.g. "2026-11-25.0") */
   version?: string;
+  /** Overture release the data was built from (e.g. "2026-11-18.0") */
+  overture_release?: string;
   error?: string;
 }
 
@@ -374,7 +377,7 @@ export class OvertureGeocoder {
     const data = await response.json();
 
     if (options.format === "geojson") {
-      return data as GeoJSONFeatureCollection;
+      return this.parseFeatureCollection(data);
     }
 
     return this.parseResults(data);
@@ -395,7 +398,7 @@ export class OvertureGeocoder {
 
     const url = `${this.baseUrl}/search?${params}`;
     const response = await this.fetchWithRetry(url);
-    return response.json();
+    return this.parseFeatureCollection(await response.json());
   }
 
   /**
@@ -410,10 +413,6 @@ export class OvertureGeocoder {
    * @param options Reverse geocoding options
    * The worker returns a single best-match object; this method normalizes
    * it into an array. Returns an empty array when nothing is found (404).
-   *
-   * NOTE: `format: "geojson"` is currently IGNORED by the deployed worker
-   * for /reverse (a server-side fix is in flight); until then the geojson
-   * overload may receive a plain JSON object instead of a FeatureCollection.
    *
    * @param lat Latitude
    * @param lon Longitude
@@ -462,7 +461,7 @@ export class OvertureGeocoder {
     const data = await response.json();
 
     if (options.format === "geojson") {
-      return data as GeoJSONFeatureCollection;
+      return this.parseFeatureCollection(data);
     }
 
     let results = this.parseReverseResults(data);
@@ -522,10 +521,6 @@ export class OvertureGeocoder {
 
   /**
    * Reverse geocode and return results as GeoJSON FeatureCollection.
-   *
-   * NOTE: requires an updated worker — the currently deployed worker
-   * ignores `format=geojson` on /reverse and returns a plain JSON object
-   * (a server-side fix is in flight).
    */
   async reverseGeoJSON(
     lat: number,
@@ -539,7 +534,7 @@ export class OvertureGeocoder {
 
     const url = `${this.baseUrl}/reverse?${params}`;
     const response = await this.fetchWithRetry(url);
-    return response.json();
+    return this.parseFeatureCollection(await response.json());
   }
 
   /**
@@ -1028,6 +1023,22 @@ export class OvertureGeocoder {
         hierarchy: (record.hierarchy as HierarchyEntry[] | undefined) ?? [],
       };
     });
+  }
+
+  /**
+   * The API puts the GERS ID in `properties.gers_id` only. Copy it to the
+   * feature `id` so it matches the declared GeoJSONFeature type.
+   */
+  private parseFeatureCollection(data: unknown): GeoJSONFeatureCollection {
+    const collection = data as GeoJSONFeatureCollection;
+    if (!Array.isArray(collection?.features)) return collection;
+    return {
+      ...collection,
+      features: collection.features.map((feature) => ({
+        ...feature,
+        id: feature.id ?? (feature.properties?.gers_id as string),
+      })),
+    };
   }
 
   private pointInPolygon(
