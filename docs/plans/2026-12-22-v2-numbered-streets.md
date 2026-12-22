@@ -208,3 +208,36 @@ that set 897 → 58 reads) and address records read after the number blocks
 were used up. The typo passes are the remaining cost, for hits and misses
 alike; making them cheaper (the typo file already holds name signatures in
 v8) is the next place to look.
+
+## 5. The live run
+
+All five sets against the deployed prototype (Worker version 18cf0b1b, v8
+index, `autocomplete=false`), 5,343 requests, none failed or retried.
+Every case has the same rank live as locally.
+
+| set | cases | rank 1 live | local | live before (v8) | lost | gained | looked-at | held-out |
+|---|---|---|---|---|---|---|---|---|
+| numbered streets (new) | 293 | 292 | 292 | (124 local, switch off) | 0 | 168 | 215 / 216 | 77 / 77 |
+| addresses | 900 | 883 | 883 | 879 | 0 | 4 | 640 / 651 | 243 / 249 |
+| feature in place | 1,250 | 1,188 | 1,188 | 1,188 | 0 | 0 | 843 / 886 | 345 / 364 |
+| divisions | 900 | 867 | 867 | 867 | 0 | 0 | 605 / 629 | 262 / 271 |
+| places | 2,000 | 1,787 | 1,787 | 1,787 | 0 | 0 | 1,231 / 1,374 | 556 / 626 |
+
+Time as the client saw it (ms, p50 / p95), live before → after: addresses
+653 / 1,123 → 632 / 1,103; feature in place 542 / 1,790 → 635 / 2,054;
+divisions 337 / 1,216 → 363 / 1,440; places 756 / 2,301 → 817 / 2,499.
+The reads per query barely moved (section 3), and the two runs were hours
+apart, so the 5 to 15% on the last three is not shown to come from the
+change; it is not shown to be noise either. The numbered set: 539 / 1,395.
+
+The 150 find-nothing queries, time inside the Worker, before → after:
+p50 898 → 847 ms, p95 3,891 → 3,577 ms, max 6,961 → 8,295 ms; over 3 s
+16 → 13, over 4 s 6 → 6. The change did not make giving up faster; the
+deadline in section 4 is what would.
+
+One answer changed: "98765 SW 102ND ST MIAMI FL" (a number that does not
+exist) gave five streets named Southwest 102nd Street outside Miami, with
+the place ignored; it now gives nothing, after 881 reads and 8.3 s. With
+the stand-in streets read after the addresses, they no longer reach the
+finalists in the last pass. Neither answer is the Miami street, which is
+what it should give.
