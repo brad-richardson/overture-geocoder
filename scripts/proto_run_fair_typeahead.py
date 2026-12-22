@@ -6,7 +6,7 @@ contained in a name) within 5 km. Counted at rank 1
 and within the first 5, as a typeahead list shows them.
 Usage: proto_run_fair_typeahead.py <cases.json> <base-url> <out.json> [extra query params, e.g. completions=2] [pause seconds]
 """
-import sys, json, time, math, unicodedata, re, collections, urllib.parse, urllib.request
+import sys, json, time, math, unicodedata, re, collections, urllib.parse, urllib.request, urllib.error
 cases = json.load(open(sys.argv[1], encoding="utf-8"))["cases"]; base = sys.argv[2]; out = sys.argv[3]
 # FAIR_PART=tune or FAIR_PART=rest: the half of the set that order changes are tuned on (sha256(id) even), or the other.
 import os, hashlib
@@ -43,7 +43,11 @@ for case in cases:
                      "top": [(f["properties"].get("name"), f["properties"].get("feature_type"), f["properties"].get("country")) for f in body["features"][:3]],
                      "reads": int(headers.get("X-Storage-Reads") or 0), "ms": float(headers.get("X-Query-Ms") or 0), "client_ms": (time.time() - started) * 1000})
     except Exception as error:
-        rows.append({"id": case["id"], "group": case["group"], "style": case["style"], "query": case["query"], "name": case["name"], "rank": None, "error": str(error)[:80]})
+        row = {"id": case["id"], "group": case["group"], "style": case["style"], "query": case["query"], "name": case["name"], "rank": None, "error": str(error)[:80]}
+        # What kind of failure: the Worker's own (JSON, X-Unavailable) or the platform's ("error code: 1102").
+        if isinstance(error, urllib.error.HTTPError):
+            row.update(status=error.code, content_type=error.headers.get("Content-Type"), unavailable=error.headers.get("X-Unavailable"), body=error.read()[:200].decode("utf-8", "replace"))
+        rows.append(row)
     time.sleep(pause)
 json.dump(rows, open(out, "w"), ensure_ascii=False)
 q = lambda xs, p: sorted(xs)[min(len(xs) - 1, int(len(xs) * p))] if xs else 0

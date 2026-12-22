@@ -53,6 +53,17 @@ pub async fn forward<S: Storage>(
             .and_then(|value| value.parse().ok())
             .unwrap_or(0),
     );
+    // `together=0`: reads that do not depend on each other go out one
+    // after the other, as before (to time the difference; same answers).
+    index.set_together(params.get("together").is_none_or(|value| value != "0"));
+    // `numbers_first=3`: the house numbers of the three best address
+    // streets are read first, the others only if none has the number.
+    index.set_numbers_first(
+        params
+            .get("numbers_first")
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(0),
+    );
     // `stand_in=0`: an address street whose numbers do not include the one
     // asked for is not offered as a street.
     index.set_stand_in(params.get("stand_in").is_none_or(|value| value != "0"));

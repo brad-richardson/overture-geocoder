@@ -144,6 +144,17 @@ Also from that work, both for the build and at no cost in bytes:
   building and a place for one landmark each hold some of its names;
   the typed name is often on the one that ranks low).
 
+### 7. Smaller tables in memory (from the 503s)
+
+Measured in `2026-12-22-v2-fresh-start-503.md`: the tables a Worker
+holds are 52 MB on disk and 81 MB in memory, of a limit of 128 MB. Two
+loads at once went over it and the platform ended the isolate. That is
+fixed on the Worker's side, but the margin is thin. The target is under
+about 40 MB in memory: the record offsets (19 MB) and the cell index
+(11 MB) sampled, as the dictionary's index already is, at the cost of a
+slightly longer read; the area filter (10 MB) left as it is. No growth
+in R2; needs an index build because the files change.
+
 ### 7. Not for the index
 
 - The UK has no addresses in Overture. Nothing to store; it is a data

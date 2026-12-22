@@ -426,6 +426,12 @@ pub struct Index<S> {
     /// Whether to read house numbers alongside records when the index has
     /// `pointers.bin`.
     numbers_ahead: Cell<bool>,
+    /// House numbers in two steps: this many address streets first, the
+    /// rest only if the number is on none of them (0: all at once).
+    numbers_first: Cell<usize>,
+    /// Reads that do not depend on each other go out together (off: one
+    /// after the other, as before; the answers and the reads are the same).
+    together: Cell<bool>,
     /// Whether to answer from the name table when the query is such a name.
     names_on: Cell<bool>,
     /// Whether a word being typed is checked against the dictionary's words
@@ -684,6 +690,8 @@ impl<S: Storage> Index<S> {
             record_ahead: Cell::new(RECORD_AHEAD),
             record_ahead_strict: Cell::new(false),
             numbers_ahead: Cell::new(true),
+            numbers_first: Cell::new(0),
+            together: Cell::new(true),
             names_on: Cell::new(true),
             completions: Cell::new(1),
             ordinals_on: Cell::new(true),
@@ -745,6 +753,14 @@ impl<S: Storage> Index<S> {
 
     pub fn set_written(&self, on: bool) {
         self.written_on.set(on);
+    }
+
+    pub fn set_together(&self, on: bool) {
+        self.together.set(on);
+    }
+
+    pub fn set_numbers_first(&self, streets: usize) {
+        self.numbers_first.set(streets);
     }
 
     pub fn set_stand_in(&self, on: bool) {
@@ -2132,6 +2148,22 @@ impl<S: Storage> Index<S> {
                 }
             }
         }
+        // The words of the other forms of the query ("3rd" beside "third",
+        // "strasse" beside "str"): every reading's finished words are looked
+        // up in the strict pass whatever happens, so they are asked for
+        // together here and not one after the other below.
+        let mut others: Vec<&String> = interpretations
+            .iter()
+            .flat_map(|reading| {
+                let finished = reading.name.len() - usize::from(reading.prefix_last);
+                reading.name[..finished].iter()
+            })
+            .collect();
+        others.sort_unstable();
+        others.dedup();
+        if self.together.get() {
+            join_all(others.into_iter().map(|token| self.lookup(token))).await;
+        }
         let mut settled: Option<(&[String], Vec<Area>)> = None;
         let mut areas: Vec<Vec<Area>> = Vec::new();
         for interpretation in &interpretations {
@@ -2390,13 +2422,20 @@ impl<S: Storage> Index<S> {
                     // No rare word: see whether a pair of adjacent words
                     // is rare instead.
                     if layout.df > SMALL_LIST && missing == 0 {
-                        for pair in interpretation.sequence.windows(2) {
-                            if Some(&pair[1]) == prefix || is_gram(&pair[0]) || is_gram(&pair[1]) {
-                                continue;
-                            }
-                            if let Some(list) = self.lookup(&pair_term(&pair[0], &pair[1])).await {
-                                options.push((list, Driver::Pair, 0));
-                            }
+                        let pairs: Vec<String> = interpretation
+                            .sequence
+                            .windows(2)
+                            .filter(|pair| {
+                                Some(&pair[1]) != prefix && !is_gram(&pair[0]) && !is_gram(&pair[1])
+                            })
+                            .map(|pair| pair_term(&pair[0], &pair[1]))
+                            .collect();
+                        for list in join_all(pairs.iter().map(|term| self.lookup(term)))
+                            .await
+                            .into_iter()
+                            .flatten()
+                        {
+                            options.push((list, Driver::Pair, 0));
                         }
                     }
                 }
@@ -2678,23 +2717,36 @@ impl<S: Storage> Index<S> {
                     } else {
                         i64::MAX
                     };
-                    let mut entries = self
-                        .gather(layout, points, &accept, max_radius, false)
-                        .await;
                     let wide_parent = areas
                         .iter()
                         .any(|area| area.region_code.is_some() || area.country_code.is_some());
-                    if (*stands_for == Driver::Prefix || (wide_parent && query.proximity.is_none()))
+                    let also_top = (*stands_for == Driver::Prefix
+                        || (wide_parent && query.proximity.is_none()))
                         && !points.is_empty()
-                        && layout.top_entries() > 0
-                    {
+                        && layout.top_entries() > 0;
+                    // Whether the top of the list is read too is known
+                    // before the windows are: both go out together.
+                    let windows = self.gather(layout, points, &accept, max_radius, false);
+                    let top = async {
+                        if also_top {
+                            self.gather(layout, &[], &accept, max_radius, true).await
+                        } else {
+                            Vec::new()
+                        }
+                    };
+                    let (mut entries, top) = if self.together.get() {
+                        futures_util::future::join(windows, top).await
+                    } else {
+                        (windows.await, top.await)
+                    };
+                    if also_top {
                         // Typeahead reads a prefix list near the point only, so
                         // also take its most prominent entries anywhere: that is
                         // how "Par" typed in Seattle still offers Paris. Likewise
                         // when the place named is a whole region or country: a
                         // window around its centre would miss "Vista" in "Vista
                         // CA", so the list's most prominent entries are read too.
-                        entries.extend(self.gather(layout, &[], &accept, max_radius, true).await);
+                        entries.extend(top);
                     }
                     entries
                 }),
@@ -2821,15 +2873,44 @@ impl<S: Storage> Index<S> {
             self.record_ahead.get()
         };
         let ahead = wanted.min(candidates.len()).max(first);
+        // In two steps: the first batch ends with the nth address street.
+        let step = self.numbers_first.get();
+        let numbered =
+            |candidate: &Candidate| interpretations[candidate.interpretation].number.is_some();
+        let mut first_step = 0;
+        if step > 0 {
+            let mut streets = 0;
+            for (at, candidate) in candidates[..first].iter().enumerate() {
+                if numbered(candidate) && candidate.entry.flags & FLAG_ADDRESS != 0 {
+                    streets += 1;
+                    if streets == step {
+                        first_step = at + 1;
+                        break;
+                    }
+                }
+            }
+            // Fewer address streets than that: one step, as before.
+            if first_step == first {
+                first_step = 0;
+            }
+        }
         futures_util::future::join(
             self.read_records_ahead(&candidates[..ahead]),
-            self.read_numbers_ahead(&candidates[..first], interpretations),
+            self.read_numbers_ahead(
+                &candidates[..if first_step > 0 { first_step } else { first }],
+                interpretations,
+            ),
         )
         .await;
+        if first_step > 0 {
+            size = first_step;
+        }
+        let mut found_address = false;
         while !rest.is_empty() && hits.len() < query.limit {
             // Once the query's house-number blocks are used up, an address
             // street cannot be confirmed any more: its record is not read.
-            let spent = self.numbers_used.borrow().len() >= NUMBER_BLOCKS;
+            // Nor, in two steps, once the address itself has been found.
+            let spent = self.numbers_used.borrow().len() >= NUMBER_BLOCKS || found_address;
             let mut batch: Vec<Candidate> = Vec::with_capacity(size);
             let mut taken = 0;
             for candidate in rest {
@@ -2856,6 +2937,13 @@ impl<S: Storage> Index<S> {
             )
             .await;
             size = (query.limit.saturating_sub(hits.len()) + 2).max(VERIFY_BATCH_SPARE);
+            if first_step > 0 {
+                found_address = hits.iter().any(|hit| hit.numbered == Numbered::Address);
+                // The rest of what was the first batch.
+                if rest.len() + first > candidates.len() {
+                    size = size.max(first - first_step);
+                }
+            }
         }
         // "1600 Pennsylvania Avenue, Washington DC": the address is on
         // "Pennsylvania Avenue Northwest", so the street called exactly

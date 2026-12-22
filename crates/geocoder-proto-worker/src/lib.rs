@@ -12,6 +12,7 @@ use std::task::{Context as TaskContext, Poll, Waker};
 use std::time::Duration;
 
 use futures_util::future::{join_all, select, Either, FutureExt, LocalBoxFuture, Shared};
+use futures_util::StreamExt;
 
 use geocoder_proto::api::forward;
 use geocoder_proto::search::{Index, Storage, Tables};
@@ -30,6 +31,10 @@ thread_local! {
 
 /// Most bytes of index blocks an isolate keeps for later queries.
 const BLOCK_CACHE_BYTES: usize = 16 << 20;
+/// How long a request waits for another's load of the tables.
+const LOAD_WAIT_MS: u64 = 8_000;
+/// Wait before the one retry of a table file that did not read.
+const LOAD_RETRY_WAIT_MS: u64 = 100;
 /// Larger reads are not kept.
 const BLOCK_CACHE_MAX_ENTRY: usize = 256 << 10;
 
@@ -78,6 +83,10 @@ impl BlockCache {
 
 thread_local! {
     static BLOCKS: RefCell<BlockCache> = RefCell::new(BlockCache::default());
+    /// When the load of the tables now under way began (0: none is).
+    static LOADING: Cell<u64> = const { Cell::new(0) };
+    /// Table-file reads that had to be tried again, in this isolate.
+    static LOAD_RETRIES: Cell<u32> = const { Cell::new(0) };
 }
 
 /// Requests to R2 that may be open at once when `gate=1`. The platform
@@ -752,28 +761,77 @@ impl Storage for R2Storage {
         bytes
     }
 
+    /// A whole file, for the tables. A read that fails is tried once more
+    /// after a short wait: a passing R2 error must not cost the request.
+    /// An error names the file and the step, never the query.
     async fn read_all(&self, file: &str) -> std::result::Result<Vec<u8>, String> {
+        let mut last = String::new();
+        for attempt in 0..2 {
+            if attempt > 0 {
+                LOAD_RETRIES.with(|count| count.set(count.get() + 1));
+                Delay::from(Duration::from_millis(LOAD_RETRY_WAIT_MS)).await;
+            }
+            match self.whole(file).await {
+                Ok(bytes) => return Ok(bytes),
+                Err(error) => last = error,
+            }
+        }
+        Err(format!("{file}: {last} (after one retry)"))
+    }
+
+    async fn size(&self, file: &str) -> std::result::Result<Option<u64>, String> {
+        let mut last = String::new();
+        for attempt in 0..2 {
+            if attempt > 0 {
+                LOAD_RETRIES.with(|count| count.set(count.get() + 1));
+                Delay::from(Duration::from_millis(LOAD_RETRY_WAIT_MS)).await;
+            }
+            match self
+                .net
+                .bucket
+                .head(format!("{}{file}", self.net.prefix))
+                .await
+            {
+                Ok(object) => return Ok(object.map(|object| object.size())),
+                Err(error) => last = error.to_string(),
+            }
+        }
+        Err(format!("{file}: size: {last} (after one retry)"))
+    }
+}
+
+impl R2Storage {
+    async fn whole(&self, file: &str) -> std::result::Result<Vec<u8>, String> {
         let object = self
             .net
             .bucket
             .get(format!("{}{file}", self.net.prefix))
             .execute()
             .await
-            .map_err(|error| error.to_string())?
-            .ok_or_else(|| format!("{file} missing"))?;
+            .map_err(|error| format!("get: {error}"))?
+            .ok_or_else(|| "object missing".to_string())?;
+        // Piece by piece into one buffer of the known size. Taking the
+        // body whole makes a second copy outside the search code's memory
+        // (52 MB for the tables), which a fresh isolate cannot afford: it
+        // was ended for memory (error 1102, a 503) before it answered.
+        let size = object.size() as usize;
         let body = object.body().ok_or_else(|| "no body".to_string())?;
-        body.bytes().await.map_err(|error| error.to_string())
+        let mut stream = body.stream().map_err(|error| format!("body: {error}"))?;
+        let mut bytes = Vec::with_capacity(size);
+        while let Some(piece) = stream.next().await {
+            bytes.extend_from_slice(&piece.map_err(|error| format!("body: {error}"))?);
+        }
+        if bytes.len() != size {
+            return Err(format!("body: {} of {size} bytes", bytes.len()));
+        }
+        Ok(bytes)
     }
+}
 
-    async fn size(&self, file: &str) -> std::result::Result<Option<u64>, String> {
-        Ok(self
-            .net
-            .bucket
-            .head(format!("{}{file}", self.net.prefix))
-            .await
-            .map_err(|error| error.to_string())?
-            .map(|object| object.size()))
-    }
+/// Megabytes of memory the search code holds (it only ever grows): what a
+/// fresh start costs, and how near the Worker's limit it runs.
+fn memory_mb() -> usize {
+    core::arch::wasm32::memory_size(0) * 64 / 1024
 }
 
 /// Time raw range reads, to tell what one read costs from what the search
@@ -1002,28 +1060,78 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
     if url.path() == "/diag" {
         return json(200, &diag(&storage, &params).await);
     }
+    // `fresh=1`: load the tables again as a new isolate would (a test of
+    // the load itself; the memory already taken is not given back).
+    if params.get("fresh").map(String::as_str) == Some("1") {
+        TABLES.with(|slot| *slot.borrow_mut() = None);
+    }
     let held = TABLES.with(|slot| {
         slot.borrow()
             .as_ref()
             .filter(|(loaded, _)| *loaded == prefix)
             .map(|(_, tables)| Rc::clone(tables))
     });
-    let cold = held.is_none();
-    let tables = match held {
-        Some(tables) => tables,
-        None => match Tables::load(&storage).await {
-            Ok(tables) => {
-                let tables = Rc::new(tables);
-                TABLES.with(|slot| *slot.borrow_mut() = Some((prefix, Rc::clone(&tables))));
-                tables
+    // One load at a time in an isolate. Requests that arrive while the
+    // first one loads wait for its tables: each load of their own would
+    // hold another 80 MB, and two are over the Worker's memory limit.
+    let mut held = held;
+    let mut waited = 0;
+    if held.is_none() {
+        let hold = |slot: &RefCell<Option<(String, Rc<Tables>)>>| {
+            slot.borrow()
+                .as_ref()
+                .filter(|(loaded, _)| *loaded == prefix)
+                .map(|(_, tables)| Rc::clone(tables))
+        };
+        while held.is_none() {
+            let since = LOADING.with(Cell::get);
+            let now = Date::now().as_millis();
+            // A load that has not finished in this time is taken for lost
+            // (its request was given up); this one loads.
+            if since == 0 || now.saturating_sub(since) > LOAD_WAIT_MS {
+                break;
             }
-            Err(message) => {
-                return json(
+            Delay::from(Duration::from_millis(20)).await;
+            held = TABLES.with(hold);
+        }
+        waited = Date::now().as_millis().saturating_sub(started);
+    }
+    let cold = held.is_none();
+    if cold {
+        LOADING.with(|since| since.set(Date::now().as_millis()));
+    }
+    let loaded_tables = match held {
+        Some(tables) => Ok(tables),
+        None => {
+            let outcome = Tables::load(&storage).await;
+            LOADING.with(|since| since.set(0));
+            outcome.map(Rc::new)
+        }
+    };
+    let tables = match loaded_tables {
+        Ok(tables) => {
+            if cold {
+                TABLES.with(|slot| *slot.borrow_mut() = Some((prefix, Rc::clone(&tables))));
+            }
+            tables
+        }
+        Err(message) => {
+            {
+                // The reason, for `wrangler tail` and for the caller. It
+                // names a file and a step; it holds nothing of the query.
+                worker::console_log!("index tables did not load: {message}");
+                let mut response = json(
                     503,
                     &serde_json::json!({"error": "index_unavailable", "message": message}),
-                )
+                )?;
+                let headers = response.headers_mut();
+                headers.set("X-Unavailable", "index-tables")?;
+                headers.set("X-Memory-Mb", &memory_mb().to_string())?;
+                headers.set("Retry-After", "1")?;
+                headers.set("Cache-Control", "no-store")?;
+                return Ok(response);
             }
-        },
+        }
     };
     let loaded = Date::now().as_millis();
     let index = Index::new(storage, tables);
@@ -1110,6 +1218,9 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
     }
     headers.set("X-Cache-Hits", &index.storage().cached.get().to_string())?;
     headers.set("X-Cold", if cold { "1" } else { "0" })?;
+    headers.set("X-Memory-Mb", &memory_mb().to_string())?;
+    headers.set("X-Load-Retries", &LOAD_RETRIES.with(Cell::get).to_string())?;
+    headers.set("X-Load-Waited-Ms", &waited.to_string())?;
     headers.set("Cache-Control", "no-store")?;
     Ok(response)
 }

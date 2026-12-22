@@ -71,3 +71,68 @@ British street with no number). The variants themselves are not the cost.
 
 Not proposed again: a second copy of a slow read in flight, and reading
 ahead in the strict pass. Both were measured earlier and did not pay.
+
+## What was done, and what it gave (added the same evening)
+
+Proposals 1 and 2 were built. Proposal 1 was partly a misreading of the
+read log, and the gain is smaller than estimated above.
+
+**What the log really showed.** The lists of all forms of a reading were
+already read in one round. The list reads that follow one another are
+the rings of a window around the town in a long list (each ring is read
+only if the last one held too few matches) and, after them, the top of
+the list. The rings depend on each other and stay as they are.
+
+**What now goes out together** (switch `together=0` restores the old
+order, for timing):
+
+- the words of every form of the query ("3rd" beside "third") are looked
+  up in one round, not one word after the other;
+- the top of a long list is read beside its windows, not after them (it
+  is read whenever the place named is a whole region or country);
+- the pair lists of a reading are looked up together.
+
+**Identical answers, identical reads.** All seven sets, 5,840 cases,
+local, the whole answer compared byte for byte and the reads per case:
+
+| Set | Answers that differ | Cases with more reads | Rounds p50 / p95, before → after |
+|---|---|---|---|
+| Written addresses, 397 | 0 | 0 | 5 / 13 → 5 / 11 |
+| Missing house number, 100 | 0 | 0 | 5 / 8 → 5 / 7 |
+| Numbered streets, 293 | 0 | 0 | 9 / 14 → 6 / 8 |
+| Addresses, 900 | 0 | 0 | 4 / 9 → 4 / 7 |
+| Feature in place, 1,250 | 0 | 0 | 3 / 8 → 3 / 6 |
+| Divisions, 900 | 0 | 0 | 3 / 6 → 3 / 6 |
+| Places, 2,000 | 0 | 0 | 4 / 8 → 4 / 8 |
+
+(The local server now gives way once per read, so that its count of
+rounds means what it means on a Worker; it undercounts the window rings.)
+
+**Time, live.** One read from R2 varies by hundreds of milliseconds from
+one minute to the next, so before and after were measured as pairs: each
+of 100 queries asked both ways, in alternating order, caches off.
+
+| Form | One after the other, p50 / p95 | Together, p50 / p95 | Saved per query (median) |
+|---|---|---|---|
+| Numbered streets | 717 / 1,385 ms | 667 / 1,448 ms | 49 ms, faster in 54 of 100 |
+| Plain addresses | 558 / 1,282 ms | 620 / 1,125 ms | none (−21 ms; the rounds did not change) |
+| Written addresses | 544 / 2,698 ms | 598 / 2,782 ms | none (7 ms) |
+
+So: about 50 ms at the middle for numbered streets, nothing measurable
+elsewhere, nothing at p95. The rounds that went away were the cheap ones
+(15 to 20 ms each, to the lookup object). The expensive rounds are the
+R2 reads that depend on each other: window rings, then records, then
+house numbers.
+
+**Proposal 3, house numbers for the three best streets first: not
+adopted.** Built behind `numbers_first=3`, off by default. The addresses
+set loses one case from the first ten (887 → 886; first place unchanged
+in all sets, 883 / 292 / 89 / 368). The gain would have been small in
+any case: 64% of numbered queries read one block of house numbers
+already, and the reads fall by 2.3% (numbered) and 1% (addresses).
+
+**What would move the tail,** from the same logs: fewer rings (start the
+window at the size the town's own extent suggests, which the area row
+already holds), and the next index's stored forms, which remove the
+extra readings altogether.
+
