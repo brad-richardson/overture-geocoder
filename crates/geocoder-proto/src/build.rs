@@ -104,6 +104,12 @@ pub fn build(tsv: &Path, out: &Path, log: &mut dyn FnMut(&str)) -> Result<BuildS
     // names that contain it, in the record's term order. A city named in 80
     // languages would otherwise carry a signature that matches any query.
     let mut overrides: Vec<(u64, u32, u8)> = Vec::new();
+    // For a record that is not a division but has other names: per term,
+    // the word count of the shortest name that holds it, so that "Tokyo
+    // Tower" counts as the whole of a name of 東京タワー. One bit per record
+    // says whether it has such entries.
+    let mut alternate_lengths: Vec<u8> = Vec::new();
+    let mut has_alternates: Vec<u8> = Vec::new();
     let mut doc_term_end: Vec<u64> = Vec::with_capacity(order.len());
     let mut cells: Vec<(u32, u32)> = Vec::new();
     // locality key -> coarse cell -> (records, sum of lat, sum of lon)
@@ -214,6 +220,35 @@ pub fn build(tsv: &Path, out: &Path, log: &mut dyn FnMut(&str)) -> Result<BuildS
                     }
                 }
                 overrides.push(entry);
+            }
+        }
+        if doc / 8 >= has_alternates.len() {
+            has_alternates.push(0);
+        }
+        if !division && !fields[FIELD_ALT_NAMES].is_empty() {
+            has_alternates[doc / 8] |= 1 << (doc % 8);
+            let names: Vec<(Vec<String>, u8)> = names_of(&fields)
+                .map(|name| {
+                    let length = tokenize_query(name)
+                        .len()
+                        .min(FLAG_NAME_TOKENS_MASK as usize);
+                    (tokenize(name), length as u8)
+                })
+                .collect();
+            let primary = names[0].1;
+            for (id, _) in &seen {
+                let term = &*terms[*id as usize];
+                let shortest = names
+                    .iter()
+                    .filter(|(tokens, _)| {
+                        tokens.iter().any(|token| {
+                            token == term
+                                || (!is_gram(token) && prefix3_term(token).as_deref() == Some(term))
+                        })
+                    })
+                    .map(|(_, length)| *length)
+                    .min();
+                alternate_lengths.push(shortest.unwrap_or(primary));
             }
         }
         // Adjacent word pairs, kept as term ids until the word counts are
@@ -379,6 +414,7 @@ pub fn build(tsv: &Path, out: &Path, log: &mut dyn FnMut(&str)) -> Result<BuildS
     let mut term_start = 0u64;
     let mut pair_cursor = 0usize;
     let mut override_cursor = 0usize;
+    let mut alternate_cursor = 0usize;
     for (doc, meta) in metas.iter().enumerate() {
         let term_end = doc_term_end[doc];
         let pair_start = pair_cursor;
@@ -419,6 +455,10 @@ pub fn build(tsv: &Path, out: &Path, log: &mut dyn FnMut(&str)) -> Result<BuildS
                 meta.name_sig = sig;
                 meta.prefix_sig = prefixes;
                 meta.name_tokens = length | FLAG_DIVISION;
+            } else if has_alternates[doc / 8] >> (doc % 8) & 1 == 1 && position < own_count {
+                meta.name_tokens = (meta.name_tokens & !FLAG_NAME_TOKENS_MASK)
+                    | alternate_lengths[alternate_cursor];
+                alternate_cursor += 1;
             }
             if let Some(prefix) = terms[id].strip_prefix('\u{1}') {
                 meta.prefix_sig = continuations
