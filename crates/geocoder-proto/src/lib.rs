@@ -30,6 +30,8 @@
 //!
 //! Nothing here is wired to production or to the construction-v1 contracts.
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod accel;
 pub mod api;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod build;

@@ -251,6 +251,49 @@ pub struct Tables {
     locality_len: u64,
     /// Whether the index has house-number blocks.
     has_numbers: bool,
+    /// Lists up to this long are stored with their term in the inline
+    /// dictionary; zero when the index has only the plain one.
+    inline_df: usize,
+    /// Every long list's skip table: list offsets (ascending), where each
+    /// table starts in `skip_values`, and the values. Empty when absent.
+    skip_offsets: Vec<u64>,
+    skip_starts: Vec<u32>,
+    skip_values: Vec<u32>,
+    /// Bloom filter of the area directory's keys. Empty when absent.
+    area_bloom: Vec<u8>,
+    /// Words common enough to have pair lists. Empty when absent.
+    common: HashSet<String>,
+}
+
+const BLOOM_PROBES: u64 = 5;
+
+impl Tables {
+    fn dict_file(&self) -> &'static str {
+        if self.inline_df > 0 {
+            "terms-inline.dict"
+        } else {
+            DICT
+        }
+    }
+
+    /// A long list's skip table, if the tables hold it.
+    fn skip_table(&self, layout: &TermLayout) -> Option<&[u32]> {
+        let at = self.skip_offsets.binary_search(&layout.offset).ok()?;
+        Some(&self.skip_values[self.skip_starts[at] as usize..self.skip_starts[at + 1] as usize])
+    }
+
+    /// False only when no area has this key.
+    fn may_have_area(&self, key: u64) -> bool {
+        if self.area_bloom.is_empty() {
+            return true;
+        }
+        let bits = self.area_bloom.len() as u64 * 8;
+        let step = (key.rotate_left(32) ^ 0x9E37_79B9_7F4A_7C15) | 1;
+        (0..BLOOM_PROBES).all(|probe| {
+            let bit = key.wrapping_add(probe.wrapping_mul(step)) % bits;
+            self.area_bloom[(bit / 8) as usize] & (1 << (bit % 8)) != 0
+        })
+    }
 }
 
 /// One query's view of the index: the shared tables, the storage, and the
@@ -274,7 +317,8 @@ pub struct Index<S> {
     /// Interpretations of one query usually share a driver list.
     list_cache: RefCell<HashMap<(u64, u64), Once<Rc<Vec<Entry>>>>>,
     /// Dictionary blocks read for the current query.
-    dict_cache: RefCell<HashMap<usize, Once<Rc<Vec<(String, TermLayout)>>>>>,
+    dict_cache:
+        RefCell<HashMap<usize, Once<Rc<Vec<(String, TermLayout, Option<Rc<Vec<Entry>>>)>>>>>,
     area_cache: RefCell<HashMap<String, Vec<Area>>>,
     area_rows: RefCell<HashMap<u64, Once<Rc<Vec<AreaRow>>>>>,
     /// House-number blocks read for the current query, by offset, and the
@@ -319,14 +363,22 @@ impl Tables {
     /// Load the in-memory tables: about 40 MB of sparse indexes at planet
     /// scale, read in parallel.
     pub async fn load<S: Storage>(storage: &S) -> Result<Self, String> {
+        // meta.json first: it says which dictionary to load.
+        let meta: serde_json::Value = serde_json::from_slice(&storage.read_all("meta.json").await?)
+            .map_err(|error| format!("meta.json: {error}"))?;
+        let inline_df = meta["inline_df"].as_u64().unwrap_or(0) as usize;
+        let (dict_name, dict_index_name) = if inline_df > 0 {
+            ("terms-inline.dict", "terms-inline.idx")
+        } else {
+            (DICT, "terms.idx")
+        };
         let names = [
-            "terms.idx",
+            dict_index_name,
             "cells.idx",
             "records.idx",
             "areas.idx",
             "fuzzy.idx",
             "locality.idx",
-            "meta.json",
         ];
         let files = join_all(names.iter().map(|name| storage.read_all(name))).await;
         let mut files = files.into_iter();
@@ -362,14 +414,43 @@ impl Tables {
         let areas_index = keys(next()?);
         let fuzzy_index = keys(next()?);
         let locality_index = keys(next()?);
-        let meta: serde_json::Value =
-            serde_json::from_slice(&next()?).map_err(|error| format!("meta.json: {error}"))?;
         let sizes = join_all(
-            [DICT, AREAS, FUZZY, LOCALITY, NUMBERS]
+            [dict_name, AREAS, FUZZY, LOCALITY, NUMBERS]
                 .iter()
                 .map(|name| storage.size(name)),
         )
         .await;
+        // The derived files, present when the inline dictionary is.
+        let (mut skip_offsets, mut skip_starts, mut skip_values) =
+            (Vec::new(), Vec::new(), Vec::new());
+        let mut area_bloom = Vec::new();
+        let mut common = HashSet::new();
+        if inline_df > 0 {
+            let mut extra = join_all(
+                ["skips.bin", "areas.bloom", "common.terms"]
+                    .iter()
+                    .map(|name| storage.read_all(name)),
+            )
+            .await
+            .into_iter();
+            let raw = extra.next().expect("three results")?;
+            let count = u32::from_le_bytes(raw[..4].try_into().unwrap()) as usize;
+            let (offsets, rest) = raw[4..].split_at(count * 8);
+            let (starts, values) = rest.split_at((count + 1) * 4);
+            let words = |raw: &[u8]| -> Vec<u32> {
+                raw.chunks_exact(4)
+                    .map(|row| u32::from_le_bytes(row.try_into().unwrap()))
+                    .collect()
+            };
+            skip_offsets = keys(offsets.to_vec());
+            skip_starts = words(starts);
+            skip_values = words(values);
+            area_bloom = extra.next().expect("three results")?;
+            common = String::from_utf8_lossy(&extra.next().expect("three results")?)
+                .lines()
+                .map(str::to_string)
+                .collect();
+        }
         let size = |at: usize| -> Result<u64, String> {
             sizes[at]
                 .clone()?
@@ -388,6 +469,12 @@ impl Tables {
             locality_index,
             locality_len: size(3)?,
             has_numbers: sizes[4].clone()?.is_some(),
+            inline_df,
+            skip_offsets,
+            skip_starts,
+            skip_values,
+            area_bloom,
+            common,
         })
     }
 }
@@ -482,7 +569,7 @@ impl<S: Storage> Index<S> {
 
     // ---- dictionary -----------------------------------------------------
 
-    async fn dict_block(&self, block: usize) -> Vec<(String, TermLayout)> {
+    async fn dict_block(&self, block: usize) -> Vec<(String, TermLayout, Option<Rc<Vec<Entry>>>)> {
         let start = self.tables.dict_index[block].1;
         let end = self
             .tables
@@ -490,7 +577,12 @@ impl<S: Storage> Index<S> {
             .get(block + 1)
             .map_or(self.tables.dict_len, |(_, offset)| *offset);
         let raw = self
-            .read_at("dict", DICT, start, (end - start) as usize)
+            .read_at(
+                "dict",
+                self.tables.dict_file(),
+                start,
+                (end - start) as usize,
+            )
             .await;
         let mut terms = Vec::with_capacity(DICT_BLOCK_TERMS);
         let mut at = 0;
@@ -501,7 +593,13 @@ impl<S: Storage> Index<S> {
             let df = u32::from_le_bytes(raw[at..at + 4].try_into().unwrap()) as usize;
             let offset = u64::from_le_bytes(raw[at + 4..at + 12].try_into().unwrap());
             at += 12;
-            terms.push((term, TermLayout { df, offset }));
+            // A short list follows its term in the inline dictionary.
+            let inline = (df <= self.tables.inline_df).then(|| {
+                let list = &raw[at..at + df * ENTRY_BYTES];
+                at += list.len();
+                Rc::new(list.chunks_exact(ENTRY_BYTES).map(Entry::decode).collect())
+            });
+            terms.push((term, TermLayout { df, offset }, inline));
         }
         terms
     }
@@ -525,10 +623,15 @@ impl<S: Storage> Index<S> {
         }
         let terms = Rc::clone(held.as_ref().expect("just filled"));
         drop(held);
-        terms
-            .iter()
-            .find(|(candidate, _)| candidate == term)
-            .map(|(_, layout)| *layout)
+        let (_, layout, inline) = terms.iter().find(|(candidate, _, _)| candidate == term)?;
+        if let Some(entries) = inline {
+            // The list came with the term: it never needs its own read.
+            self.list_cache
+                .borrow_mut()
+                .entry((layout.offset, 0))
+                .or_insert_with(|| Rc::new(Mutex::new(Some(Rc::clone(entries)))));
+        }
+        Some(*layout)
     }
 
     /// Rows of a sorted fixed-width directory whose 8-byte key equals `key`.
@@ -654,14 +757,19 @@ impl<S: Storage> Index<S> {
         accept: &dyn Fn(&Entry) -> bool,
         max_radius: i64,
     ) -> Vec<Entry> {
-        let skip: Vec<u32> = self
-            .read_at("skip", POSTINGS, layout.skip_offset(), layout.chunks() * 4)
-            .await
-            .chunks_exact(4)
-            .map(|row| u32::from_le_bytes(row.try_into().unwrap()))
-            .collect();
-        // One read of the cell table page(s) for this neighbourhood.
-        self.charge("cells", 4096);
+        let read: Vec<u32>;
+        let skip: &[u32] = match self.tables.skip_table(layout) {
+            Some(table) => table,
+            None => {
+                read = self
+                    .read_at("skip", POSTINGS, layout.skip_offset(), layout.chunks() * 4)
+                    .await
+                    .chunks_exact(4)
+                    .map(|row| u32::from_le_bytes(row.try_into().unwrap()))
+                    .collect();
+                &read
+            }
+        };
         let side = 1i64 << CELL_BITS;
         // Rings of cells (x, y) to read, in order.
         let mut rings: Vec<Vec<(i64, i64)>> = Vec::new();
@@ -983,6 +1091,9 @@ impl<S: Storage> Index<S> {
     /// The best-known divisions with exactly this name. One page read.
     async fn area_rows(&self, name: &[String]) -> Rc<Vec<AreaRow>> {
         let key = locality_key(name);
+        if !self.tables.may_have_area(key) {
+            return Rc::new(Vec::new());
+        }
         let slot = Rc::clone(self.area_rows.borrow_mut().entry(key).or_default());
         let mut held = slot.lock().await;
         if held.is_none() {
@@ -1192,9 +1303,19 @@ impl<S: Storage> Index<S> {
                 }
             }
         }
-        futures_util::future::join(
+        // Pair lists exist only for two common words side by side; which
+        // words are common is known up front, so those lookups go out now too.
+        let pairs: Vec<String> = all
+            .windows(2)
+            .filter(|pair| {
+                self.tables.common.contains(&pair[0]) && self.tables.common.contains(&pair[1])
+            })
+            .map(|pair| pair_term(&pair[0], &pair[1]))
+            .collect();
+        futures_util::future::join3(
             join_all(all.iter().map(|token| self.lookup(token))),
             join_all(runs.into_iter().map(|run| self.area_rows(run))),
+            join_all(pairs.iter().map(|term| self.lookup(term))),
         )
         .await;
         let mut settled: Option<(&[String], Vec<Area>)> = None;
