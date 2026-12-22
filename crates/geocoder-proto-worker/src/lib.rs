@@ -217,12 +217,13 @@ impl Future for Step {
 /// The small lookup files a Durable Object holds as well (see
 /// `crates/geocoder-proto-lookup`). R2 has them too and answers whenever the
 /// object does not.
-const LOOKUP_FILES: [&str; 5] = [
+const LOOKUP_FILES: [&str; 6] = [
     "terms-inline.dict",
     "fuzzy.bin",
     "areas.bin",
     "locality.bin",
     "pointers.bin",
+    "names.bin",
 ];
 /// How long the lookup object gets before its reads go to R2 instead.
 const LOOKUP_WAIT_MS: u64 = 400;

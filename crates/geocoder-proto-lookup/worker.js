@@ -8,7 +8,7 @@ import { DurableObject } from "cloudflare:workers";
 
 const CHUNK = 12288;
 // New files go at the end: a row is keyed by a file's place in this list.
-const FILES = ["terms-inline.dict", "fuzzy.bin", "areas.bin", "locality.bin", "pointers.bin"];
+const FILES = ["terms-inline.dict", "fuzzy.bin", "areas.bin", "locality.bin", "pointers.bin", "names.bin"];
 // The loader may write this much more than the files hold before it refuses.
 const WRITE_CAP = 1.05;
 const MAX_RANGES = 256;

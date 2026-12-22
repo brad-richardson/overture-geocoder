@@ -181,3 +181,53 @@ Under the limits (load under $5, month under $2), so it goes ahead. The file
 is also in R2 under the index prefix, which is the fallback, and an index
 without it (no `pointer_rows` in `meta.json`) finds house numbers through
 each street's record as before.
+
+## Addition: exact names of countries, regions and large towns (2026-12-22)
+
+Written before loading.
+
+A query that is just the name of a country, a region or a large town
+("chicago", "germany") cost a first-time p50 of 579 ms and p95 of 1083 ms
+(418 names measured: all 218 country names p50 606 / p95 1165, the 200 most
+prominent cities p50 538 / p95 932; 6.7 R2 requests each). One word with a
+long list is read, then five record blocks.
+
+`names.bin` holds, for every name of every country, dependency and region and
+of every town or county of prominence 220 or more (17,861 divisions, 302,961
+names), the record it names. The query's first call to the object asks for the
+page of its own text as well; if the best record there scores 1.05 or more it
+is the answer and nothing is read from R2.
+
+| | Expected |
+|---|---|
+| File | 51,949,568 bytes, built in 43 s from `records.bin` |
+| Rows in the object | 4,228 (12 KB each) |
+| Load | 11 calls, free inside the allowance; $0.004 at list price |
+| Storage | +0.05 GB, +$0.01 a month |
+| Requests | none added: the page rides in the call the query already makes |
+| Everything in the object together | 552,863 rows, 7.11 GB, about $0.42 a month |
+
+Under the limits given ($5 load, $2 a month). The version tie and the R2
+fallback are unchanged: the file is also in R2 under the same index version.
+
+What changes for the person searching: for such a name only divisions are
+listed. Businesses and streets that share the name ("Germany", a shop in
+Amsterdam) no longer follow below; they are found by adding a town.
+
+### Result
+
+Loaded: 4,228 rows in 11 calls, a few seconds. The object is complete with
+552,863 rows and 7,109,787,648 bytes.
+
+Same 419 names, first time, nothing cached, in-Worker ms:
+
+| | p50 | p95 | p99 | R2 requests | Rank-1 |
+|---|---|---|---|---|---|
+| Before | 579 | 1083 | 1777 | 6.7 | 414 of 418 |
+| With the name table | 29 | 36 | 58 | 0 (one call to the object) | 414 of 419 |
+
+The top answer is the same for every name. Eight country names with several
+words also make a second call (25 to 122 ms). With the object switched off
+(`lookup=0`) the same page is read from R2 and the answer is the same
+("chicago" 94 ms, "germany" 115 ms). All four accuracy sets: no case lost,
+one division case gained; top-10 unchanged.

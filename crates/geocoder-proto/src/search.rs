@@ -256,6 +256,17 @@ const NUMBERS: &str = "numbers.bin";
 /// after it. Rows of `POINTER_ROW` bytes (record u32, length u32, offset
 /// u64), sorted; `pointers.idx` holds the first record of each page.
 const POINTERS: &str = "pointers.bin";
+/// Exact names of countries, regions and large towns with the record each
+/// names, sorted by the hash of the name's tokens, in pages; `names.idx`
+/// holds the first key of each page.
+const NAMES: &str = "names.bin";
+pub const NAME_PAGE: usize = 4096;
+/// Towns and counties are in the name table from this prominence up;
+/// countries, dependencies and regions always.
+pub const NAME_MIN_PROMINENCE: u32 = 220;
+/// A name-table answer is used only if its best score is at least this:
+/// below it a street or a business of the same name might have won.
+const NAME_ANSWER_MIN_SCORE: f64 = 1.05;
 pub const POINTER_ROW: usize = 16;
 pub const POINTER_PAGE_ROWS: usize = 768;
 
@@ -291,6 +302,8 @@ pub struct Tables {
     /// and 0 for an index without the file.
     pointer_index: Vec<u32>,
     pointer_rows: u64,
+    /// First key of each page of `names.bin`. Empty when the index has none.
+    name_index: Vec<u64>,
 }
 
 const BLOOM_PROBES: u64 = 5;
@@ -365,6 +378,11 @@ pub struct Index<S> {
     /// Whether to read house numbers alongside records when the index has
     /// `pointers.bin`.
     numbers_ahead: Cell<bool>,
+    /// Whether to answer from the name table when the query is such a name.
+    names_on: Cell<bool>,
+    /// Record lines handed to `fetch_records` for made-up record numbers:
+    /// the name table's rows, so they are scored exactly like any record.
+    given_lines: RefCell<HashMap<u32, String>>,
 }
 
 fn haversine_km(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
@@ -502,6 +520,16 @@ impl Tables {
         } else {
             Vec::new()
         };
+        let name_index: Vec<u64> = if meta["name_pages"].as_u64().unwrap_or(0) > 0 {
+            storage
+                .read_all("names.idx")
+                .await?
+                .chunks_exact(8)
+                .map(|row| u64::from_le_bytes(row.try_into().unwrap()))
+                .collect()
+        } else {
+            Vec::new()
+        };
         let size = |at: usize| -> Result<u64, String> {
             sizes[at]
                 .clone()?
@@ -528,6 +556,7 @@ impl Tables {
             common,
             pointer_index,
             pointer_rows,
+            name_index,
         })
     }
 }
@@ -555,6 +584,8 @@ impl<S: Storage> Index<S> {
             record_ahead: Cell::new(RECORD_AHEAD),
             record_ahead_strict: Cell::new(false),
             numbers_ahead: Cell::new(true),
+            names_on: Cell::new(true),
+            given_lines: RefCell::new(HashMap::new()),
         }
     }
 
@@ -572,6 +603,51 @@ impl<S: Storage> Index<S> {
     /// Turns reading house numbers alongside records off or on.
     pub fn set_numbers_ahead(&self, on: bool) {
         self.numbers_ahead.set(on);
+    }
+
+    pub fn set_names(&self, on: bool) {
+        self.names_on.set(on);
+    }
+
+    /// The name table's records for a query that is exactly these tokens.
+    async fn named(&self, tokens: &[String]) -> Vec<String> {
+        let index = &self.tables.name_index;
+        if index.is_empty() || tokens.is_empty() {
+            return Vec::new();
+        }
+        let key = crate::text::hash64(&tokens.join(" "));
+        let first = index
+            .partition_point(|start| *start < key)
+            .saturating_sub(1);
+        let mut last = first;
+        while last + 1 < index.len() && index[last + 1] <= key {
+            last += 1;
+        }
+        let raw = self
+            .read_at(
+                "names",
+                NAMES,
+                (first * NAME_PAGE) as u64,
+                (last - first + 1) * NAME_PAGE,
+            )
+            .await;
+        let mut lines = Vec::new();
+        for page in raw.chunks(NAME_PAGE) {
+            let mut at = 0;
+            while at + 10 <= page.len() {
+                let length = usize::from(u16::from_le_bytes([page[at + 8], page[at + 9]]));
+                if length == 0 || at + 10 + length > page.len() {
+                    break;
+                }
+                if u64::from_le_bytes(page[at..at + 8].try_into().unwrap()) == key {
+                    lines.push(
+                        String::from_utf8_lossy(&page[at + 10..at + 10 + length]).into_owned(),
+                    );
+                }
+                at += 10 + length;
+            }
+        }
+        lines
     }
 
     pub fn storage(&self) -> &S {
@@ -1019,6 +1095,12 @@ impl<S: Storage> Index<S> {
     // ---- records --------------------------------------------------------
 
     async fn fetch_records(&self, docs: &[u32]) -> HashMap<u32, String> {
+        if !self.given_lines.borrow().is_empty() {
+            return docs
+                .iter()
+                .filter_map(|doc| Some((*doc, self.given_lines.borrow().get(doc)?.clone())))
+                .collect();
+        }
         let mut blocks: Vec<u32> = docs.iter().map(|doc| doc / RECORD_BLOCK as u32).collect();
         blocks.sort_unstable();
         blocks.dedup();
@@ -1538,12 +1620,74 @@ impl<S: Storage> Index<S> {
             })
             .map(|pair| pair_term(&pair[0], &pair[1]))
             .collect();
-        futures_util::future::join3(
+        // And, in the same round, whether the whole query is the name of a
+        // country, a region or a large town.
+        let try_names = self.names_on.get()
+            && query.proximity.is_none()
+            && !(query.autocomplete && ends_mid_word(query.text));
+        let (_, _, _, named) = futures_util::future::join4(
             join_all(all.iter().map(|token| self.lookup(token))),
             join_all(runs.into_iter().map(|run| self.area_rows(run))),
             join_all(pairs.iter().map(|term| self.lookup(term))),
+            async {
+                if try_names {
+                    self.named(&all).await
+                } else {
+                    Vec::new()
+                }
+            },
         )
         .await;
+        if !named.is_empty() {
+            // Score the table's records as the whole-name reading of the
+            // query, with the code every other record goes through.
+            if let Some(reading) = interpretations.iter().position(|reading| {
+                reading.locality.is_empty() && reading.number.is_none() && reading.sequence == all
+            }) {
+                let candidates: Vec<Candidate> = (0..named.len())
+                    .map(|at| Candidate {
+                        entry: Entry {
+                            doc: u32::MAX - at as u32,
+                            flags: FLAG_DIVISION,
+                            ..Entry::default()
+                        },
+                        interpretation: reading,
+                        pre: 0.0,
+                    })
+                    .collect();
+                *self.given_lines.borrow_mut() = candidates
+                    .iter()
+                    .map(|candidate| candidate.entry.doc)
+                    .zip(named)
+                    .collect();
+                let none: Vec<Vec<Area>> = vec![Vec::new(); interpretations.len()];
+                let (mut hits, mut seen) = (Vec::new(), HashSet::new());
+                self.verify_batch(
+                    &candidates,
+                    &interpretations,
+                    query,
+                    Mode::Strict,
+                    &Scope { areas: &none },
+                    &mut hits,
+                    &mut seen,
+                )
+                .await;
+                self.given_lines.borrow_mut().clear();
+                hits.sort_by(|left, right| {
+                    right
+                        .score
+                        .total_cmp(&left.score)
+                        .then(left.id.cmp(&right.id))
+                });
+                if hits
+                    .first()
+                    .is_some_and(|hit| hit.score >= NAME_ANSWER_MIN_SCORE)
+                {
+                    hits.truncate(query.limit);
+                    return hits;
+                }
+            }
+        }
         let mut settled: Option<(&[String], Vec<Area>)> = None;
         let mut areas: Vec<Vec<Area>> = Vec::new();
         for interpretation in &interpretations {

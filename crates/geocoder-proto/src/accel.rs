@@ -98,6 +98,107 @@ pub fn write_pointers(dir: &Path) -> Result<u64, String> {
     Ok(count)
 }
 
+/// Write `names.bin` and `names.idx`: the exact names of countries, regions
+/// and large towns, each with the record it names, so that a query that is
+/// just such a name is answered from one small read. Returns the pages
+/// written.
+pub fn write_names(dir: &Path) -> Result<u64, String> {
+    use crate::search::{NAME_MIN_PROMINENCE, NAME_PAGE};
+    use crate::text::{hash64, tokenize_query};
+    let file = io(File::open(dir.join("records.bin")), "records.bin")?;
+    // Safety: the index is not modified while this runs.
+    let records = unsafe { io(Mmap::map(&file), "records.bin")? };
+    let mut entries: Vec<(u64, Vec<u8>)> = Vec::new();
+    for line in records.split(|&byte| byte == b'\n') {
+        let Ok(text) = std::str::from_utf8(line) else {
+            continue;
+        };
+        let Some(fields) = split_row(text) else {
+            continue;
+        };
+        if fields[FIELD_KIND] != "division" {
+            continue;
+        }
+        let prominence: u32 = fields[7].parse().unwrap_or(0);
+        let always = matches!(fields[3], "country" | "dependency" | "region");
+        if !always && prominence < NAME_MIN_PROMINENCE {
+            continue;
+        }
+        let mut alternates = fields[crate::format::FIELD_ALT_NAMES].split('|');
+        let english = alternates.next().unwrap_or("");
+        let mut seen: Vec<u64> = Vec::new();
+        for (name, alternate) in std::iter::once((fields[1], false))
+            .chain(std::iter::once((english, false)))
+            .chain(alternates.map(|name| (name, true)))
+        {
+            let tokens = tokenize_query(name);
+            if tokens.is_empty() {
+                continue;
+            }
+            let key = hash64(&tokens.join(" "));
+            if seen.contains(&key) {
+                continue;
+            }
+            seen.push(key);
+            // The record with only the names this key needs: its own, the
+            // English one, and the alternate that matched. No ancestors:
+            // the query has no words left over to check them against.
+            let mut reduced = fields;
+            reduced[4] = "";
+            let names = if alternate {
+                format!("{english}|{name}")
+            } else {
+                english.to_string()
+            };
+            reduced[crate::format::FIELD_ALT_NAMES] = &names;
+            let row = reduced.join("\t");
+            if row.len() + 10 > NAME_PAGE {
+                continue;
+            }
+            entries.push((key, row.into_bytes()));
+        }
+    }
+    entries.sort();
+    let mut rows = BufWriter::new(io(File::create(dir.join("names.bin")), "names.bin")?);
+    let mut index = BufWriter::new(io(File::create(dir.join("names.idx")), "names.idx")?);
+    let mut pages = 0u64;
+    let mut used = NAME_PAGE;
+    for (key, row) in &entries {
+        let need = 10 + row.len();
+        if used + need > NAME_PAGE {
+            // Zeros to the end of the page: a zero length ends it.
+            if pages > 0 {
+                io(rows.write_all(&vec![0u8; NAME_PAGE - used]), "names.bin")?;
+            }
+            io(index.write_all(&key.to_le_bytes()), "names.idx")?;
+            pages += 1;
+            used = 0;
+        }
+        io(rows.write_all(&key.to_le_bytes()), "names.bin")?;
+        io(
+            rows.write_all(&(row.len() as u16).to_le_bytes()),
+            "names.bin",
+        )?;
+        io(rows.write_all(row), "names.bin")?;
+        used += need;
+    }
+    if pages > 0 {
+        io(rows.write_all(&vec![0u8; NAME_PAGE - used]), "names.bin")?;
+    }
+    io(rows.flush(), "names.bin")?;
+    io(index.flush(), "names.idx")?;
+    let meta_path = dir.join("meta.json");
+    let mut meta: serde_json::Value =
+        serde_json::from_slice(&io(std::fs::read(&meta_path), "meta.json")?)
+            .map_err(|error| format!("meta.json: {error}"))?;
+    meta["name_pages"] = serde_json::json!(pages);
+    io(
+        std::fs::write(&meta_path, serde_json::to_vec_pretty(&meta).unwrap()),
+        "meta.json",
+    )?;
+    Ok(pages)
+}
+
 pub fn write(dir: &Path) -> Result<AccelStats, String> {
     let map = |name: &str| -> Result<Mmap, String> {
         let file = io(File::open(dir.join(name)), name)?;

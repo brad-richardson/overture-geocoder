@@ -47,6 +47,9 @@ pub async fn forward<S: Storage>(
     if params.get("pointers").is_some_and(|value| value == "0") {
         index.set_numbers_ahead(false);
     }
+    if params.get("names").is_some_and(|value| value == "0") {
+        index.set_names(false);
+    }
     index.take_stats();
     index.take_rounds();
     let result = index.search(&query).await;
