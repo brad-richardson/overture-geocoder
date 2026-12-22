@@ -1,7 +1,9 @@
 # v2 prototype: shortening the records and house-number rounds (plan)
 
-Date: 2026-12-22. Status: **plan with estimates; nothing built, the index was
-not rebuilt.**
+Date: 2026-12-22. Status: changes 1 and 2 are **built and measured** (see
+"Outcome" at the end and `2026-12-22-v2-latency-summary.md`); changes 3 and 4
+remain a plan. The index was not rebuilt. The text below is the plan as
+written before the work, with my estimates left as they were.
 
 ## Where the time is
 
@@ -43,3 +45,33 @@ takes about 700 ms at the median today, most of it on address queries.
 
 Each step is measured the same way as tonight: same 400 queries, nothing
 cached, variants in rotated order, in-Worker time, results compared.
+
+## Outcome of changes 1 and 2 (2026-12-22)
+
+| Change | Estimated | Measured |
+|--------|-----------|----------|
+| 1 (plan row 2): first batch of records | up to 110 ms per query | Reading ahead in every pass was a loss (mean 699 to 722 ms at 20 finalists, 767 ms at 40, and 18 to 55 KB more read per query). Only after a failed strict pass does it help: typo-style queries 14 to 18% faster on average, no extra bytes on ordinary queries. Kept in that form. |
+| 2 (plan row 1): house-number pointers | about 150 ms on address queries | 136 ms on average on address queries (635 to 499 ms; median 539 to 453). The file has 17.4 million rows (279 MB), not the 9 million I guessed. Kept. |
+
+Answers were identical in every variant, and the four accuracy sets are
+unchanged.
+
+## Change 3, and when to stop
+
+Records (53%) and postings (36%) are now nearly all of a first-time query,
+and both are single R2 rounds for most queries, so the median is within about
+50 ms of what this design can reach (see "The floor" in the latency summary).
+What is left is the tail: the 14% of queries that need wider passes after a
+strict pass that found nothing.
+
+Options for the tail, none built:
+
+- Start the next pass's lookups (cheap, in the lookup object) while the
+  strict pass is still reading records, so a failed strict pass costs one
+  round less. Query code only; costs a few extra calls to the object.
+- Change 3 as planned: check more from the posting before fetching records,
+  so each pass reads fewer. May need more bits per posting, which means
+  rebuilding the 30 GB postings file.
+
+Neither is needed if about 3 seconds for the slowest first-time queries is
+acceptable: p99 is 2.5 to 2.6 s now.

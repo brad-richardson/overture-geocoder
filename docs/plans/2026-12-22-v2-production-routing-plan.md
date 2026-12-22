@@ -75,6 +75,60 @@ Option A is the one where v2 cannot break v1 or force a v1 redeploy.
   accuracy sets.
 - Search text stays out of logs, as in v1 (observability off).
 
+## What the lookup object changes in this plan
+
+Since this plan was written the prototype gained a second Worker,
+`geocoder-v2-lookup`, whose Durable Object holds the small lookup files (see
+`2026-12-22-v2-lookup-object.md`). For production that means:
+
+- **Two v2 Workers, still nothing in v1.** The v2 search Worker has a binding
+  to the lookup Worker. v1 has no binding to either, so option A's promise
+  holds: v2 cannot break v1 or force a v1 redeploy.
+- **Deploy order.** The lookup Worker first, the search Worker second (its
+  binding needs the other to exist). Removing goes the other way round.
+- **Monthly switch.** After the new index is in R2: load a new object named
+  by the new index version (about 9 minutes, about 550,000 rows written),
+  check it complete, then point the search Worker at the new version. The
+  object answers only for the version it was loaded from, and the search
+  falls back to R2 whenever the object does not answer, so a skipped or
+  half-finished load slows queries but cannot mix versions or break them.
+  Wipe the old object after the same waiting period v1 uses for its old
+  shards. Cost per switch: about 1.1 million rows (written plus deleted)
+  against 50 million included, and about $0.05 a day while two copies exist.
+- **What to watch.** The share of lookups that fell back to R2 (the search
+  Worker counts them per request; in production this should go to an
+  analytics counter, since the headers are not kept); the object's storage
+  (7.06 GB now; the limit is 10 GB per object, so a release that grows the
+  lookup files by 40% needs a second object); rows written per month (should
+  be one load's worth); requests and errors of `geocoder-v2-lookup`.
+- **Removing it.** Take the `LOOKUP` binding out of the search Worker and
+  deploy it (queries then read R2 for everything), then
+  `wrangler delete --name geocoder-v2-lookup`. If the object is simply
+  forgotten, it costs its storage, about $0.41 a month.
+
+## Smart Placement: how it would be tested (not switched on)
+
+One object and one bucket live in one region, so a far user pays the distance
+on every round. Smart Placement lets Cloudflare run the Worker near what it
+calls most, so the distance would be paid once per query. To test it without
+touching the Worker people use:
+
+1. Deploy a second copy of the search Worker under another name with
+   `[placement] mode = "smart"`, same bucket and same lookup binding.
+2. Far callers: small test objects placed in Western Europe and Asia-Pacific
+   (as in the far-object measurement) each send the same 100 queries to both
+   copies, nothing cached, order rotated, and report in-Worker time and their
+   own total time. A Durable Object's outgoing request enters Cloudflare near
+   the object, so it stands in for a user there.
+3. Smart Placement decides from traffic and needs time to settle; check the
+   `cf-placement` response header to see whether a request ran near the
+   caller or near the data before reading any number.
+4. Compare total time per region for the two copies, and the same from
+   Boston to make sure near users lose nothing.
+5. Afterwards delete the second copy and wipe the test objects.
+
+Cost of the test: a few thousand requests; nothing lasting.
+
 ## Before any of this
 
 The v2 numbers have to be good enough (first-time latency is about 0.8 s

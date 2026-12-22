@@ -77,11 +77,14 @@ const BOX_MAX_CELLS: i64 = 24;
 /// Record blocks read per query, across all its modes, and by any one mode.
 const RECORD_BUDGET: usize = 80;
 const MODE_RECORD_BUDGET: usize = 40;
-/// How many of a mode's finalists have their record blocks read in its first
-/// round. Verification still goes batch by batch and stops as before, so the
-/// answer is the same; later batches just find their blocks already read
-/// instead of costing a round each. 0 reads a batch at a time.
-pub const RECORD_AHEAD: usize = 0;
+/// How many of a pass's finalists have their record blocks read in its
+/// first round, in the passes that follow a strict pass that found nothing.
+/// Verification still goes batch by batch and stops as before, so the answer
+/// is the same; later batches find their blocks already read instead of
+/// costing a round each. Measured 2026-12-22: typo-style queries 18% faster
+/// on average with no more bytes read; in the strict pass it cost more than
+/// it saved, so it is off there (`ahead_strict=1` turns it on).
+pub const RECORD_AHEAD: usize = 40;
 /// Longest run of trailing words that may be dropped as an unmatched place.
 const IGNORABLE_LOCALITY_WORDS: usize = 3;
 /// House-number blocks read per query.
