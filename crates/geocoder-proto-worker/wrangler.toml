@@ -5,6 +5,10 @@ name = "geocoder-v2-proto"
 main = "build/worker/shim.mjs"
 compatibility_date = "2026-05-01"
 workers_dev = true
+# A hostname of its own (approved 2026-12-22, for prototyping) so the Worker
+# can keep index blocks in the data centre's cache, which workers.dev cannot.
+# Not the production hostname.
+routes = [{ pattern = "geocoder-v2.bradr.dev", custom_domain = true }]
 
 [observability]
 # As in production: do not persist request URLs (they hold search text).

@@ -40,8 +40,8 @@ What it shows:
 ## What it would save in the search
 
 The first round of a query (word dictionary and area lookups, 9 reads on
-average) took 124 ms on average in the last sample, and typo lookups, which
-need up to 60 reads, took about a second. Both would become one call of about
+average) took 125 ms on average in the 400-query sample, and rounds with typo
+lookups (73 reads on average) took 1.05 s. Both would become one call of about
 40 ms if dictionary, typo and area files (6.5 GB) lived in one object.
 
 Running the whole search inside the object would save nothing more for

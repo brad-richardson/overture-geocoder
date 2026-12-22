@@ -13,6 +13,7 @@ crate-type = ["cdylib"]
 worker = "0.7"
 geocoder-proto = { path = "../geocoder-proto" }
 serde_json = { workspace = true }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 getrandom = { version = "0.2", features = ["js"] }
 console_error_panic_hook = "0.1"
 # Not used directly. worker-macros 0.7.5 needs syn's `full` feature without
