@@ -688,7 +688,7 @@ impl<S: Storage> Index<S> {
             .read_at(
                 "names",
                 NAMES,
-                (first * NAME_PAGE) as u64,
+                first as u64 * NAME_PAGE as u64,
                 (last - first + 1) * NAME_PAGE,
             )
             .await;
@@ -947,9 +947,11 @@ impl<S: Storage> Index<S> {
             .saturating_sub(1);
         let last = page.saturating_add(max_pages);
         while page < index.len() && page < last && index[page] <= key {
-            let offset = (page * DIRECTORY_PAGE_ROWS * row_bytes) as u64;
-            let length = file_len.saturating_sub(offset);
-            let length = (length as usize).min(DIRECTORY_PAGE_ROWS * row_bytes);
+            // In 64 bits: a Worker's usize is 32, and the typo file of a
+            // planet index is past 4 GiB.
+            let page_bytes = (DIRECTORY_PAGE_ROWS * row_bytes) as u64;
+            let offset = page as u64 * page_bytes;
+            let length = file_len.saturating_sub(offset).min(page_bytes) as usize;
             let raw = self.read_at(what, file, offset, length).await;
             rows.extend(
                 raw.chunks_exact(row_bytes)
@@ -1216,7 +1218,7 @@ impl<S: Storage> Index<S> {
                 let count = ((wanted[end - 1] + 1) * CHUNK_ENTRIES).min(layout.df) - first_entry;
                 self.read_entries(
                     "chunk",
-                    layout.entries_offset() + (first_entry * ENTRY_BYTES) as u64,
+                    layout.entries_offset() + first_entry as u64 * ENTRY_BYTES as u64,
                     count,
                 )
             }))
