@@ -147,7 +147,7 @@ second set of lookup objects.
    `crates/geocoder-proto-worker/wrangler.toml` and `wrangler deploy`. The v7
    object and files are untouched, so this is immediate.
 
-## The live run after the switch (2026-12-22, 14:55 to 15:40 UTC)
+## The live run after the switch (2026-12-22, after the fix at 14:51 UTC)
 
 All four sets against `geocoder-v2-proto` on v8, after the 32-bit fix, at
 the rate limit's pace: 879 / 1188 / 867 / 1787, the same as the local run
