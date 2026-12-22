@@ -30,6 +30,13 @@ export class Lookup extends DurableObject {
     this.meta[key] = String(value);
   }
 
+  // The files this object holds: all of them, or the ones named when it was
+  // set up (`files=a,b` on /init). One object holds 10 GB, so a large index
+  // is spread over two: the typo file in one, the rest in the other.
+  files() {
+    return this.meta.files ? this.meta.files.split(",") : FILES;
+  }
+
   expected(file) {
     return Math.ceil(Number(this.meta[`size:${file}`]) / CHUNK);
   }
@@ -43,8 +50,13 @@ export class Lookup extends DurableObject {
       case "/init": {
         if (this.meta.complete === "1") return Response.json({ error: "already complete" }, { status: 409 });
         if (this.meta.version && this.meta.version !== version) return Response.json({ error: "other version" }, { status: 409 });
+        const only = url.searchParams.get("files");
+        if (only) {
+          if (only.split(",").some((file) => !FILES.includes(file))) return Response.json({ error: "unknown file" }, { status: 400 });
+          this.set("files", only);
+        }
         let rows = 0;
-        for (const file of FILES) {
+        for (const file of this.files()) {
           const head = await this.env.INDEX_BUCKET.head(version + file);
           if (!head) return Response.json({ error: `missing ${file}` }, { status: 404 });
           this.set(`size:${file}`, head.size);
@@ -65,7 +77,7 @@ export class Lookup extends DurableObject {
         // search reads R2.
         if (this.meta.version !== version) return Response.json({ error: "other version" }, { status: 409 });
         let added = 0;
-        for (const file of FILES) {
+        for (const file of this.files()) {
           if (this.meta[`size:${file}`]) continue;
           const head = await this.env.INDEX_BUCKET.head(version + file);
           if (!head) return Response.json({ error: `missing ${file}` }, { status: 404 });
@@ -80,6 +92,7 @@ export class Lookup extends DurableObject {
       }
       case "/complete": {
         for (const [at, file] of this.meta.test === "1" ? [] : FILES.entries()) {
+          if (!this.files().includes(file)) continue;
           const have = this.sql.exec("SELECT count(*) AS n FROM blocks WHERE file = ?", at).one().n;
           if (have !== this.expected(file)) return Response.json({ error: `${file}: ${have} of ${this.expected(file)} rows` }, { status: 409 });
         }
@@ -105,7 +118,7 @@ export class Lookup extends DurableObject {
 
   async load(version, file, from, count) {
     const at = FILES.indexOf(file);
-    if (at < 0 || this.meta.version !== version || this.meta.complete === "1") return Response.json({ error: "not loadable" }, { status: 409 });
+    if (at < 0 || !this.files().includes(file) || this.meta.version !== version || this.meta.complete === "1") return Response.json({ error: "not loadable" }, { status: 409 });
     const last = Math.min(from + Math.min(count, 400), this.expected(file));
     if (!(from >= 0) || from >= last) return Response.json({ rows: 0 });
     const have = this.sql.exec("SELECT count(*) AS n FROM blocks WHERE file = ? AND chunk >= ? AND chunk < ?", at, from, last).one().n;

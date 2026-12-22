@@ -115,3 +115,84 @@ Same top answer for every name. Details and cost in
 `2026-12-22-v2-lookup-object.md`. The ranking changes of the same day are in
 `2026-12-22-v2-places-misses.md`; their effect on the 400-query latency sample
 was not re-measured.
+
+## Typeahead on, a bare name (added 2026-12-22, late morning)
+
+The API's default is typeahead on (`autocomplete` not sent). The name table
+is not used then ("Tama" may be the start of "Tamale"; using it lost four
+division cases), so a bare big name went the long way: 2 to 4 s, up to 40
+requests.
+
+**Why the record reads came in rounds.** Not a Cloudflare limit, and no
+reads queued (`X-Wire: queued=0`). Our own loop: candidates are checked
+against their records a few at a time, best first, and the next few are
+read only if the list is not yet full. That is right when most candidates
+pass. Here almost none did: a word being typed was looked up by its first
+three letters only, so "mozambique" fetched Moselle, Maputo, then forty
+Mozart museums, six at a time, each round waiting for the one before, to
+find one country.
+
+**What changed (level 1, the default now).** The dictionary is sorted, so
+the words that begin with what was typed sit side by side in it, and it is
+in the lookup object. Their lists say which candidates have such a word;
+the rest are not read. The candidates and their order are as before, so
+the answers are too: all four sets unchanged case for case (97.7 / 95.0 /
+96.3 / 89.2, looked-at and held-out).
+
+Live Worker, nothing remembered (`cache=0`), 239 names of countries and
+large cities typed in full or in part, each asked both ways in alternating
+order, time inside the Worker:
+
+| | p50 | p95 | p99 | Requests | Records read | Rounds p50 / p95 |
+|---|---|---|---|---|---|---|
+| Before | 1444 ms | 3016 ms | 3454 ms | 26.1 | 22.9 | 7 / 13 |
+| Level 1 | 505 ms | 1177 ms | 1640 ms | 8.6 | 4.3 | 4 / 7 |
+| typed in full, level 1 | 480 ms | 1022 ms | 1177 ms | 7.5 | 3.2 | 4 / 6 |
+| part-typed, level 1 | 550 ms | 1433 ms | 2123 ms | 9.7 | 5.4 | 5 / 8 |
+
+From outside add about 45 ms. The aim was p50 under 500 ms and p95 under
+1.2 s: reached for names typed in full, a little over for part-typed ones.
+What is left there: stems that begin too many words to list ("guang",
+"shir"), where level 1 cannot tell and reads as before, and the extra lists
+level 1 reads (up to eight requests in the same round as the three-letter
+list). The next index version (v8) answers both with a column that costs
+no bytes; see `2026-12-22-v2-index-v8-plan.md`.
+
+**Level 2 (`completions=2`, not the default).** The lists of those words
+are where the candidates come from, instead of the three-letter list. It
+finds much more, and for that reason it moves cases in the sets:
+
+| | Level 1 | Level 2 |
+|---|---|---|
+| 400 ordinary names from the index, part-typed (`benchmarks/typeahead-part-typed-400.json`): the record first / in the top five / anything found | 75 / 102 / 261 | 133 / 190 / 394 |
+| Divisions set, rank 1 | 867 | 860 (+2 −9) |
+| Places set, rank 1 | 1784 | 1772 (0 −12) |
+| Addresses, feature-in-place | unchanged | unchanged |
+
+The cases it moves are typeahead cases whose wanted answer is one of many
+that fit: "Woodst" wants "Woodstock cabaret valdemoro" and now gets six
+towns called Woodstock first; "Guaya" wants Guayaquil and gets Guayas, its
+region, then Guayaquil; "Toro" gets Toros, a quarter in Turkey, before
+Toronto (that one is a ranking fault). A gentler ranking of part-typed
+division names recovers the divisions set (872) but not the places set
+(1767). By the rule (no set may lose) level 2 stays off. It is the better
+search box by the 400 names; whether the sets' typeahead cases should be
+re-drawn is a decision.
+
+**Short prefixes and frequent names from the lookup object.** Not built.
+A table of the best five divisions for every prefix of the 550,000 names
+in the name table would be about 60 MB as record numbers (their records
+still to be read from R2: saves the list round, about 150 ms) or 3 to 4 GB
+with the records in it, which the object has no room for. It would answer
+with divisions only, which is what lost cases when the name table was
+tried during typeahead. With level 1 at 505 ms it is not needed to reach
+the aim.
+
+**The API default.** Stays typeahead on until Brad decides. Bare names of
+countries and large cities, first time, inside the Worker:
+
+| | p50 | p95 | Requests | Lists below the place |
+|---|---|---|---|---|
+| `autocomplete=false` (the page) | 31 ms | 38 ms | 1 | nothing |
+| default (typeahead on), now | 480 ms | 1022 ms | 7.5 | streets and businesses of that name |
+| default, before today | about 2300 ms | about 3700 ms | 25 | the same |
