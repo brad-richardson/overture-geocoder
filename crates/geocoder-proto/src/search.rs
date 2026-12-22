@@ -2297,7 +2297,7 @@ impl<S: Storage> Index<S> {
         // The typed word's letters four to six, checked on a prefix list's
         // own entries where the index has them.
         let continues = prefix
-            .filter(|_| self.tables.prefix_continuations)
+            .filter(|_| self.tables.prefix_continuations && self.completions.get() != 0)
             .map_or(0, |token| typed_continuation_bits(token));
         if self.completions.get() == 1
             && continues == 0
