@@ -109,7 +109,42 @@ with the same folded name, found when the index is built. 17.4 million
 address streets at 16 bytes: 0.28 GB. Then a missing house number returns
 a real street id.
 
-### 6. Not for the index
+### 6. How well known a place is (from the typeahead order work)
+
+Measured in `2026-12-22-v2-typeahead-order.md`: a division carries its
+population and class, and with those the order of half-typed towns and
+countries could be put right on the query side. A place carries only a
+weight for its category: every monument has the same 255. So a landmark
+half typed loses to a small town with a shorter name ("eiffel" gives
+Eiffelton), and the one meant cannot be told from the places named after
+it. 6 to 8 of 80 landmarks are first while typing; 55 of the 74 that are
+not have a record under the name typed and are ranked low.
+
+Store, in the byte that now holds the category weight (no growth):
+
+- for a place, building or natural feature that can be tied to a
+  Wikidata item, a measure from the number of Wikipedia languages that
+  have an article on it (the measure the fair sets were drawn by, so the
+  final figure needs a set drawn by something else: visitor counts, or
+  a hand-made list);
+- for the others, the category weight as today, scaled so that the best
+  of them stays below a well-known one.
+
+Where the tie comes from: divisions and the base theme carry a Wikidata
+id; places do not. A place or building gets the id of a base-theme
+feature or division of the same folded name within a short distance, and
+of nothing else. How many landmarks that reaches is not known; count it
+on the two fair sets' 140 landmarks before building.
+
+Also from that work, both for the build and at no cost in bytes:
+
+- categories that now weigh nothing (mountain, lake, statue among them)
+  get a weight;
+- a record gets the names of the same thing in the other themes (a
+  building and a place for one landmark each hold some of its names;
+  the typed name is often on the one that ranks low).
+
+### 7. Not for the index
 
 - The UK has no addresses in Overture. Nothing to store; it is a data
   question (a street with its town is what can be returned).

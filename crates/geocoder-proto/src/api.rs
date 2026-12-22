@@ -59,6 +59,21 @@ pub async fn forward<S: Storage>(
     // `written=0`: the query is read only as typed (no short street types
     // written out, no postcode left out, no Japanese reordering).
     index.set_written(params.get("written").is_none_or(|value| value != "0"));
+    // `empty_retry=0`: a word being typed that finds nothing is not tried
+    // the wider way before the typo passes.
+    index.set_empty_retry(params.get("empty_retry").is_none_or(|value| value != "0"));
+    // `typing_power` (2 is the order before), `typing_cover`: the typeahead
+    // order (see `Index`).
+    index.set_typing_order(
+        params
+            .get("typing_power")
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(0.5),
+        params
+            .get("typing_cover")
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(0.0),
+    );
     index.set_ordinals(params.get("ordinals").is_none_or(|value| value != "0"));
     // `completions=0|1|2`: how a word being typed uses the dictionary's
     // words that begin with it (see `Index::completions`).

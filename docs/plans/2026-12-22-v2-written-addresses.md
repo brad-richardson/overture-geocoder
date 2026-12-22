@@ -204,3 +204,22 @@ it at once: the first run did, the unit tests had not.
 - Units: an address with units is found as its building; the unit asked
   for is not returned.
 - The UK: no addresses in Overture at all.
+
+## The live run (added when it finished)
+
+All seven sets against the deployed prototype (Worker version ced5d87d,
+index v8), 0.6 s apart, compared case by case with the local run of the
+same code. No case differs in rank in any set, and no request failed.
+
+| Set | Cases | First, local | First, live | Worker ms p50 / p95 / max |
+|---|---|---|---|---|
+| Written addresses | 397 | 368 | 368 | 679 / 4,283 / 8,467 |
+| Missing house number | 100 | 89 | 89 | 697 / 1,134 / 2,993 |
+| Numbered streets | 293 | 292 | 292 | 616 / 1,250 / 3,926 |
+| Addresses | 900 | 883 | 883 | 663 / 1,156 / 5,336 |
+| Feature in place | 1,250 | 1,188 | 1,188 | 647 / 1,854 / 8,476 |
+| Divisions | 900 | 867 | 867 | 362 / 1,338 / 2,912 |
+| Places | 2,000 | 1,787 | 1,787 | 819 / 2,468 / 6,014 |
+
+(Written addresses: 368 by the set's own scorer, live as local.)
+

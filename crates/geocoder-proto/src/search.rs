@@ -77,6 +77,8 @@ const BOX_MAX_CELLS: i64 = 24;
 /// Record blocks read per query, across all its modes, and by any one mode.
 const RECORD_BUDGET: usize = 80;
 const MODE_RECORD_BUDGET: usize = 40;
+/// Record blocks the retry of a typed word may read (see `empty_retry_on`).
+const RETRY_RECORD_BUDGET: usize = 16;
 /// How many of a pass's finalists have their record blocks read in its
 /// first round, in the passes that follow a strict pass that found nothing.
 /// Verification still goes batch by batch and stops as before, so the answer
@@ -132,6 +134,11 @@ const EARTH_RADIUS_KM: f64 = 6371.0088;
 /// Tie-break for a name written exactly as typed, accents and punctuation
 /// included. Small: it only orders names that are otherwise the same.
 const EXACT_FORM_BONUS: f64 = 0.03;
+/// Typeahead: a division's importance bonus is multiplied by (the share of
+/// the word typed so far) to this power. It was 2: "paki" put Pakil, a town
+/// with its whole name nearly typed, before Pakistan. At 0.5 importance
+/// counts for more than nearness of spelling; at 0 the sets lose cases.
+const TYPING_POWER: f64 = 0.5;
 /// For a prominent city, over a region or county of the same name.
 const CITY_OVER_REGION_BONUS: f64 = 0.04;
 /// For a prominent division whose name is the whole query, two words or more.
@@ -434,6 +441,18 @@ pub struct Index<S> {
     stand_in_on: Cell<bool>,
     /// Queries are also read the ways people write addresses (`written`).
     written_on: Cell<bool>,
+    /// A word being typed that finds nothing is tried the wider way.
+    empty_retry_on: Cell<bool>,
+    /// A window of a list is kept for the query under where it was read
+    /// around, but what it holds also depends on the filter it was read
+    /// with. The retry of a typed word reads with its own filter, so it
+    /// keeps its windows apart (a high bit of the key) from the passes'.
+    window_space: Cell<u64>,
+    /// Typeahead order: the power of "how much of the word is typed" that a
+    /// division's importance is multiplied by, and how much of a name that
+    /// begins with what was typed counts as covered (0: by its words).
+    typing_power: Cell<f64>,
+    typing_cover: Cell<f64>,
     /// Reads after which no further pass is started (`give_up=`; 0: never).
     give_up: Cell<u64>,
     /// Reads made when each pass began, and when the last one ended.
@@ -670,6 +689,10 @@ impl<S: Storage> Index<S> {
             ordinals_on: Cell::new(true),
             stand_in_on: Cell::new(true),
             written_on: Cell::new(true),
+            empty_retry_on: Cell::new(true),
+            window_space: Cell::new(0),
+            typing_power: Cell::new(TYPING_POWER),
+            typing_cover: Cell::new(0.0),
             give_up: Cell::new(0),
             pass_reads: RefCell::new(Vec::new()),
             name_answer: Cell::new(false),
@@ -709,6 +732,15 @@ impl<S: Storage> Index<S> {
 
     pub fn set_ordinals(&self, on: bool) {
         self.ordinals_on.set(on);
+    }
+
+    pub fn set_typing_order(&self, power: f64, cover: f64) {
+        self.typing_power.set(power);
+        self.typing_cover.set(cover);
+    }
+
+    pub fn set_empty_retry(&self, on: bool) {
+        self.empty_retry_on.set(on);
     }
 
     pub fn set_written(&self, on: bool) {
@@ -1336,7 +1368,17 @@ impl<S: Storage> Index<S> {
             let slot = Rc::clone(
                 self.list_cache
                     .borrow_mut()
-                    .entry((layout.offset, key))
+                    .entry((
+                        layout.offset,
+                        // Whole lists and top lists do not depend on the
+                        // filter (and short lists come with their word,
+                        // already under key 0).
+                        if key < 2 {
+                            key
+                        } else {
+                            key | self.window_space.get()
+                        },
+                    ))
                     .or_default(),
             );
             let mut held = slot.lock().await;
@@ -2165,6 +2207,39 @@ impl<S: Storage> Index<S> {
                 self.pass_reads.borrow_mut().push(self.reads.get());
                 return hits;
             }
+            // "windsor", "machu": the most prominent records of the
+            // three-letter list hold no word that begins so, and the list is
+            // too long to read whole. Before any typo is assumed, the words
+            // that do begin with what was typed are read themselves (what
+            // `completions=2` does from the start).
+            if mode == Mode::Strict
+                && self.completions.get() == 1
+                && self.empty_retry_on.get()
+                && query.autocomplete
+                && ends_mid_word(query.text)
+            {
+                self.completions.set(2);
+                self.window_space.set(1 << 62);
+                // Its record reads are its own, a few, and are not taken
+                // from what the later passes may read.
+                let (total, in_mode) = (self.record_reads.get(), self.mode_record_reads.get());
+                self.record_reads
+                    .set(total.min(RECORD_BUDGET - RETRY_RECORD_BUDGET));
+                self.mode_record_reads
+                    .set(MODE_RECORD_BUDGET - RETRY_RECORD_BUDGET);
+                let candidates = self.candidates(&interpretations, query, mode, &scope).await;
+                let hits = self
+                    .verify(candidates, &interpretations, query, mode, &scope)
+                    .await;
+                self.record_reads.set(total);
+                self.mode_record_reads.set(in_mode);
+                self.window_space.set(0);
+                self.completions.set(1);
+                if !hits.is_empty() {
+                    self.pass_reads.borrow_mut().push(self.reads.get());
+                    return hits;
+                }
+            }
         }
         self.pass_reads.borrow_mut().push(self.reads.get());
         Vec::new()
@@ -2880,8 +2955,15 @@ impl<S: Storage> Index<S> {
             let Some((mut score, completion, name_matched)) = std::iter::once((fields[1], 0.0))
                 .chain(alternates)
                 .filter_map(|(name, penalty)| {
-                    name_score(interpretation, mode, name, &brand_tokens, brand_len)
-                        .map(|(score, completion)| (score - penalty, completion, name))
+                    name_score(
+                        interpretation,
+                        mode,
+                        name,
+                        &brand_tokens,
+                        brand_len,
+                        self.typing_cover.get(),
+                    )
+                    .map(|(score, completion)| (score - penalty, completion, name))
                 })
                 .max_by(|left, right| left.0.total_cmp(&right.0))
             else {
@@ -2991,7 +3073,15 @@ impl<S: Storage> Index<S> {
             if division {
                 // "Ora" is three letters of "Orange County": not yet a
                 // reason to put a county above what is nearby.
-                score += division_bonus(prominence) * completion * completion;
+                // With a place to search near, what is near still comes
+                // before a far country half typed ("Baba" near Poznań is
+                // not Barbados): the old, steeper power.
+                let power = if query.proximity.is_some() {
+                    2.0
+                } else {
+                    self.typing_power.get()
+                };
+                score += division_bonus(prominence) * completion.powf(power);
                 // The whole query is this division's name, word for word
                 // ("Volgograd Oblast"): it is meant, rather than the city
                 // of Volgograd found inside it, or a street or a business.
@@ -3339,6 +3429,7 @@ fn name_score(
     name: &str,
     brand_tokens: &[String],
     brand_len: usize,
+    typing_cover: f64,
 ) -> Option<(f64, f64)> {
     let name_tokens = tokenize(name);
     let name_sequence = tokenize_query(name);
@@ -3378,7 +3469,18 @@ fn name_score(
     } else {
         brand_len
     };
-    let coverage = (matched as f64 / basis.max(matched).max(1) as f64).min(1.0);
+    let mut coverage = (matched as f64 / basis.max(matched).max(1) as f64).min(1.0);
+    // Typeahead: a name that begins with what was typed is covered by how
+    // many of its letters are there, whether the rest is the end of a word
+    // ("eiffel" of "Eiffelton") or further words ("Eiffel Tower").
+    if typing_cover > 0.0 && interpretation.prefix_last && in_brand == 0 && fuzzy == 0 {
+        let typed = interpretation.sequence.join(" ");
+        let whole = name_sequence.join(" ");
+        if whole.starts_with(&typed) {
+            let share = typed.chars().count() as f64 / whole.chars().count().max(1) as f64;
+            coverage = coverage.max(1.0 - typing_cover * (1.0 - share));
+        }
+    }
     // The query is the whole name, word for word.
     let exact = !interpretation.prefix_last && name_sequence == interpretation.sequence;
     let mut score = 0.55 * coverage + if exact { 0.25 } else { 0.0 };

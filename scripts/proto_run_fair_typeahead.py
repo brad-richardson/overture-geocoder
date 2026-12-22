@@ -8,6 +8,11 @@ Usage: proto_run_fair_typeahead.py <cases.json> <base-url> <out.json> [extra que
 """
 import sys, json, time, math, unicodedata, re, collections, urllib.parse, urllib.request
 cases = json.load(open(sys.argv[1], encoding="utf-8"))["cases"]; base = sys.argv[2]; out = sys.argv[3]
+# FAIR_PART=tune or FAIR_PART=rest: the half of the set that order changes are tuned on (sha256(id) even), or the other.
+import os, hashlib
+if os.environ.get("FAIR_PART"):
+    even = lambda case: int(hashlib.sha256(case["id"].encode()).hexdigest(), 16) % 2 == 0
+    cases = [case for case in cases if even(case) == (os.environ["FAIR_PART"] == "tune")]
 extra = dict(urllib.parse.parse_qsl(sys.argv[4])) if len(sys.argv) > 4 else {}
 pause = float(sys.argv[5]) if len(sys.argv) > 5 else 0.0
 def norm(text):
