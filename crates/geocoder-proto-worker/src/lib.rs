@@ -225,6 +225,10 @@ const LOOKUP_FILES: [&str; 6] = [
     "pointers.bin",
     "names.bin",
 ];
+/// The one of them that may be loaded into an object of its own, named by
+/// the index version and this suffix.
+const TYPO_FILE: &str = "fuzzy.bin";
+const TYPOS_OBJECT_SUFFIX: &str = "#typos";
 /// How long the lookup object gets before its reads go to R2 instead.
 const LOOKUP_WAIT_MS: u64 = 400;
 /// The live v1, for the one-hostname rehearsal's `/v1/*` paths. Read only.
@@ -267,6 +271,9 @@ struct Net {
     edge_writes: RefCell<Vec<LocalBoxFuture<'static, ()>>>,
     /// The lookup object of this index version (`lookup=0` leaves it out).
     lookup: Option<Stub>,
+    /// A second object for the typo file alone, where the index is loaded
+    /// that way (`LOOKUP_TYPOS_OBJECT = "1"`): one object holds 10 GB.
+    lookup_typos: Option<Stub>,
     lookup_wait: u64,
     /// Calls to it, reads it answered, ms in those calls, and reads that went
     /// to R2 because it was slow, failed or not loaded for this index.
@@ -298,6 +305,7 @@ impl R2Storage {
         params: &HashMap<String, String>,
         host: Option<&str>,
         lookup: Option<Stub>,
+        lookup_typos: Option<Stub>,
     ) -> Self {
         let number = |name: &str| params.get(name).and_then(|value| value.parse::<u64>().ok());
         let edge = host
@@ -320,6 +328,7 @@ impl R2Storage {
                 edge_ms: Cell::new(0),
                 edge_writes: RefCell::new(Vec::new()),
                 lookup: lookup.filter(|_| number("lookup") != Some(0)),
+                lookup_typos: lookup_typos.filter(|_| number("lookup") != Some(0)),
                 lookup_wait: number("lookup_wait")
                     .unwrap_or(LOOKUP_WAIT_MS)
                     .clamp(1, 5000),
@@ -402,11 +411,19 @@ async fn route(net: Rc<Net>, wants: Vec<Want>) -> Rc<Vec<Source>> {
         .iter()
         .partition(|&&at| net.lookup.is_some() && LOOKUP_FILES.contains(&wants[at].file.as_str()));
     let pick = |ats: &[usize]| ats.iter().map(|&at| wants[at].clone()).collect::<Vec<_>>();
-    if !to_lookup.is_empty() {
-        let batch = lookup_or_r2(Rc::clone(&net), pick(&to_lookup))
+    // The typo file may live in an object of its own: its reads are then a
+    // call of their own, beside the other.
+    let (to_typos, to_lookup): (Vec<usize>, Vec<usize>) = to_lookup
+        .into_iter()
+        .partition(|&at| net.lookup_typos.is_some() && wants[at].file == TYPO_FILE);
+    for (group, typos) in [(to_lookup, false), (to_typos, true)] {
+        if group.is_empty() {
+            continue;
+        }
+        let batch = lookup_or_r2(Rc::clone(&net), pick(&group), typos)
             .boxed_local()
             .shared();
-        for (place, &at) in to_lookup.iter().enumerate() {
+        for (place, &at) in group.iter().enumerate() {
             sources[at] = Some(Source::Batch(batch.clone(), place));
         }
     }
@@ -423,8 +440,8 @@ async fn route(net: Rc<Net>, wants: Vec<Want>) -> Rc<Vec<Source>> {
 
 /// The lookup object's answers for `wants`, with R2 filling in whatever it
 /// did not answer.
-async fn lookup_or_r2(net: Rc<Net>, wants: Vec<Want>) -> Rc<Vec<Bytes>> {
-    let looked = lookup(&net, wants.clone()).await;
+async fn lookup_or_r2(net: Rc<Net>, wants: Vec<Want>, typos: bool) -> Rc<Vec<Bytes>> {
+    let looked = lookup(&net, wants.clone(), typos).await;
     let fallen: Vec<usize> = (0..wants.len())
         .filter(|&at| looked[at].is_none())
         .collect();
@@ -462,14 +479,16 @@ fn cut(fetched: &Fetched, start: u64, want: &Want) -> Bytes {
 
 /// One call to the lookup object for all of `wants`. `None` for a read means
 /// "ask R2": the object was slow, failed, or is not loaded for this index.
-async fn lookup(net: &Rc<Net>, wants: Vec<Want>) -> Vec<Option<Vec<u8>>> {
+async fn lookup(net: &Rc<Net>, wants: Vec<Want>, typos: bool) -> Vec<Option<Vec<u8>>> {
     let asked = Date::now().as_millis();
     let resting = LOOKUP_RESTS_UNTIL.with(Cell::get) > asked;
-    let Some(stub) = net
-        .lookup
-        .as_ref()
-        .filter(|_| !wants.is_empty() && !resting)
-    else {
+    let Some(stub) = (if typos {
+        &net.lookup_typos
+    } else {
+        &net.lookup
+    })
+    .as_ref()
+    .filter(|_| !wants.is_empty() && !resting) else {
         return vec![None; wants.len()];
     };
     let call = async {
@@ -780,6 +799,7 @@ async fn diag(storage: &R2Storage, params: &HashMap<String, String>) -> serde_js
         &plain,
         None,
         None,
+        None,
     );
     let (storage, file) = match params.get("key") {
         Some(key) if key.starts_with("diag/") => (&test_objects, key.as_str()),
@@ -959,12 +979,25 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
         .durable_object("LOOKUP")
         .ok()
         .and_then(|objects| objects.id_from_name(&prefix).ok()?.get_stub().ok());
+    let lookup_typos = env
+        .var("LOOKUP_TYPOS_OBJECT")
+        .ok()
+        .filter(|value| value.to_string() == "1")
+        .and_then(|_| env.durable_object("LOOKUP").ok())
+        .and_then(|objects| {
+            objects
+                .id_from_name(&format!("{prefix}{TYPOS_OBJECT_SUFFIX}"))
+                .ok()?
+                .get_stub()
+                .ok()
+        });
     let storage = R2Storage::new(
         env.bucket("INDEX_BUCKET")?,
         prefix.clone(),
         &params,
         host.as_deref(),
         lookup,
+        lookup_typos,
     );
     if url.path() == "/diag" {
         return json(200, &diag(&storage, &params).await);
