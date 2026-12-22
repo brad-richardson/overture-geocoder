@@ -96,7 +96,8 @@ pub async fn forward<S: Storage>(
     (
         200,
         json!({"type": "FeatureCollection", "features": features,
-               "metadata": {"mode": "text", "engine": "proto", "storage": breakdown, "rounds": rounds}}),
+               "metadata": {"mode": "text", "engine": "proto", "storage": breakdown, "rounds": rounds,
+                            "answered_by": if index.name_answer() { "name table" } else { "search" }}}),
         reads,
         bytes,
     )

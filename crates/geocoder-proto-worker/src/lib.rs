@@ -874,7 +874,9 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
         "/health" => {
             return json(
                 200,
-                &serde_json::json!({"status": "ok", "engine": "proto", "index": prefix}),
+                &serde_json::json!({"status": "ok", "engine": "proto", "index": prefix,
+                    "lookup_object_bound": env.durable_object("LOOKUP").is_ok(),
+                    "note": "each /v2/forward answer says how it was served: metadata.answered_by, and the X-Lookup header (fell_back counts reads sent to R2 because the lookup object did not answer)"}),
             )
         }
         // One plain page that asks v1 and v2 the same question from the
@@ -1037,6 +1039,14 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
     headers.set("X-Read-Ms", &read_ms.join(","))?;
     headers.set("X-Read-Log", &log.join(","))?;
     headers.set("X-Wire", &wire_summary)?;
+    headers.set(
+        "X-Answered-By",
+        if index.name_answer() {
+            "name-table"
+        } else {
+            "search"
+        },
+    )?;
     let storage = &index.storage().net;
     headers.set(
         "X-Lookup",

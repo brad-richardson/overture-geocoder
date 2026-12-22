@@ -40,6 +40,8 @@
     padding: 8px 12px; font-size: .92rem; color: var(--ink); background: var(--chip);
     border: 1px solid var(--line); border-radius: 999px;
   }
+  .switch { display: flex; gap: 8px; align-items: flex-start; margin-top: 12px; font-size: .9rem; color: var(--soft); }
+  .switch input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--accent); }
   .columns { display: grid; grid-template-columns: 1fr; gap: 14px; margin-top: 22px; }
   @media (min-width: 760px) { .columns { grid-template-columns: 1fr 1fr; } }
   section.side { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; min-width: 0; }
@@ -70,6 +72,8 @@
     <input id="q" type="search" name="q" placeholder="main st stoneham ma" aria-label="Search text" enterkeyhint="search">
     <button class="go" type="submit">Search</button>
   </form>
+
+  <label class="switch"><input type="checkbox" id="typeahead"> Finish the last word for me in v2 (typeahead). Not covered by the accuracy tests.</label>
 
   <h2>v2 finds what v1 cannot</h2>
   <div class="chips" id="more"></div>
@@ -181,13 +185,15 @@
     ask("v1", "https://geocoder.bradr.dev/search?limit=5&q=" + q, (body) => (body.results || []).map((r) => ({
       name: r.name, kind: r.type, where: [r.region, r.country].filter(Boolean).join(" · "), lat: r.lat, lon: r.lon,
     })), mine);
-    ask("v2", "/v2/forward?limit=5&autocomplete=false&q=" + q, (body) => (body.features || []).map((f) => ({
+    const typeahead = document.getElementById("typeahead").checked;
+    ask("v2", "/v2/forward?limit=5&autocomplete=" + typeahead + "&q=" + q, (body) => (body.features || []).map((f) => ({
       name: f.properties.name, kind: f.properties.feature_type,
       where: [f.properties.locality, f.properties.region, f.properties.country].filter(Boolean).join(" · "),
       lat: f.geometry && f.geometry.coordinates[1], lon: f.geometry && f.geometry.coordinates[0],
     })), mine);
   }
 
+  document.getElementById("typeahead").addEventListener("change", run);
   document.getElementById("ask").addEventListener("submit", (event) => { event.preventDefault(); input.blur(); run(); });
   const start = new URLSearchParams(location.hash.slice(1)).get("q");
   if (start) { input.value = start; run(); }

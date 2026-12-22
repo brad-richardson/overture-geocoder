@@ -380,6 +380,8 @@ pub struct Index<S> {
     numbers_ahead: Cell<bool>,
     /// Whether to answer from the name table when the query is such a name.
     names_on: Cell<bool>,
+    /// Whether the last query was answered from the name table.
+    name_answer: Cell<bool>,
     /// Record lines handed to `fetch_records` for made-up record numbers:
     /// the name table's rows, so they are scored exactly like any record.
     given_lines: RefCell<HashMap<u32, String>>,
@@ -585,6 +587,7 @@ impl<S: Storage> Index<S> {
             record_ahead_strict: Cell::new(false),
             numbers_ahead: Cell::new(true),
             names_on: Cell::new(true),
+            name_answer: Cell::new(false),
             given_lines: RefCell::new(HashMap::new()),
         }
     }
@@ -603,6 +606,11 @@ impl<S: Storage> Index<S> {
     /// Turns reading house numbers alongside records off or on.
     pub fn set_numbers_ahead(&self, on: bool) {
         self.numbers_ahead.set(on);
+    }
+
+    /// Whether the query just run was answered from the name table.
+    pub fn name_answer(&self) -> bool {
+        self.name_answer.get()
     }
 
     pub fn set_names(&self, on: bool) {
@@ -1622,6 +1630,9 @@ impl<S: Storage> Index<S> {
             .collect();
         // And, in the same round, whether the whole query is the name of a
         // country, a region or a large town.
+        // Not during typeahead: "Tama" may be the start of "Tamale", and
+        // answering with the town called Tama lost four division cases.
+        self.name_answer.set(false);
         let try_names = self.names_on.get()
             && query.proximity.is_none()
             && !(query.autocomplete && ends_mid_word(query.text));
@@ -1684,6 +1695,7 @@ impl<S: Storage> Index<S> {
                     .is_some_and(|hit| hit.score >= NAME_ANSWER_MIN_SCORE)
                 {
                     hits.truncate(query.limit);
+                    self.name_answer.set(true);
                     return hits;
                 }
             }
