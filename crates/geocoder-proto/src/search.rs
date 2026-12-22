@@ -103,6 +103,9 @@ const FUZZY_TOKENS: usize = 1;
 /// Candidate term lists tried per suspect word, shortest first.
 const FUZZY_LISTS: usize = 8;
 const EARTH_RADIUS_KM: f64 = 6371.0088;
+/// Tie-break for a name written exactly as typed, accents and punctuation
+/// included. Small: it only orders names that are otherwise the same.
+const EXACT_FORM_BONUS: f64 = 0.03;
 
 pub struct Query<'a> {
     pub text: &'a str,
@@ -379,6 +382,9 @@ struct Interpretation {
     number: Option<String>,
     /// The number came after the street ("hauptstrasse 12").
     number_last: bool,
+    /// The name words exactly as typed, lower-cased; empty for a numbered
+    /// reading.
+    typed: String,
 }
 
 struct Candidate {
@@ -1418,6 +1424,13 @@ impl<S: Storage> Index<S> {
                 prefix_last,
                 number: None,
                 number_last: false,
+                // Not while a word is still being typed: "Streamline Au"
+                // is not yet "Streamline" in Australia.
+                typed: if query.autocomplete && ends_mid_word(query.text) {
+                    String::new()
+                } else {
+                    words[..split].join(" ").to_lowercase()
+                },
             });
             if let Some((street, number, number_last)) = address {
                 let mut name: Vec<String> = Vec::new();
@@ -1433,6 +1446,7 @@ impl<S: Storage> Index<S> {
                     locality,
                     number: Some(normalize_number(&number)),
                     number_last,
+                    typed: String::new(),
                 });
             }
         }
@@ -2100,6 +2114,15 @@ impl<S: Storage> Index<S> {
                 if !division && tokenize_query(fields[4]) == interpretation.locality {
                     score += 0.02;
                 }
+            }
+            // Of names that differ only in accents or punctuation ("U-Can-Tan",
+            // "U Can Tan"), the one written as it was typed.
+            if !interpretation.typed.is_empty()
+                && std::iter::once(fields[1])
+                    .chain(fields[FIELD_ALT_NAMES].split('|'))
+                    .any(|name| name.trim().to_lowercase() == interpretation.typed)
+            {
+                score += EXACT_FORM_BONUS;
             }
             // A named building is usually the footprint of a place that has
             // its own record: offer the place first, the building next.
