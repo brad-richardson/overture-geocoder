@@ -75,6 +75,8 @@
   <div class="chips" id="more"></div>
   <h2>v1 does better</h2>
   <div class="chips" id="less"></div>
+  <h2>v2 was wrong, now agrees with v1</h2>
+  <div class="chips" id="same"></div>
 
   <div class="columns" aria-live="polite">
     <section class="side" id="v1">
@@ -98,8 +100,9 @@
 </main>
 <script>
 (() => {
-  const MORE = ["10 main st stoneham ma", "main st stoneham ma", "fenway park boston", "rue de rivoli paris", "sprngfield illinois"];
-  const LESS = ["Central African Republic", "Volgograd Oblast", "Cesar Department", "Ruse", "Setif"];
+  const MORE = ["10 main st stoneham ma", "main st stoneham ma", "fenway park boston", "rue de rivoli paris", "sprngfield illinois", "1600 pennsylvania ave nw washington dc"];
+  const LESS = ["san franc", "Marrak", "Wollongo", "Sidi Bouzid", "Bani Walid"];
+  const SAME = ["Central African Republic", "Cesar Department", "Volgograd Oblast", "Ruse", "Setif"];
   const input = document.getElementById("q");
   let turn = 0;
 
@@ -114,7 +117,7 @@
     a.href = href; a.target = "_blank"; a.rel = "noopener noreferrer";
     return a;
   };
-  for (const [id, list] of [["more", MORE], ["less", LESS]]) {
+  for (const [id, list] of [["more", MORE], ["less", LESS], ["same", SAME]]) {
     for (const text of list) {
       const chip = el("button", "", text);
       chip.type = "button";
