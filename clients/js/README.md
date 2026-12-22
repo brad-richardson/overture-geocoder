@@ -13,8 +13,8 @@ dependencies**.
 
 The geometry features (`getFullGeometry`, `getNearbyPlaces`,
 `getNearbyAddresses`, `verifyContainsPoint`, and
-`reverse(..., { verifyGeometry: true })`) query Overture S3 directly via
-DuckDB-WASM and require the optional peer dependency:
+`reverse(..., { verifyGeometry: true })`) read Overture's Parquet files on S3
+directly and require the optional peer dependency:
 
 ```bash
 # Only needed for geometry features

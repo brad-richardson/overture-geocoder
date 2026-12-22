@@ -5,7 +5,7 @@
  */
 
 // NOTE: @bradrichardson/overturemaps is an OPTIONAL peer dependency.
-// It pulls in DuckDB-WASM + Apache Arrow, so it is only loaded on demand
+// It pulls in Parquet and Apache Arrow readers, so it is only loaded on demand
 // (via dynamic import) by the geometry methods that need it:
 // getFullGeometry, getNearbyPlaces, getNearbyAddresses, verifyContainsPoint,
 // and reverse(..., { verifyGeometry: true }).
@@ -649,8 +649,8 @@ export class OvertureGeocoder {
   }
 
   /**
-   * Close DuckDB connection and release resources.
-   * Call this when done with geometry/place/address fetching to free memory.
+   * Release resources held by the optional geometry module.
+   * Call this when done with geometry/place/address fetching.
    * No-op if the optional geometry module was never loaded.
    */
   async close(): Promise<void> {

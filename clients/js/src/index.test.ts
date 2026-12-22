@@ -842,7 +842,7 @@ describe("reverseAndRefine", () => {
     const client = new OvertureGeocoder({ fetch: mockFetch });
 
     // Mock the getNearbyPlaces and getNearbyAddresses to return empty arrays
-    // since DuckDB isn't available in tests
+    // so the test does not query S3
     vi.spyOn(client, "getNearbyPlaces").mockResolvedValue([]);
     vi.spyOn(client, "getNearbyAddresses").mockResolvedValue([]);
 
