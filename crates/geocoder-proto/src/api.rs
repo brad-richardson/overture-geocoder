@@ -53,6 +53,12 @@ pub async fn forward<S: Storage>(
             .and_then(|value| value.parse().ok())
             .unwrap_or(0),
     );
+    // `stand_in=0`: an address street whose numbers do not include the one
+    // asked for is not offered as a street.
+    index.set_stand_in(params.get("stand_in").is_none_or(|value| value != "0"));
+    // `written=0`: the query is read only as typed (no short street types
+    // written out, no postcode left out, no Japanese reordering).
+    index.set_written(params.get("written").is_none_or(|value| value != "0"));
     index.set_ordinals(params.get("ordinals").is_none_or(|value| value != "0"));
     // `completions=0|1|2`: how a word being typed uses the dictionary's
     // words that begin with it (see `Index::completions`).
@@ -91,7 +97,8 @@ pub async fn forward<S: Storage>(
         .map(|hit| {
             json!({
                 "type": "Feature",
-                "id": hit.id,
+                // A street known only from its addresses has no id of its own.
+                "id": if hit.id.starts_with("street:") { Value::Null } else { json!(hit.id) },
                 "geometry": {"type": "Point", "coordinates": [hit.lon, hit.lat]},
                 "properties": {
                     "name": hit.name,

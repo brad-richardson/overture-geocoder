@@ -41,3 +41,4 @@ pub mod fs;
 pub mod numbers;
 pub mod search;
 pub mod text;
+pub mod written;

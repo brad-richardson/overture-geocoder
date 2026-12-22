@@ -430,6 +430,10 @@ pub struct Index<S> {
     /// Whether street readings are also tried with their numbered word in
     /// its other forms (`ordinals=0` turns it off).
     ordinals_on: Cell<bool>,
+    /// An address street stands in for a house number it does not have.
+    stand_in_on: Cell<bool>,
+    /// Queries are also read the ways people write addresses (`written`).
+    written_on: Cell<bool>,
     /// Reads after which no further pass is started (`give_up=`; 0: never).
     give_up: Cell<u64>,
     /// Reads made when each pass began, and when the last one ended.
@@ -664,6 +668,8 @@ impl<S: Storage> Index<S> {
             names_on: Cell::new(true),
             completions: Cell::new(1),
             ordinals_on: Cell::new(true),
+            stand_in_on: Cell::new(true),
+            written_on: Cell::new(true),
             give_up: Cell::new(0),
             pass_reads: RefCell::new(Vec::new()),
             name_answer: Cell::new(false),
@@ -703,6 +709,14 @@ impl<S: Storage> Index<S> {
 
     pub fn set_ordinals(&self, on: bool) {
         self.ordinals_on.set(on);
+    }
+
+    pub fn set_written(&self, on: bool) {
+        self.written_on.set(on);
+    }
+
+    pub fn set_stand_in(&self, on: bool) {
+        self.stand_in_on.set(on);
     }
 
     pub fn set_completions(&self, level: u8) {
@@ -1572,9 +1586,23 @@ impl<S: Storage> Index<S> {
         let rows = self.number_block(offset, length).await;
         // The bare number before any of its units.
         let exact = |row: &&NumberRow| row.number == number;
+        // "5B" for "5bis"; "12b" for number 12, unit b.
+        let written = self.written_on.get();
+        let forms = if written {
+            crate::written::number_forms(number)
+        } else {
+            Vec::new()
+        };
+        let split = crate::written::number_and_unit(number).filter(|_| written);
         rows.iter()
             .filter(exact)
             .min_by_key(|row| row.unit.len())
+            .or_else(|| rows.iter().find(|row| forms.contains(&row.number)))
+            .or_else(|| {
+                let (digits, unit) = split?;
+                rows.iter()
+                    .find(|row| row.number == digits && normalize_number(&row.unit) == unit)
+            })
             .or_else(|| {
                 rows.iter()
                     .filter(|row| partial && row.number.starts_with(number))
@@ -1733,6 +1761,18 @@ impl<S: Storage> Index<S> {
     }
 
     async fn run(&self, query: &Query<'_>) -> Vec<Hit> {
+        // The query as the index wants it, where how it was written differs
+        // only in order or in a postcode the index does not have.
+        let rewritten = if self.written_on.get() {
+            crate::written::japanese_small_to_large(query.text)
+                .or_else(|| crate::written::without_postcode(query.text))
+        } else {
+            None
+        };
+        let query = &Query {
+            text: rewritten.as_deref().unwrap_or(query.text),
+            ..*query
+        };
         let words: Vec<&str> = query.text.split_whitespace().collect();
         if words.is_empty() {
             return Vec::new();
@@ -1762,16 +1802,34 @@ impl<S: Storage> Index<S> {
             // The same words as a street address, if they start or end with
             // a number.
             let numbered = |token: &String| token.starts_with(|ch: char| ch.is_ascii_digit());
-            let address = if sequence.len() < 2 {
-                None
-            } else if numbered(&sequence[0]) {
-                Some((sequence[1..].to_vec(), sequence[0].clone(), false))
-            } else if numbered(&sequence[sequence.len() - 1]) {
+            let mut addresses: Vec<(Vec<String>, String, bool)> = Vec::new();
+            if sequence.len() >= 2 {
                 let last = sequence.len() - 1;
-                Some((sequence[..last].to_vec(), sequence[last].clone(), true))
-            } else {
-                None
-            };
+                if numbered(&sequence[0]) {
+                    addresses.push((sequence[1..].to_vec(), sequence[0].clone(), false));
+                } else if numbered(&sequence[last]) {
+                    addresses.push((sequence[..last].to_vec(), sequence[last].clone(), true));
+                }
+                // "8 bis Rue Saint Germain", "Waalderweg 32 d": the word
+                // after the number is part of it.
+                if self.written_on.get() && sequence.len() >= 3 {
+                    if numbered(&sequence[0]) && crate::written::is_number_suffix(&sequence[1]) {
+                        addresses.push((
+                            sequence[2..].to_vec(),
+                            format!("{}{}", sequence[0], sequence[1]),
+                            false,
+                        ));
+                    } else if numbered(&sequence[last - 1])
+                        && crate::written::is_number_suffix(&sequence[last])
+                    {
+                        addresses.push((
+                            sequence[..last - 1].to_vec(),
+                            format!("{}{}", sequence[last - 1], sequence[last]),
+                            true,
+                        ));
+                    }
+                }
+            }
             interpretations.push(Interpretation {
                 name,
                 sequence,
@@ -1788,7 +1846,7 @@ impl<S: Storage> Index<S> {
                     words[..split].join(" ").to_lowercase()
                 },
             });
-            if let Some((street, number, number_last)) = address {
+            for (street, number, number_last) in addresses {
                 let mut name: Vec<String> = Vec::new();
                 for token in &street {
                     if !name.contains(token) {
@@ -1799,7 +1857,7 @@ impl<S: Storage> Index<S> {
                     prefix_last: prefix_last && !number_last && street.last() == name.last(),
                     name,
                     sequence: street,
-                    locality,
+                    locality: locality.clone(),
                     number: Some(normalize_number(&number)),
                     number_last,
                     respelled: false,
@@ -1881,7 +1939,43 @@ impl<S: Storage> Index<S> {
                 with_ordinals.extend(variants);
             }
         }
-        let interpretations = with_ordinals;
+        // "Herderstr. 3", "C/ Doctor Fleming 56", "Via Nilde Jotti 6, S. Donà
+        // di Piave": a reading is also tried with a short street type, or
+        // "S." for "San", written out.
+        let mut interpretations = with_ordinals;
+        if self.written_on.get() {
+            let mut with_long = Vec::with_capacity(interpretations.len());
+            for interpretation in interpretations {
+                let mut variants: Vec<Interpretation> = Vec::new();
+                for sequence in crate::written::long_form_variants(&interpretation.sequence, false)
+                {
+                    let mut name: Vec<String> = Vec::new();
+                    for token in &sequence {
+                        if !name.contains(token) {
+                            name.push(token.clone());
+                        }
+                    }
+                    variants.push(Interpretation {
+                        name,
+                        sequence,
+                        typed: String::new(),
+                        respelled: interpretation.number.is_none(),
+                        ..interpretation.clone()
+                    });
+                }
+                for locality in crate::written::long_form_variants(&interpretation.locality, true) {
+                    variants.push(Interpretation {
+                        locality,
+                        typed: String::new(),
+                        respelled: interpretation.number.is_none(),
+                        ..interpretation.clone()
+                    });
+                }
+                with_long.push(interpretation);
+                with_long.extend(variants);
+            }
+            interpretations = with_long;
+        }
 
         // Which divisions the trailing words of each interpretation name.
         // Interpretations run from the shortest locality to the longest. Once
@@ -2856,6 +2950,10 @@ impl<S: Storage> Index<S> {
             // A numbered reading: the address street must have the number;
             // a road street stands in, marked down, when none does.
             let mut found: Option<NumberRow> = None;
+            // "98765 SW 102nd St Miami": the street is in the town asked
+            // for and its numbers were read, but this one is not among
+            // them. The street itself is the answer, as a street.
+            let mut address_stand_in = false;
             if let Some(number) = &interpretation.number {
                 match fields[FIELD_KIND] {
                     "address" => {
@@ -2863,10 +2961,22 @@ impl<S: Storage> Index<S> {
                             && query.autocomplete
                             && ends_mid_word(query.text);
                         found = self.house_number(fields[0], number, partial).await;
-                        if found.is_none() {
-                            continue;
+                        if found.is_some() {
+                            score += 0.05;
+                        } else {
+                            let looked = parse_pointer(fields[0]).is_some_and(|(offset, _)| {
+                                self.numbers_used.borrow().contains(&offset)
+                            });
+                            if !(self.stand_in_on.get()
+                                && looked
+                                && locality_matched
+                                && mode != Mode::IgnoreLocality)
+                            {
+                                continue;
+                            }
+                            address_stand_in = true;
+                            score -= 0.22;
                         }
-                        score += 0.05;
                     }
                     "street" => score -= 0.20,
                     _ => continue,
@@ -2909,6 +3019,17 @@ impl<S: Storage> Index<S> {
                     (row.id.clone(), format!("{} {}", fields[1], row.label()))
                 }
                 Some(row) => (row.id.clone(), format!("{} {}", row.label(), fields[1])),
+                // One street of one town is often several address records
+                // (one per postcode): offered once.
+                None if address_stand_in => (
+                    format!(
+                        "street:{}|{}|{}",
+                        fields[1].to_lowercase(),
+                        fields[4].to_lowercase(),
+                        fields[5]
+                    ),
+                    fields[1].to_string(),
+                ),
                 None => (fields[0].to_string(), fields[1].to_string()),
             };
             let distance_km = query
@@ -2935,7 +3056,11 @@ impl<S: Storage> Index<S> {
                 id,
                 name,
                 brand: fields[2].to_string(),
-                category: fields[3].to_string(),
+                category: if address_stand_in {
+                    "street".to_string()
+                } else {
+                    fields[3].to_string()
+                },
                 locality: if division {
                     String::new()
                 } else {
@@ -2953,6 +3078,7 @@ impl<S: Storage> Index<S> {
                     Mode::IgnoreLocality => "ignored_locality",
                 },
                 kind: match fields[FIELD_KIND] {
+                    _ if address_stand_in => "street".to_string(),
                     "" => "poi".to_string(),
                     kind => kind.to_string(),
                 },
@@ -2964,6 +3090,7 @@ impl<S: Storage> Index<S> {
                         Numbered::Address
                     }
                     (None, "street") if interpretation.number.is_some() => Numbered::StandIn,
+                    (None, _) if address_stand_in => Numbered::StandIn,
                     _ => Numbered::No,
                 },
             });
