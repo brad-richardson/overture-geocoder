@@ -445,6 +445,14 @@ pub fn build(tsv: &Path, out: &Path, log: &mut dyn FnMut(&str)) -> Result<BuildS
                 None => continuations.push((prefix, bits)),
             }
         }
+        // This record's per-term name lengths, if it has other names.
+        let lengths: &[u8] = if has_alternates[doc / 8] >> (doc % 8) & 1 == 1 {
+            alternate_cursor += own_count;
+            &alternate_lengths[alternate_cursor - own_count..alternate_cursor]
+        } else {
+            &[]
+        };
+        let own_ids = &doc_terms[term_start as usize..term_end as usize];
         for (position, stored) in own.chain(pairs).enumerate() {
             let id = (stored & 0x7fff_ffff) as usize;
             let brand_only = stored >> 31 == 1;
@@ -455,10 +463,28 @@ pub fn build(tsv: &Path, out: &Path, log: &mut dyn FnMut(&str)) -> Result<BuildS
                 meta.name_sig = sig;
                 meta.prefix_sig = prefixes;
                 meta.name_tokens = length | FLAG_DIVISION;
-            } else if has_alternates[doc / 8] >> (doc % 8) & 1 == 1 && position < own_count {
-                meta.name_tokens = (meta.name_tokens & !FLAG_NAME_TOKENS_MASK)
-                    | alternate_lengths[alternate_cursor];
-                alternate_cursor += 1;
+            } else if !lengths.is_empty() {
+                let length = if position < own_count {
+                    Some(lengths[position])
+                } else {
+                    // A word pair: a name that holds both words is at least
+                    // as long as the shortest name holding either.
+                    terms[id]
+                        .strip_prefix('\u{3}')
+                        .and_then(|pair| pair.split_once(' '))
+                        .and_then(|(left, right)| {
+                            let of = |word: &str| {
+                                own_ids
+                                    .iter()
+                                    .position(|own| &*terms[(own & 0x7fff_ffff) as usize] == word)
+                                    .map(|at| lengths[at])
+                            };
+                            Some(of(left)?.max(of(right)?))
+                        })
+                };
+                if let Some(length) = length {
+                    meta.name_tokens = (meta.name_tokens & !FLAG_NAME_TOKENS_MASK) | length;
+                }
             }
             if let Some(prefix) = terms[id].strip_prefix('\u{1}') {
                 meta.prefix_sig = continuations
