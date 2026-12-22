@@ -480,6 +480,7 @@ struct Neighbour {
     signature: Option<u64>,
 }
 
+#[derive(Clone)]
 struct Candidate {
     entry: Entry,
     interpretation: usize,
@@ -2633,6 +2634,15 @@ impl<S: Storage> Index<S> {
         // batch only the shortfall (and a little over) is fetched.
         let mut rest = &candidates[..];
         let mut size = query.limit.max(VERIFY_BATCH_MIN);
+        // A query with a house number can confirm `NUMBER_BLOCKS` address
+        // streets at most: their records are read in one round, not three.
+        if self.ordinals_on.get()
+            && candidates
+                .first()
+                .is_some_and(|candidate| candidate.entry.flags & FLAG_ADDRESS != 0)
+        {
+            size = size.max(NUMBER_BLOCKS);
+        }
         // The first round: the records of the first batch (or further
         // ahead), and beside them the house numbers that batch will want.
         let first = size.min(candidates.len());
@@ -2648,9 +2658,26 @@ impl<S: Storage> Index<S> {
         )
         .await;
         while !rest.is_empty() && hits.len() < query.limit {
-            let (batch, later) = rest.split_at(size.min(rest.len()));
+            // Once the query's house-number blocks are used up, an address
+            // street cannot be confirmed any more: its record is not read.
+            let spent = self.numbers_used.borrow().len() >= NUMBER_BLOCKS;
+            let mut batch: Vec<Candidate> = Vec::with_capacity(size);
+            let mut taken = 0;
+            for candidate in rest {
+                if batch.len() == size {
+                    break;
+                }
+                taken += 1;
+                if !(spent && candidate.entry.flags & FLAG_ADDRESS != 0) {
+                    batch.push(candidate.clone());
+                }
+            }
+            rest = &rest[taken..];
+            if batch.is_empty() {
+                continue;
+            }
             self.verify_batch(
-                batch,
+                &batch,
                 interpretations,
                 query,
                 mode,
@@ -2659,7 +2686,6 @@ impl<S: Storage> Index<S> {
                 &mut seen,
             )
             .await;
-            rest = later;
             size = (query.limit.saturating_sub(hits.len()) + 2).max(VERIFY_BATCH_SPARE);
         }
         // "1600 Pennsylvania Avenue, Washington DC": the address is on
