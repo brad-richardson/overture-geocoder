@@ -23,6 +23,15 @@ The local run; the live run against the switched Worker is noted at the
 end of this file when it finishes. 52,231 places took another name from
 their building.
 
+**One fault found by the live run, fixed at 14:51 UTC.** The first live
+run of the places set gave 1777, ten below the local 1787 and seven below
+v7. Cause: the typo file is now 4.78 GB, and one page offset was computed
+in the Worker's 32-bit integers, so typo rows past 4 GiB were not found
+there (the local builds are 64-bit and could not show it). 11 typo cases.
+From 13:16 to 14:51 the prototype served v8 with this fault. Fixed by
+computing the offset in 64 bits; the live sets were run again afterwards
+(end of this file).
+
 **To switch back:** in `crates/geocoder-proto-worker/wrangler.toml` set
 `INDEX_PREFIX = "index-v7-2026-12-16.0/"` and `LOOKUP_TYPOS_OBJECT = "0"`,
 then `wrangler deploy`. Immediate; nothing of v7 was changed.
