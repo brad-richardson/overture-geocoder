@@ -37,13 +37,65 @@ fn name_key(country: &str, name: &str) -> u64 {
     hash64(&format!("{country}\t{}", tokenize_query(name).join(" ")))
 }
 
-/// One address street: its name, country and the middle of its addresses,
-/// as `proto-numbers` writes them.
-fn street_key(fields: &[&str]) -> u64 {
-    hash64(&format!(
-        "{}\t{}\t{}\t{}",
-        fields[1], fields[6], fields[8], fields[9]
-    ))
+/// One address street: its name, country and the middle of its addresses
+/// to about a metre. `proto-numbers` writes the middle to seven places, and
+/// its last place differs from run to run of the export (the order the
+/// addresses are summed in), so the stamped row is looked for in the cell
+/// and the eight around it.
+fn street_key(name: &str, country: &str, lat: i64, lon: i64) -> u64 {
+    hash64(&format!("{name}\t{country}\t{lat}\t{lon}"))
+}
+
+fn cell(fields: &[&str]) -> Option<(i64, i64)> {
+    let lat: f64 = fields[8].parse().ok()?;
+    let lon: f64 = fields[9].parse().ok()?;
+    Some(((lat * 1e5).round() as i64, (lon * 1e5).round() as i64))
+}
+
+/// Portugal's address rows write the street type and "São"/"Santa" short
+/// ("R S JOSE", "AV STA MARIA", "PCT ROUXINOL"). The name with its type
+/// spelled out, and the other names it is to be found under.
+fn spelled_out(country: &str, name: &str) -> (String, String) {
+    if country != "PT" {
+        return (name.to_string(), String::new());
+    }
+    let (first, rest) = name.split_once(' ').unwrap_or((name, ""));
+    let kind = match first {
+        "R" => "Rua",
+        "AV" => "Avenida",
+        "TV" => "Travessa",
+        "PCT" => "Praceta",
+        "LG" => "Largo",
+        "PC" => "Praça",
+        "ESTR" => "Estrada",
+        "CC" => "Calçada",
+        "AL" => "Alameda",
+        "BC" => "Beco",
+        "BR" => "Bairro",
+        "AZ" => "Azinhaga",
+        "URB" => "Urbanização",
+        _ => return (name.to_string(), String::new()),
+    };
+    if rest.is_empty() {
+        return (name.to_string(), String::new());
+    }
+    let spelled = format!("{kind} {rest}");
+    // "S" is São or Santa and the row does not say which: both are names
+    // it is found under (never shown), and so is the name as the data
+    // writes it, which some will type.
+    let alternate = if rest.split(' ').any(|word| word == "S") {
+        let with = |saint: &str| {
+            let words: Vec<&str> = rest
+                .split(' ')
+                .map(|word| if word == "S" { saint } else { word })
+                .collect();
+            format!("{kind} {}", words.join(" "))
+        };
+        format!("{}|{}|{name}", with("São"), with("Santa"))
+    } else {
+        name.to_string()
+    };
+    (spelled, alternate)
 }
 
 fn km(lat: f64, lon: f64, other_lat: f64, other_lon: f64) -> f64 {
@@ -113,8 +165,11 @@ fn main() -> std::io::Result<()> {
         if fields[FIELD_KIND] == "address" && parse_pointer(fields[0]).is_some() {
             let stamp = format!("{}\t{}\t{}", fields[4], fields[5], fields[FIELD_EXTRA]);
             // Two stamped rows that cannot be told apart: neither is used.
+            let Some((lat, lon)) = cell(&fields) else {
+                continue;
+            };
             stamps
-                .entry(street_key(&fields))
+                .entry(street_key(fields[1], fields[6], lat, lon))
                 .and_modify(|held| *held = None)
                 .or_insert(Some(stamp.into()));
             continue;
@@ -150,7 +205,17 @@ fn main() -> std::io::Result<()> {
             continue;
         };
         // Each stamped row answers once.
-        let Some(stamp) = stamps.get_mut(&street_key(&fields)).and_then(Option::take) else {
+        let found = cell(&fields).and_then(|(lat, lon)| {
+            [0i64, -1, 1]
+                .iter()
+                .flat_map(|dy| [0i64, -1, 1].iter().map(move |dx| (lat + dy, lon + dx)))
+                .find_map(|(lat, lon)| {
+                    stamps
+                        .get_mut(&street_key(fields[1], fields[6], lat, lon))
+                        .and_then(Option::take)
+                })
+        });
+        let Some(stamp) = found else {
             unstamped += 1;
             continue;
         };
@@ -161,6 +226,7 @@ fn main() -> std::io::Result<()> {
             stamp.next().unwrap_or(""),
         );
         streets += 1;
+        let (name, alternate) = spelled_out(fields[6], fields[1]);
         let key = name_key(fields[6], fields[1]);
         let (lat, lon): (f64, f64) = (
             fields[8].parse().unwrap_or(0.0),
@@ -173,6 +239,17 @@ fn main() -> std::io::Result<()> {
             .map(|road| (km(lat, lon, f64::from(road.1), f64::from(road.2)), road.3))
             .filter(|(distance, _)| *distance <= REACH_KM)
             .min_by(|left, right| left.0.total_cmp(&right.0));
+        let road = road.or_else(|| {
+            // Under its spelled-out name ("Rua ..." for "R ...").
+            let key = name_key(fields[6], &name);
+            let from = roads.partition_point(|road| road.0 < key);
+            roads[from..]
+                .iter()
+                .take_while(|road| road.0 == key)
+                .map(|road| (km(lat, lon, f64::from(road.1), f64::from(road.2)), road.3))
+                .filter(|(distance, _)| *distance <= REACH_KM)
+                .min_by(|left, right| left.0.total_cmp(&right.0))
+        });
         let mut id = fields[0].to_string();
         if let Some((_, road)) = road {
             linked += 1;
@@ -183,8 +260,7 @@ fn main() -> std::io::Result<()> {
         with_postcodes += u64::from(postcodes.is_some());
         writeln!(
             out,
-            "{id}\t{}\t{}\t{}\t{city}\t{region}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{divisions}",
-            fields[1],
+            "{id}\t{name}\t{}\t{}\t{city}\t{region}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{divisions}",
             postcodes.map_or("", |codes| codes),
             fields[3],
             fields[6],
@@ -192,7 +268,11 @@ fn main() -> std::io::Result<()> {
             fields[8],
             fields[9],
             fields[10],
-            fields[11],
+            if alternate.is_empty() {
+                fields[11]
+            } else {
+                &alternate
+            },
             fields[12],
         )?;
     }

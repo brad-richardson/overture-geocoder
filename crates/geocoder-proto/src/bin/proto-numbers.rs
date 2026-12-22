@@ -44,32 +44,6 @@ struct Postcode {
     lead: i64,
 }
 
-/// A postcode written the other usual way: "1234 AB" for "1234AB",
-/// "K1A 0B1" for "K1A0B1", and the joined form of one written apart.
-fn other_spelling(written: &str) -> Option<String> {
-    let key = postcode_key(written);
-    let bytes = key.as_bytes();
-    let digits = |range: std::ops::Range<usize>| bytes[range].iter().all(u8::is_ascii_digit);
-    let letters = |range: std::ops::Range<usize>| bytes[range].iter().all(u8::is_ascii_alphabetic);
-    if key != written {
-        return Some(key);
-    }
-    if key.len() == 6 && digits(0..4) && letters(4..6) {
-        return Some(format!("{} {}", &key[..4], &key[4..]));
-    }
-    if key.len() == 6
-        && letters(0..1)
-        && digits(1..2)
-        && letters(2..3)
-        && digits(3..4)
-        && letters(4..5)
-        && digits(5..6)
-    {
-        return Some(format!("{} {}", &key[..3], &key[3..]));
-    }
-    None
-}
-
 fn main() -> std::io::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.len() != 3 && args.len() != 5 {
@@ -239,7 +213,7 @@ fn main() -> std::io::Result<()> {
                     .all(|byte| byte.is_ascii_alphanumeric());
             writeln!(
                 out,
-                "{}:postcode:{country}:{code}\t{}\t\tpostcode\t{}\t{}\t{country}\t100\t{:.7}\t{:.7}\t0\t{}\tpostcode\t",
+                "{}:postcode:{country}:{code}\t{}\t\tpostcode\t{}\t{}\t{country}\t100\t{:.7}\t{:.7}\t0\t\tpostcode\t",
                 postcode_short_id(country, code),
                 postcode.written,
                 postcode.city,
@@ -250,7 +224,6 @@ fn main() -> std::io::Result<()> {
                 },
                 postcode.lat / count,
                 postcode.lon / count,
-                other_spelling(&postcode.written).unwrap_or_default(),
             )?;
         }
         out.flush()?;

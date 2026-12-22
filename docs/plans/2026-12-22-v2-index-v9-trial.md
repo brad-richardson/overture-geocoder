@@ -255,3 +255,98 @@ Leaving postcodes out of the typo file would make it about +4.1 GB.
   before any switch (the lesson of v8). The trial files are all under it.
 - A postcode followed by a house number and nothing else ("1015CJ 109"),
   a complete address in the Netherlands, is not read as one yet.
+
+## Second round (2026-12-22, later)
+
+What changed in v9 after the first comparison, and the measurements behind each.
+
+**Compact tables on the live prototype (v8).** `cells.steps` and `records.steps`
+were uploaded beside the v8 index and the prototype Worker deployed once. Memory
+header on fresh isolates: 38 MB (was 81). With 20 forced reloads at once, five
+times: 100 of 100 answered, 48 to 88 MB (was 81 to 180). 160 sampled cases
+against the local server: same answers, same reads (6,680 each).
+
+**Numbered set scored by address.** `scripts/proto_score_numbered.py` scores a
+result as right when the house number (folded to letters and digits), the street
+words and the point agree, and prints the old by-name score beside it.
+
+| | by name | by address |
+|---|---|---|
+| planet v8, 293 cases | 292 | 292 |
+| trial area v8, 60 cases | 59 | 59 |
+| trial area v9, 60 cases | 30 | 59 |
+
+The 29 that differ in v9 are the same address shown as it is written
+("171-40 105 AVE" for the expected "17140 105 AVE").
+
+**Typed queries, v8 against v9.** The fair typeahead sets have 19 cases in the
+trial area: 10 first, 12 in five, for both. Because that is thin, the seven
+sets' in-area cases (520) were also run as typed, cut two characters short and
+cut at 60%:
+
+| | v8 first | v9 first |
+|---|---|---|
+| two characters short | 392 | 393 |
+| cut at 60% | 302 | 302 |
+| whole (typeahead on) | 475 | 477 |
+
+Three cases are lost and five gained. Two of the lost are an abbreviation now
+read as the long form ("Str." as "Straße"), which shows an order v8 already has
+for the long form: with the town half typed, the street outranks the numbered
+address. One ("1462 State Route 10") is one form matching more streets than the
+candidate list holds. Three fixes came out of this run: a written-as-typed
+tie-break (`WRITTEN_FORM_BONUS`, so "Belvédèrestraat" is not answered with
+"Belvederestraße"), eight record reads kept for the last pass
+(`LAST_PASS_RECORD_BUDGET`; on planet v8 three cases of 3,500 go from no answer
+to an answer, nothing else changes), and bare-postcode readings kept to the
+strict pass.
+
+**Postcodes are their own terms.** A postcode is indexed as `\u{4}<code>`, not
+as a word: it is out of the typo file and out of the words that complete what
+is typed. In the trial area the typo file is 613 MB without them and 746 MB
+with (v8: 571 MB). With postcodes in it, a mistyped postcode after an address
+changed none of nine answers, and a mistyped postcode alone was answered with
+three neighbouring postcodes; without, it is answered with nothing. Cost of
+leaving them out: a half-typed postcode ("1015 C") completes nothing.
+
+**Postcode and number.** "1015CJ 109", "1015 CJ 109", "6227TP 43" and
+"10118 350" answer the address (strict pass, 13 to 32 reads); "1015CJ" and
+"1015 CJ" the postcode; with a town after it, the town must match.
+
+**Stamped rows are matched to a metre.** `proto-join` looked the stamped row up
+by the exact text of the street's middle point, whose seventh decimal differs
+between runs of the export. In the Romance area that left out 17,826 of 642,172
+address streets; matched to 1e-5 degrees with the neighbouring cells it leaves
+out 1,435.
+
+**Romance-language area** (Catalonia with southern France, Lisbon, São Paulo:
+3.5M records, 14.1M addresses, index 1.9 GB). 60 sampled addresses per group,
+right = that address first. v8 is the planet index, v9 the area index.
+
+| group, as typed | v8 | v9 |
+|---|---|---|
+| Brazil, as the data writes it | 58 | 57 |
+| Brazil, type short ("R.", "Av.") | 58 | 57 |
+| Spain, as the data writes it | 58 | 58 |
+| Spain, "Carrer" for the data's "CALLE" | 2 | 56 |
+| Spain, type short ("C/", "Av.") (53) | 50 | 50 |
+| France, as the data writes it | 60 | 60 |
+| France, type short | 34 | 34 |
+| Portugal, as the data writes it ("R", "AV") | 57 | 57 |
+| Portugal, type spelled out ("Rua") | 0 | 57 |
+| Portugal with a saint, as the data writes it ("R S JOSE") | 60 | 59 |
+| Portugal with a saint, type spelled out | 0 | 58 |
+| Portugal with a saint, type and saint spelled out | 0 | 60 |
+
+What was added for it: "carrer", "avinguda", "passeig", "plaça" in the one
+form; Portugal's address rows get their street type spelled out in the name
+("Rua S JOSE"), and both "São" and "Santa" as names they are found under where
+the row has a lone "S". France's 26 misses are all "r." for "rue" after a house
+number, in both indexes; not fixed.
+
+**San / Santa / São joined: measured, not done.** Joined (trial switch
+`PROTO_SAINTS=1`), nothing was lost on the address groups and the saint group
+went from 9 to 59 of 60. But the 120 most prominent towns with a saint word,
+typed to two letters past it ("São Ro", "Sant Cu"), fell from 46 first and 82
+in five to 26 and 39. The hidden names for Portugal reach 60 of 60 without the
+join. The switch stays in the code, off.

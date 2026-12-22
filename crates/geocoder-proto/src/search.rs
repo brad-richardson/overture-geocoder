@@ -80,6 +80,9 @@ const BOX_MAX_CELLS: i64 = 24;
 /// Record blocks read per query, across all its modes, and by any one mode.
 const RECORD_BUDGET: usize = 80;
 const MODE_RECORD_BUDGET: usize = 40;
+/// Record blocks kept for the last pass (the place left out), whatever the
+/// passes before it have read.
+const LAST_PASS_RECORD_BUDGET: usize = 8;
 /// Record blocks the retry of a typed word may read (see `empty_retry_on`).
 const RETRY_RECORD_BUDGET: usize = 16;
 /// How many of a pass's finalists have their record blocks read in its
@@ -136,6 +139,10 @@ const TWO_EDIT_LENGTH: usize = 9;
 const EARTH_RADIUS_KM: f64 = 6371.0088;
 /// Tie-break for a name written exactly as typed, accents and punctuation
 /// included. Small: it only orders names that are otherwise the same.
+/// What a name written exactly as typed has over one that is the same only
+/// in its one stored form (index v9): a tie-break, less than any real
+/// difference.
+const WRITTEN_FORM_BONUS: f64 = 0.03;
 const EXACT_FORM_BONUS: f64 = 0.03;
 /// Typeahead: a division's importance bonus is multiplied by (the share of
 /// the word typed so far) to this power. It was 2: "paki" put Pakil, a town
@@ -2135,17 +2142,53 @@ impl<S: Storage> Index<S> {
             for interpretation in interpretations {
                 let code = interpretation.locality.concat();
                 let sibling = ((1..=2).contains(&interpretation.locality.len())
-                    && (POSTCODE_MIN_CHARS..=POSTCODE_MAX_CHARS).contains(&code.chars().count())
-                    && code.chars().any(|ch| ch.is_ascii_digit())
-                    && code.chars().all(char::is_alphanumeric))
+                    && postcode_shaped(&code))
                 .then(|| Interpretation {
                     locality: Vec::new(),
                     postcode: Some(code),
                     typed: String::new(),
                     ..interpretation.clone()
                 });
+                // "1015 CJ", "1015CJ 109", "10118 New York": what stands
+                // where the name does may itself be the postcode.
+                let code = interpretation.sequence.concat();
+                let alone = ((1..=2).contains(&interpretation.sequence.len())
+                    && postcode_shaped(&code))
+                .then(|| Interpretation {
+                    name: Vec::new(),
+                    sequence: Vec::new(),
+                    prefix_last: false,
+                    postcode: Some(code),
+                    typed: String::new(),
+                    ..interpretation.clone()
+                });
+                // "1015CJ 109", "1015 CJ 109": a postcode and a house
+                // number, which in the Netherlands is a whole address.
+                let numbered = match interpretation.sequence.split_last() {
+                    Some((number, code))
+                        if interpretation.number.is_none()
+                            && (1..=2).contains(&code.len())
+                            && number.chars().count() <= 6
+                            && number.starts_with(|ch: char| ch.is_ascii_digit())
+                            && postcode_shaped(&code.concat()) =>
+                    {
+                        Some(Interpretation {
+                            name: Vec::new(),
+                            sequence: Vec::new(),
+                            postcode: Some(code.concat()),
+                            number: Some(number.clone()),
+                            number_last: true,
+                            prefix_last: false,
+                            typed: String::new(),
+                            ..interpretation.clone()
+                        })
+                    }
+                    _ => None,
+                };
                 with_postcodes.push(interpretation);
                 with_postcodes.extend(sibling);
+                with_postcodes.extend(alone);
+                with_postcodes.extend(numbered);
             }
             interpretations = with_postcodes;
         }
@@ -2380,6 +2423,17 @@ impl<S: Storage> Index<S> {
             }
             self.pass_reads.borrow_mut().push(spent);
             self.mode_record_reads.set(0);
+            // The typo passes may spend every record read there is and find
+            // nothing ("Essen North Rhin", with the last word half typed);
+            // the pass that leaves the place out is cheap and is then the
+            // one that answers, so a few reads are kept for it.
+            if mode == Mode::IgnoreLocality {
+                self.record_reads.set(
+                    self.record_reads
+                        .get()
+                        .min(RECORD_BUDGET - LAST_PASS_RECORD_BUDGET),
+                );
+            }
             let candidates = self.candidates(&interpretations, query, mode, &scope).await;
             let hits = self
                 .verify(candidates, &interpretations, query, mode, &scope)
@@ -2507,14 +2561,24 @@ impl<S: Storage> Index<S> {
         let mut pool: HashMap<(u32, usize), Candidate> = HashMap::new();
         // A reading with a postcode is gathered as the name and the
         // postcode together: the postcode's list is the short one.
+        // (A postcode with nothing or only a number beside it is taken as
+        // typed or not at all; see `verify_batch`.)
+        if interpretation.postcode.is_some()
+            && interpretation.name.is_empty()
+            && mode != Mode::Strict
+        {
+            return pool;
+        }
+        let postcode_alone = interpretation.postcode.is_some()
+            && interpretation.name.is_empty()
+            && interpretation.number.is_none();
         let with_code;
         let interpretation = match &interpretation.postcode {
             Some(code) => {
+                let term = crate::text::postcode_term(code);
                 let mut wider = interpretation.clone();
-                if !wider.name.contains(code) {
-                    wider.name.push(code.clone());
-                }
-                wider.sequence.push(code.clone());
+                wider.name.push(term.clone());
+                wider.sequence.push(term);
                 with_code = wider;
                 &with_code
             }
@@ -2808,9 +2872,10 @@ impl<S: Storage> Index<S> {
                                 return false;
                             }
                         } else if interpretation.postcode.is_some() {
-                            // A postcode is among the words of address
-                            // streets only.
-                            if entry.flags & FLAG_ADDRESS == 0 {
+                            // A postcode after a name is among the words
+                            // of address streets; alone, it is its own
+                            // place row.
+                            if (entry.flags & FLAG_ADDRESS == 0) != postcode_alone {
                                 return false;
                             }
                         } else if entry.flags & FLAG_ADDRESS != 0 {
@@ -2940,8 +3005,14 @@ impl<S: Storage> Index<S> {
                 } else if name_tokens > interpretation.sequence.len() {
                     pre -= 0.05 * (name_tokens - interpretation.sequence.len()).min(6) as f64;
                 }
-                if entry.flags & FLAG_BRAND_ONLY != 0 {
+                if entry.flags & FLAG_BRAND_ONLY != 0 && interpretation.postcode.is_none() {
                     pre -= 0.1;
+                }
+                // A record under the postcode typed is the few the query
+                // can mean: read before the house-number blocks are spent
+                // on streets of another reading.
+                if interpretation.postcode.is_some() {
+                    pre += 2.0;
                 }
                 if entry.flags & FLAG_ADDRESS != 0 {
                     // "1600 Pennsylvania Avenue" is on "Pennsylvania Avenue
@@ -3153,6 +3224,7 @@ impl<S: Storage> Index<S> {
         hits: &mut Vec<Hit>,
         seen: &mut HashSet<String>,
     ) {
+        let typed_words = crate::text::tokens_as_written(query.text);
         let docs: Vec<u32> = candidates
             .iter()
             .map(|candidate| candidate.entry.doc)
@@ -3210,58 +3282,86 @@ impl<S: Storage> Index<S> {
                 .enumerate()
                 .filter(|(_, name)| !name.is_empty())
                 .map(|(slot, name)| (name, if slot == 0 { 0.0 } else { alternate_penalty }));
-            let Some((mut score, completion, name_matched)) = std::iter::once((fields[1], 0.0))
-                .chain(alternates)
-                .filter_map(|(name, penalty)| {
-                    name_score(
-                        interpretation,
-                        mode,
-                        name,
-                        &brand_tokens,
-                        brand_len,
-                        self.typing_cover.get(),
-                    )
-                    .map(|(score, completion)| (score - penalty, completion, name))
-                })
-                .max_by(|left, right| left.0.total_cmp(&right.0))
-            else {
+            // A reading with a postcode: the street must have it among its
+            // own; a postcode and nothing else is its place row, or (with a
+            // house number) any street under it.
+            if let Some(code) = &interpretation.postcode {
+                // A postcode with nothing or only a number beside it is
+                // taken as typed or not at all: the wider passes would make
+                // "7011 11th Avenue, New Yo" house 11 in Belgian 7011.
+                if interpretation.name.is_empty() && mode != Mode::Strict {
+                    continue;
+                }
+                let fits = match fields[FIELD_KIND] {
+                    "address" => {
+                        brand_tokens.contains(code)
+                            && !(interpretation.name.is_empty() && interpretation.number.is_none())
+                    }
+                    "postcode" => {
+                        interpretation.name.is_empty()
+                            && interpretation.number.is_none()
+                            && tokenize(fields[1]).concat() == *code
+                    }
+                    _ => false,
+                };
+                if !fits {
+                    continue;
+                }
+            }
+            let named = if interpretation.name.is_empty() {
+                // Nothing but the postcode was typed: the whole of it.
+                Some((0.80, 1.0, fields[1]))
+            } else {
+                std::iter::once((fields[1], 0.0))
+                    .chain(alternates)
+                    .filter_map(|(name, penalty)| {
+                        name_score(
+                            interpretation,
+                            mode,
+                            name,
+                            &brand_tokens,
+                            brand_len,
+                            self.typing_cover.get(),
+                        )
+                        .map(|(score, completion)| (score - penalty, completion, name))
+                    })
+                    .max_by(|left, right| left.0.total_cmp(&right.0))
+            };
+            let Some((mut score, completion, name_matched)) = named else {
                 continue;
             };
             let whole_name = !interpretation.prefix_last
                 && interpretation.sequence.len() >= 2
                 && tokenize_query(name_matched) == interpretation.sequence;
-            let locality_matched = if let Some(code) = &interpretation.postcode {
-                // The street has the postcode among its own.
-                if !brand_tokens.contains(code) || fields[FIELD_KIND] != "address" {
-                    continue;
-                }
-                true
-            } else if interpretation.locality.is_empty() {
-                false
-            } else if division {
-                // Every word typed after the name is one of its ancestors'.
-                let context = tokenize(fields[4]);
-                interpretation
-                    .locality
-                    .iter()
-                    .all(|token| context.contains(token))
-            } else {
-                let lat: f64 = fields[8].parse().unwrap_or(0.0);
-                let lon: f64 = fields[9].parse().unwrap_or(0.0);
-                self.city_text_matches(&fields, &interpretation.locality)
-                    .await
-                    || scope.areas[candidate.interpretation].iter().any(|area| {
-                        if area.extent.is_some() {
-                            // The record was stamped with every division
-                            // whose area contains it.
-                            fields[FIELD_EXTRA]
-                                .split(' ')
-                                .any(|short| short == area.short_id)
-                        } else {
-                            area.covers(lat, lon)
-                        }
-                    })
-            };
+            let locality_matched =
+                if interpretation.postcode.is_some() && interpretation.locality.is_empty() {
+                    true
+                } else if interpretation.locality.is_empty() {
+                    false
+                } else if division {
+                    // Every word typed after the name is one of its ancestors'.
+                    let context = tokenize(fields[4]);
+                    interpretation
+                        .locality
+                        .iter()
+                        .all(|token| context.contains(token))
+                } else {
+                    let lat: f64 = fields[8].parse().unwrap_or(0.0);
+                    let lon: f64 = fields[9].parse().unwrap_or(0.0);
+                    self.city_text_matches(&fields, &interpretation.locality)
+                        .await
+                        || scope.areas[candidate.interpretation].iter().any(|area| {
+                            if area.extent.is_some() {
+                                // The record was stamped with every division
+                                // whose area contains it.
+                                fields[FIELD_EXTRA]
+                                    .split(' ')
+                                    .any(|short| short == area.short_id)
+                            } else {
+                                area.covers(lat, lon)
+                            }
+                        })
+                };
             if !interpretation.locality.is_empty()
                 && !locality_matched
                 && mode != Mode::IgnoreLocality
@@ -3285,6 +3385,15 @@ impl<S: Storage> Index<S> {
             {
                 score += EXACT_FORM_BONUS;
             }
+            // Index v9 keeps "straat" and "straße", "5th" and "fifth" as one
+            // word: of the records that are then the same name, the one
+            // whose every word was typed as it is written.
+            if crate::text::one_form() && !interpretation.sequence.is_empty() {
+                let written = crate::text::tokens_as_written(name_matched);
+                if !written.is_empty() && written.iter().all(|word| typed_words.contains(word)) {
+                    score += WRITTEN_FORM_BONUS;
+                }
+            }
             if interpretation.respelled {
                 score -= RESPELLED_PENALTY;
             }
@@ -3307,6 +3416,18 @@ impl<S: Storage> Index<S> {
                             && query.autocomplete
                             && ends_mid_word(query.text);
                         found = self.house_number(fields[0], number, partial).await;
+                        // "1015CJ 109": the number under that postcode, of
+                        // whichever street, and nothing in its place.
+                        if let (true, Some(code)) =
+                            (interpretation.name.is_empty(), &interpretation.postcode)
+                        {
+                            let under = |row: &NumberRow| {
+                                crate::numbers::postcode_key(&row.postcode).to_lowercase() == *code
+                            };
+                            if !found.as_ref().is_some_and(under) {
+                                continue;
+                            }
+                        }
                         if found.is_some() {
                             score += 0.05;
                         } else {
@@ -3499,6 +3620,14 @@ enum Driver<'a> {
     Prefix,
     /// Records with two of the query's words side by side.
     Pair,
+}
+
+/// Whether tokens run together could be a postcode: letters and digits, at
+/// least one digit, of a postcode's length.
+fn postcode_shaped(code: &str) -> bool {
+    (POSTCODE_MIN_CHARS..=POSTCODE_MAX_CHARS).contains(&code.chars().count())
+        && code.chars().any(|ch| ch.is_ascii_digit())
+        && code.chars().all(char::is_alphanumeric)
 }
 
 /// A postcode typed after a street is this long, without its spaces.

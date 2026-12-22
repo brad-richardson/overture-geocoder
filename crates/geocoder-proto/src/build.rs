@@ -13,8 +13,8 @@ use memmap2::{Mmap, MmapMut};
 use crate::format::*;
 use crate::text::{
     char_prefix, continuation_bits, country_code_hash, deletion_keys, hash64, is_gram,
-    is_word_term, locality_hash, locality_key, pair_term, prefix2_bit, prefix3_bit, prefix3_term,
-    region_code_hash, signature_bits, tokenize, tokenize_query,
+    is_word_term, locality_hash, locality_key, pair_term, postcode_term, prefix2_bit, prefix3_bit,
+    prefix3_term, region_code_hash, signature_bits, tokenize, tokenize_query,
 };
 
 #[derive(Clone, Copy, Default)]
@@ -142,8 +142,23 @@ pub fn build(tsv: &Path, out: &Path, log: &mut dyn FnMut(&str)) -> Result<BuildS
         }
 
         let division = is_division(&fields);
-        let name_tokens: Vec<String> = names_of(&fields).flat_map(tokenize).collect();
-        let brand_tokens = tokenize(fields[2]);
+        // Index v9: a postcode's place row is found by its postcode term
+        // alone, and an address street has its postcodes (as such terms)
+        // where a place has its brand.
+        let postcode_row = fields[FIELD_KIND] == "postcode";
+        let name_tokens: Vec<String> = if postcode_row {
+            vec![postcode_term(&tokenize(fields[1]).concat())]
+        } else {
+            names_of(&fields).flat_map(tokenize).collect()
+        };
+        let brand_tokens: Vec<String> = if fields[FIELD_KIND] == "address" {
+            tokenize(fields[2])
+                .iter()
+                .map(|code| postcode_term(code))
+                .collect()
+        } else {
+            tokenize(fields[2])
+        };
         let mut name_sig = 0u64;
         let mut prefix_sig = 0u32;
         // (term, brand-only) pairs, unique per record. Name words also file
@@ -154,7 +169,7 @@ pub fn build(tsv: &Path, out: &Path, log: &mut dyn FnMut(&str)) -> Result<BuildS
             for token in tokens {
                 name_sig |= signature_bits(token);
                 record_terms.push((token.clone(), from_brand));
-                if !from_brand && !is_gram(token) {
+                if !from_brand && !is_gram(token) && !postcode_row {
                     prefix_sig |= prefix2_bit(token) | prefix3_bit(token);
                     record_terms.extend(prefix3_term(token).map(|term| (term, false)));
                 }

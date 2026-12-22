@@ -103,6 +103,13 @@ fn ordinal_word(token: &str) -> Option<u32> {
 /// The one form a word is kept under where it is written several ways, or
 /// `None` if it has only the one. Beyond `abbreviation`, which every index
 /// has.
+/// TRIAL ONLY (PROTO_SAINTS=1, at build and at query time alike): "San",
+/// "Santa", "Santo", "São" and "Sant" as the one word "st".
+fn join_saints() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("PROTO_SAINTS").is_some())
+}
+
 fn one_form_of(token: &str) -> Option<String> {
     // "5th", "42nd", "05TH".
     let digits = token.trim_end_matches(|ch: char| ch.is_ascii_alphabetic());
@@ -115,7 +122,7 @@ fn one_form_of(token: &str) -> Option<String> {
         return Some(number.to_string());
     }
     let word = match token {
-        "straat" | "str" => "st",
+        "str" => "st",
         "sankt" | "sint" | "sainte" | "ste" => "st",
         "av" | "avda" => "ave",
         "bd" => "blvd",
@@ -126,7 +133,13 @@ fn one_form_of(token: &str) -> Option<String> {
         "pza" | "plz" => "plaza",
         "ctra" => "carretera",
         "pso" => "paseo",
-        "cl" => "calle",
+        "cl" | "carrer" => "calle",
+        "avinguda" => "ave",
+        "passeig" => "paseo",
+        "placa" => "plaza",
+        // Measured, not on: see docs/plans/2026-12-22-v2-index-v9-trial.md.
+        "san" | "santa" | "santo" | "sao" | "sant" if join_saints() => "st",
+        "sta" | "sto" if join_saints() => "st",
         "tv" => "travessa",
         "al" => "alameda",
         "rod" => "rodovia",
@@ -182,6 +195,12 @@ pub fn tokenize(value: &str) -> Vec<String> {
 /// one `tokenize` would have indexed for the same text.
 pub fn tokenize_query(value: &str) -> Vec<String> {
     tokens_for(value, Side::Query)
+}
+
+/// The words as they are written, folded but not brought to one form:
+/// "Belvédèrestraat" and "Belvederestraße" differ here.
+pub fn tokens_as_written(value: &str) -> Vec<String> {
+    tokens_with(value, Side::Query, false)
 }
 
 fn tokens_for(value: &str, side: Side) -> Vec<String> {
@@ -445,9 +464,17 @@ pub fn pair_term(left: &str, right: &str) -> String {
     format!("\u{3}{left} {right}")
 }
 
-/// Whether a dictionary term is a real word (not a prefix or pair list key).
+/// The dictionary term of a postcode (index v9): apart from the words, so
+/// that half a million postcodes are not among the words that complete
+/// "10", and are not "corrected" into one another as typos.
+pub fn postcode_term(code: &str) -> String {
+    format!("\u{4}{code}")
+}
+
+/// Whether a dictionary term is a real word (not a prefix, pair or postcode
+/// list key).
 pub fn is_word_term(term: &str) -> bool {
-    !term.starts_with(['\u{1}', '\u{2}', '\u{3}']) && !is_gram(term)
+    !term.starts_with(['\u{1}', '\u{2}', '\u{3}', '\u{4}']) && !is_gram(term)
 }
 
 /// The token itself and every single-character deletion of it: two tokens
