@@ -40,7 +40,7 @@ use crate::numbers::{decode_block, normalize_number, parse_pointer, NumberRow};
 use crate::text::{
     country_code_hash, deletion_keys, edit_distance_within, ends_mid_word, is_gram, is_word_term,
     locality_hash, locality_key, pair_term, prefix2_bit, prefix3_bit, prefix3_term,
-    region_code_hash, signature_bits, tokenize, tokenize_query,
+    region_code_hash, signature_bits, tokenize, tokenize_query, typed_continuation_bits,
 };
 
 /// Lists up to this many entries are read whole whatever the query.
@@ -104,6 +104,21 @@ const FUZZY_TOKENS: usize = 1;
 const FUZZY_LISTS: usize = 8;
 /// And as many of the most common of them.
 const FUZZY_COMMON_LISTS: usize = 8;
+/// A word being typed is checked against the words that begin with it when
+/// it has at least this many letters (three is what the prefix list itself
+/// stands for)...
+const COMPLETION_MIN_LETTERS: usize = 4;
+/// ...and those words fill at most this many dictionary blocks, and number
+/// at most this many: past that their signatures together let nearly every
+/// record through.
+const COMPLETION_BLOCKS: usize = 3;
+const COMPLETION_TERMS: usize = 48;
+/// The lists of the words that begin with what is typed are read in place
+/// of the three-letter list when those words fill at most this many
+/// dictionary blocks: every short list (it comes with its word), and this
+/// many of the long ones, commonest first.
+const COMPLETION_RANGE_BLOCKS: usize = 16;
+const COMPLETION_LISTS: usize = 8;
 /// Dictionary blocks read at once for the rare terms one edit away.
 const FUZZY_BLOCKS: usize = 96;
 /// A misspelled word of this many letters or more may be two edits away, so
@@ -290,6 +305,9 @@ pub struct Tables {
     /// 20, or 32 when each row also names the term's dictionary block and
     /// signature.
     fuzzy_row_bytes: usize,
+    /// Whether a prefix list's entries say how their word goes on
+    /// (`continuation_bits`) where other entries have their prefix bits.
+    prefix_continuations: bool,
     locality_index: Vec<u64>,
     locality_len: u64,
     /// Whether the index has house-number blocks.
@@ -388,6 +406,12 @@ pub struct Index<S> {
     numbers_ahead: Cell<bool>,
     /// Whether to answer from the name table when the query is such a name.
     names_on: Cell<bool>,
+    /// Whether a word being typed is checked against the dictionary's words
+    /// that begin with it.
+    /// 0: off. 1: the same candidates as without, but those known not to
+    /// match are not read. 2: the lists of those words are themselves where
+    /// candidates come from (finds more, so the order of answers changes).
+    completions: Cell<u8>,
     /// Whether the last query was answered from the name table.
     name_answer: Cell<bool>,
     /// Record lines handed to `fetch_records` for made-up record numbers:
@@ -434,6 +458,9 @@ struct Candidate {
     entry: Entry,
     interpretation: usize,
     pre: f64,
+    /// Known not to have a word that begins with the word being typed: its
+    /// record would be read only to be turned down.
+    doomed: bool,
 }
 
 impl Tables {
@@ -564,6 +591,7 @@ impl Tables {
             areas_len: size(1)?,
             fuzzy_index,
             fuzzy_len: size(2)?,
+            prefix_continuations: meta["prefix_continuations"].as_bool().unwrap_or(false),
             fuzzy_row_bytes: meta["fuzzy_row_bytes"]
                 .as_u64()
                 .map_or(FUZZY_ROW_BYTES, |bytes| bytes as usize),
@@ -607,6 +635,7 @@ impl<S: Storage> Index<S> {
             record_ahead_strict: Cell::new(false),
             numbers_ahead: Cell::new(true),
             names_on: Cell::new(true),
+            completions: Cell::new(1),
             name_answer: Cell::new(false),
             given_lines: RefCell::new(HashMap::new()),
         }
@@ -631,6 +660,10 @@ impl<S: Storage> Index<S> {
     /// Whether the query just run was answered from the name table.
     pub fn name_answer(&self) -> bool {
         self.name_answer.get()
+    }
+
+    pub fn set_completions(&self, level: u8) {
+        self.completions.set(level);
     }
 
     pub fn set_names(&self, on: bool) {
@@ -784,6 +817,88 @@ impl<S: Storage> Index<S> {
             .dict_index
             .partition_point(|(first, _)| first.as_str() <= term)
             .checked_sub(1)
+    }
+
+    /// Name signatures of the words that begin with `prefix`, from the
+    /// sorted dictionary; `None` when they are too many to tell records
+    /// apart by, or the prefix is too short.
+    async fn completions(&self, prefix: &str) -> Option<Vec<u64>> {
+        if self.completions.get() != 2 || prefix.chars().count() < COMPLETION_MIN_LETTERS {
+            return None;
+        }
+        let index = &self.tables.dict_index;
+        let first = self.block_of(prefix).unwrap_or(0);
+        // Blocks after the first hold such words only if they start with one.
+        let more = index[first + 1..]
+            .iter()
+            .take(COMPLETION_BLOCKS)
+            .take_while(|(term, _)| term.starts_with(prefix))
+            .count();
+        if more >= COMPLETION_BLOCKS {
+            return None;
+        }
+        let blocks = join_all((first..=first + more).map(|block| self.block_terms(block))).await;
+        let mut signatures: Vec<u64> = Vec::new();
+        for (term, _, _) in blocks.iter().flat_map(|terms| terms.iter()) {
+            if term.starts_with(prefix) {
+                let bits = signature_bits(term);
+                if !signatures.contains(&bits) {
+                    signatures.push(bits);
+                }
+            }
+        }
+        (signatures.len() <= COMPLETION_TERMS).then_some(signatures)
+    }
+
+    /// The lists of the words that begin with `prefix`: every record in them
+    /// has such a word, where the three-letter list only says "moz". `None`
+    /// when the prefix is too short or begins too many words.
+    async fn completion_lists(&self, prefix: &str) -> Option<(Vec<TermLayout>, Vec<u64>)> {
+        if self.completions.get() == 0 || prefix.chars().count() < COMPLETION_MIN_LETTERS {
+            return None;
+        }
+        let index = &self.tables.dict_index;
+        let first = self.block_of(prefix).unwrap_or(0);
+        let more = index[first + 1..]
+            .iter()
+            .take(COMPLETION_RANGE_BLOCKS)
+            .take_while(|(term, _)| term.starts_with(prefix))
+            .count();
+        if more >= COMPLETION_RANGE_BLOCKS {
+            return None;
+        }
+        let blocks = join_all((first..=first + more).map(|block| self.block_terms(block))).await;
+        let mut lists: Vec<TermLayout> = Vec::new();
+        let mut long: Vec<(TermLayout, u64)> = Vec::new();
+        for (term, layout, inline) in blocks.iter().flat_map(|terms| terms.iter()) {
+            if !term.starts_with(prefix) || !is_word_term(term) {
+                continue;
+            }
+            match inline {
+                Some(entries) => {
+                    self.list_cache
+                        .borrow_mut()
+                        .entry((layout.offset, 0))
+                        .or_insert_with(|| Rc::new(Mutex::new(Some(Rc::clone(entries)))));
+                    lists.push(*layout);
+                }
+                None => long.push((*layout, signature_bits(term))),
+            }
+        }
+        long.sort_by_key(|(list, _)| std::cmp::Reverse(list.df));
+        // The signatures of the long lists left unread: a record with one
+        // of those may still have such a word.
+        let unread = long
+            .iter()
+            .skip(COMPLETION_LISTS)
+            .map(|(_, bits)| *bits)
+            .collect();
+        lists.extend(
+            long.into_iter()
+                .take(COMPLETION_LISTS)
+                .map(|(list, _)| list),
+        );
+        Some((lists, unread))
     }
 
     /// A dictionary block's terms, read once per query.
@@ -1754,6 +1869,7 @@ impl<S: Storage> Index<S> {
                         },
                         interpretation: reading,
                         pre: 0.0,
+                        doomed: false,
                     })
                     .collect();
                 *self.given_lines.borrow_mut() = candidates
@@ -1995,6 +2111,7 @@ impl<S: Storage> Index<S> {
 
         // (list, what it stands for, signature misses allowed)
         let mut drivers: Vec<(TermLayout, Driver, usize)> = Vec::new();
+        let mut completing: Option<(Vec<TermLayout>, Vec<u64>)> = None;
         let mut by_rarity = known.clone();
         by_rarity.sort_by_key(|(_, layout)| layout.df);
         match mode {
@@ -2015,11 +2132,28 @@ impl<S: Storage> Index<S> {
                         }
                     }
                 }
-                if let Some(layout) = prefix_list {
+                completing = match prefix {
+                    Some(token) => self.completion_lists(token).await,
+                    None => None,
+                };
+                let widen = self.completions.get() == 2 && completing.is_some();
+                if let (Some(layout), false) = (prefix_list, widen) {
                     options.push((layout, Driver::Prefix, 0));
                 }
                 // Drive from the shortest list.
-                drivers.extend(options.into_iter().min_by_key(|(layout, _, _)| layout.df));
+                let shortest = options.into_iter().min_by_key(|(layout, _, _)| layout.df);
+                match (shortest, &completing) {
+                    (Some(option), Some((lists, _)))
+                        if widen
+                            && option.0.df > lists.iter().map(|list| list.df).sum::<usize>() =>
+                    {
+                        drivers.extend(lists.iter().map(|list| (*list, Driver::Completion, 0)));
+                    }
+                    (None, Some((lists, _))) if widen => {
+                        drivers.extend(lists.iter().map(|list| (*list, Driver::Completion, 0)));
+                    }
+                    (shortest, _) => drivers.extend(shortest),
+                }
             }
             Mode::OneTypo => {
                 // The rarest token may itself be the misspelling, so try
@@ -2147,6 +2281,39 @@ impl<S: Storage> Index<S> {
             }
         }
         let near = &near;
+        // A word being typed: the record must have a word that begins with
+        // it. Its three-letter list alone says "moz", not "mozambique".
+        let completions = match prefix {
+            Some(token) => self.completions(token).await,
+            None => None,
+        };
+        let completions = &completions;
+        // Typeahead from the three-letter list: also read the lists of the
+        // words that begin with what was typed, to know which candidates
+        // have one. (Not near a point: there the list is read in windows.)
+        let mut unread: Vec<u64> = Vec::new();
+        let mut checked = false;
+        let widened = self.completions.get() == 2;
+        // The typed word's letters four to six, checked on a prefix list's
+        // own entries where the index has them.
+        let continues = prefix
+            .filter(|_| self.tables.prefix_continuations)
+            .map_or(0, |token| typed_continuation_bits(token));
+        if self.completions.get() == 1
+            && continues == 0
+            && points.is_empty()
+            && drivers.len() == 1
+            && drivers[0].1 == Driver::Prefix
+        {
+            if let Some((lists, rest)) = completing.take() {
+                if rest.len() <= COMPLETION_TERMS {
+                    drivers.extend(lists.into_iter().map(|list| (list, Driver::Completion, 0)));
+                    unread = rest;
+                    checked = true;
+                }
+            }
+        }
+        let mut matching: HashSet<u32> = HashSet::new();
         // The drivers are independent: read their lists together.
         let (known, points) = (&known, &points);
         let (region_codes, country_codes, city_hashes) =
@@ -2202,7 +2369,19 @@ impl<S: Storage> Index<S> {
                         {
                             return false;
                         }
-                        if entry.prefix_sig & prefix_bits != prefix_bits {
+                        if *stands_for == Driver::Prefix && self.tables.prefix_continuations {
+                            // Level 2 leaves such entries out; level 1 keeps
+                            // the candidates as they were and only spares
+                            // their records (below).
+                            if widened && entry.prefix_sig & continues != continues {
+                                return false;
+                            }
+                        } else if entry.prefix_sig & prefix_bits != prefix_bits {
+                            return false;
+                        }
+                        if completions.as_ref().is_some_and(|signatures| {
+                            !signatures.iter().any(|bits| entry.name_sig & bits == *bits)
+                        }) {
                             return false;
                         }
                         let misses = others
@@ -2221,7 +2400,7 @@ impl<S: Storage> Index<S> {
                                 || signatures.iter().any(|bits| entry.name_sig & bits == *bits)
                         })
                     };
-                    let max_radius = if *stands_for == Driver::Prefix {
+                    let max_radius = if matches!(stands_for, Driver::Prefix | Driver::Completion) {
                         PREFIX_WINDOW_RADIUS
                     } else {
                         i64::MAX
@@ -2248,7 +2427,15 @@ impl<S: Storage> Index<S> {
                 }),
         )
         .await;
-        for entries in per_driver {
+        for (entries, (_, stands_for, _)) in per_driver.iter().zip(&drivers) {
+            if *stands_for == Driver::Completion && !widened {
+                matching.extend(entries.iter().map(|entry| entry.doc));
+            }
+        }
+        for (entries, (_, stands_for, _)) in per_driver.into_iter().zip(&drivers) {
+            if *stands_for == Driver::Completion && !widened {
+                continue;
+            }
             for entry in entries {
                 let mut pre = f64::from(entry.prominence) / 255.0 * 0.5
                     + f64::from(entry.signals.count_ones()) * 0.03;
@@ -2288,6 +2475,11 @@ impl<S: Storage> Index<S> {
                     entry,
                     interpretation: index,
                     pre,
+                    doomed: (checked
+                        && !matching.contains(&entry.doc)
+                        && !unread.iter().any(|bits| entry.name_sig & bits == *bits))
+                        || (*stands_for == Driver::Prefix
+                            && entry.prefix_sig & continues != continues),
                 };
                 match pool.get(&(entry.doc, index)) {
                     Some(existing) if existing.pre >= pre => {}
@@ -2314,6 +2506,10 @@ impl<S: Storage> Index<S> {
     ) -> Vec<Hit> {
         let mut hits: Vec<Hit> = Vec::new();
         let mut seen: HashSet<String> = HashSet::new();
+        let candidates: Vec<Candidate> = candidates
+            .into_iter()
+            .filter(|candidate| !candidate.doomed)
+            .collect();
         // Each finalist is usually its own record read, so after the first
         // batch only the shortfall (and a little over) is fetched.
         let mut rest = &candidates[..];
@@ -2621,6 +2817,9 @@ enum Mode {
 /// What a driving posting list stands for.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Driver<'a> {
+    /// The list of one word that begins with the word being typed, read to
+    /// learn which records have such a word; not a source of candidates.
+    Completion,
     /// One of the query's own words (or a term one edit from it).
     Token(&'a String),
     /// Records with a name word starting with the typed prefix.

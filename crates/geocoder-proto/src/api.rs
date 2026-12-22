@@ -47,6 +47,14 @@ pub async fn forward<S: Storage>(
     if params.get("pointers").is_some_and(|value| value == "0") {
         index.set_numbers_ahead(false);
     }
+    // `completions=0|1|2`: how a word being typed uses the dictionary's
+    // words that begin with it (see `Index::completions`).
+    index.set_completions(
+        params
+            .get("completions")
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(1),
+    );
     if params.get("names").is_some_and(|value| value == "0") {
         index.set_names(false);
     }

@@ -12,9 +12,9 @@ use memmap2::{Mmap, MmapMut};
 
 use crate::format::*;
 use crate::text::{
-    country_code_hash, deletion_keys, hash64, is_gram, is_word_term, locality_hash, locality_key,
-    pair_term, prefix2_bit, prefix3_bit, prefix3_term, region_code_hash, signature_bits, tokenize,
-    tokenize_query,
+    char_prefix, continuation_bits, country_code_hash, deletion_keys, hash64, is_gram,
+    is_word_term, locality_hash, locality_key, pair_term, prefix2_bit, prefix3_bit, prefix3_term,
+    region_code_hash, signature_bits, tokenize, tokenize_query,
 };
 
 #[derive(Clone, Copy, Default)]
@@ -392,6 +392,23 @@ pub fn build(tsv: &Path, out: &Path, log: &mut dyn FnMut(&str)) -> Result<BuildS
             .iter()
             .map(|(_, id)| *id);
         let own_count = (term_end - term_start) as usize;
+        // How each of the record's name words goes on after its third
+        // letter, by three-letter prefix: what its prefix-list entries carry.
+        let mut continuations: Vec<(&str, u32)> = Vec::new();
+        for stored in &doc_terms[term_start as usize..term_end as usize] {
+            let word = &*terms[(stored & 0x7fff_ffff) as usize];
+            if stored >> 31 == 1 || !is_word_term(word) {
+                continue;
+            }
+            let Some(prefix) = char_prefix(word, 3) else {
+                continue;
+            };
+            let bits = continuation_bits(word);
+            match continuations.iter_mut().find(|(known, _)| *known == prefix) {
+                Some((_, all)) => *all |= bits,
+                None => continuations.push((prefix, bits)),
+            }
+        }
         for (position, stored) in own.chain(pairs).enumerate() {
             let id = (stored & 0x7fff_ffff) as usize;
             let brand_only = stored >> 31 == 1;
@@ -402,6 +419,12 @@ pub fn build(tsv: &Path, out: &Path, log: &mut dyn FnMut(&str)) -> Result<BuildS
                 meta.name_sig = sig;
                 meta.prefix_sig = prefixes;
                 meta.name_tokens = length | FLAG_DIVISION;
+            }
+            if let Some(prefix) = terms[id].strip_prefix('\u{1}') {
+                meta.prefix_sig = continuations
+                    .iter()
+                    .find(|(known, _)| *known == prefix)
+                    .map_or(0, |(_, bits)| *bits);
             }
             let slot = cursor[id] as usize * ENTRY_BYTES;
             cursor[id] += 1;
@@ -614,6 +637,7 @@ pub fn build(tsv: &Path, out: &Path, log: &mut dyn FnMut(&str)) -> Result<BuildS
         "schema": "geocoder-proto-index-v1",
         "fuzzy_rows": stats.fuzzy_rows,
         "fuzzy_row_bytes": FUZZY_WIDE_ROW_BYTES,
+        "prefix_continuations": true,
         "locality_rows": stats.locality_rows,
         "area_rows": stats.area_rows,
         "records": stats.records,

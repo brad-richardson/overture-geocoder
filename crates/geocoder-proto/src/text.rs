@@ -243,6 +243,36 @@ pub fn prefix3_term(token: &str) -> Option<String> {
     char_prefix(token, 3).map(|prefix| format!("\u{1}{prefix}"))
 }
 
+/// In a three-letter prefix list, an entry's 32-bit prefix signature says
+/// how its word goes on: one bit each for the word's first four, five and
+/// six letters, and one for the whole word. "moz" lists Mozart beside
+/// Mozambique; these bits tell them apart without reading a record.
+pub fn continuation_bits(token: &str) -> u32 {
+    let mut bits = whole_word_bit(token);
+    for letters in 4..=6 {
+        if let Some(prefix) = char_prefix(token, letters) {
+            bits |= 1 << (hash64(prefix) >> 20 & 31);
+        }
+    }
+    bits
+}
+
+/// The bits a word must have set to begin with what was typed.
+pub fn typed_continuation_bits(typed: &str) -> u32 {
+    let mut bits = 0;
+    for letters in 4..=6 {
+        if let Some(prefix) = char_prefix(typed, letters) {
+            bits |= 1 << (hash64(prefix) >> 20 & 31);
+        }
+    }
+    bits
+}
+
+/// The bit that says a prefix-list entry's word is exactly this one.
+pub fn whole_word_bit(token: &str) -> u32 {
+    1 << (hash64(token) >> 28 & 31)
+}
+
 /// Dictionary key of the list of records whose name has these two words
 /// side by side. A name made only of common words ("Best Breakfast Inc") has
 /// no rare word to drive from, but its word pairs are rare.
