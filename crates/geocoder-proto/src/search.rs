@@ -108,6 +108,8 @@ const EARTH_RADIUS_KM: f64 = 6371.0088;
 /// Tie-break for a name written exactly as typed, accents and punctuation
 /// included. Small: it only orders names that are otherwise the same.
 const EXACT_FORM_BONUS: f64 = 0.03;
+/// For a prominent division whose name is the whole query, two words or more.
+const WHOLE_DIVISION_BONUS: f64 = 0.15;
 
 pub struct Query<'a> {
     pub text: &'a str,
@@ -2105,16 +2107,19 @@ impl<S: Storage> Index<S> {
                 .enumerate()
                 .filter(|(_, name)| !name.is_empty())
                 .map(|(slot, name)| (name, if slot == 0 { 0.0 } else { alternate_penalty }));
-            let Some((mut score, completion)) = std::iter::once((fields[1], 0.0))
+            let Some((mut score, completion, name_matched)) = std::iter::once((fields[1], 0.0))
                 .chain(alternates)
                 .filter_map(|(name, penalty)| {
                     name_score(interpretation, mode, name, &brand_tokens, brand_len)
-                        .map(|(score, completion)| (score - penalty, completion))
+                        .map(|(score, completion)| (score - penalty, completion, name))
                 })
                 .max_by(|left, right| left.0.total_cmp(&right.0))
             else {
                 continue;
             };
+            let whole_name = !interpretation.prefix_last
+                && interpretation.sequence.len() >= 2
+                && tokenize_query(name_matched) == interpretation.sequence;
             let locality_matched = if interpretation.locality.is_empty() {
                 false
             } else if division {
@@ -2198,6 +2203,12 @@ impl<S: Storage> Index<S> {
                 // "Ora" is three letters of "Orange County": not yet a
                 // reason to put a county above what is nearby.
                 score += division_bonus(prominence) * completion * completion;
+                // The whole query is this division's name, word for word
+                // ("Volgograd Oblast"): it is meant, rather than the city
+                // of Volgograd found inside it, or a street or a business.
+                if whole_name && interpretation.locality.is_empty() {
+                    score += WHOLE_DIVISION_BONUS * division_bonus(prominence) / 0.25;
+                }
             }
             let (lat, lon) = match &found {
                 Some(row) => (row.lat, row.lon),
