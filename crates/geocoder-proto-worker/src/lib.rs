@@ -17,11 +17,68 @@ thread_local! {
     static TABLES: RefCell<Option<(String, Rc<Tables>)>> = const { RefCell::new(None) };
 }
 
+/// Most bytes of index blocks an isolate keeps for later queries.
+const BLOCK_CACHE_BYTES: usize = 16 << 20;
+/// Larger reads are not kept.
+const BLOCK_CACHE_MAX_ENTRY: usize = 256 << 10;
+
+/// Blocks this isolate has read, for the queries after this one: dictionary
+/// blocks of common words, pages of well-known place names, the records of a
+/// result asked for again. Least recently used go first.
+/// Object key, offset, length.
+type BlockKey = (String, u64, usize);
+
+#[derive(Default)]
+struct BlockCache {
+    blocks: HashMap<BlockKey, (Rc<Vec<u8>>, u64)>,
+    bytes: usize,
+    clock: u64,
+}
+
+impl BlockCache {
+    fn get(&mut self, key: &BlockKey) -> Option<Rc<Vec<u8>>> {
+        self.clock += 1;
+        let clock = self.clock;
+        self.blocks.get_mut(key).map(|(block, used)| {
+            *used = clock;
+            Rc::clone(block)
+        })
+    }
+
+    fn put(&mut self, key: BlockKey, block: Rc<Vec<u8>>) {
+        if block.len() > BLOCK_CACHE_MAX_ENTRY {
+            return;
+        }
+        self.clock += 1;
+        self.bytes += block.len();
+        if let Some((old, _)) = self.blocks.insert(key, (block, self.clock)) {
+            self.bytes -= old.len();
+        }
+        if self.bytes > BLOCK_CACHE_BYTES {
+            // Drop the least recently used quarter.
+            let mut ages: Vec<u64> = self.blocks.values().map(|(_, used)| *used).collect();
+            ages.sort_unstable();
+            let cut = ages[ages.len() / 4];
+            self.blocks.retain(|_, (_, used)| *used > cut);
+            self.bytes = self.blocks.values().map(|(block, _)| block.len()).sum();
+        }
+    }
+}
+
+thread_local! {
+    static BLOCKS: RefCell<BlockCache> = RefCell::new(BlockCache::default());
+}
+
 struct R2Storage {
     bucket: Bucket,
     prefix: String,
     /// Milliseconds spent in each range read of this request.
     timings: RefCell<Vec<u64>>,
+    /// Reads of this request answered from the isolate's block cache.
+    cached: std::cell::Cell<u64>,
+    /// Whether to use the block cache (`cache=0` turns it off, to measure
+    /// what a query costs with nothing remembered).
+    use_cache: bool,
 }
 
 impl Storage for R2Storage {
@@ -31,11 +88,21 @@ impl Storage for R2Storage {
         offset: u64,
         length: usize,
     ) -> std::result::Result<Vec<u8>, String> {
+        let key = (format!("{}{file}", self.prefix), offset, length);
+        if self.use_cache {
+            if let Some(block) = BLOCKS.with(|blocks| blocks.borrow_mut().get(&key)) {
+                self.cached.set(self.cached.get() + 1);
+                return Ok(block.to_vec());
+            }
+        }
         let started = Date::now().as_millis();
         let bytes = self.read_range(file, offset, length).await;
         self.timings
             .borrow_mut()
             .push(Date::now().as_millis().saturating_sub(started));
+        if let (true, Ok(bytes)) = (self.use_cache, &bytes) {
+            BLOCKS.with(|blocks| blocks.borrow_mut().put(key, Rc::new(bytes.clone())));
+        }
         bytes
     }
 
@@ -103,6 +170,8 @@ async fn diag(storage: &R2Storage, params: &HashMap<String, String>) -> serde_js
         bucket: storage.bucket.clone(),
         prefix: String::new(),
         timings: RefCell::new(Vec::new()),
+        cached: std::cell::Cell::new(0),
+        use_cache: false,
     };
     let (storage, file) = match params.get("key") {
         Some(key) if key.starts_with("diag/") => (&test_objects, key.as_str()),
@@ -219,6 +288,10 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         bucket: env.bucket("INDEX_BUCKET")?,
         prefix: prefix.clone(),
         timings: RefCell::new(Vec::new()),
+        cached: std::cell::Cell::new(0),
+        use_cache: !url
+            .query_pairs()
+            .any(|(key, value)| key == "cache" && value == "0"),
     };
     if url.path() == "/diag" {
         let params: HashMap<String, String> = url
@@ -272,6 +345,7 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
     headers.set("X-Query-Ms", &(finished - loaded).to_string())?;
     headers.set("X-Tables-Ms", &(loaded - started).to_string())?;
     headers.set("X-Read-Ms", &read_ms.join(","))?;
+    headers.set("X-Cache-Hits", &index.storage().cached.get().to_string())?;
     headers.set("X-Cold", if cold { "1" } else { "0" })?;
     headers.set("Cache-Control", "no-store")?;
     Ok(response)
