@@ -291,6 +291,10 @@ pub trait Storage {
     fn size(&self, file: &str) -> impl Future<Output = Result<Option<u64>, String>>;
 }
 
+/// The cell index and the record offsets of an older index, in the compact
+/// form, beside the plain files.
+pub const CELLS_STEPS: &str = "cells.steps";
+pub const RECORDS_STEPS: &str = "records.steps";
 const POSTINGS: &str = "postings.bin";
 const DICT: &str = "terms.dict";
 const RECORDS: &str = "records.bin";
@@ -576,10 +580,19 @@ impl Tables {
         } else {
             (DICT, "terms.idx")
         };
+        // An older index may have its two large tables beside it in the
+        // compact form, under other names (what `proto-tables` writes): then
+        // those are read and nothing is converted.
+        let beside = meta["tables"].as_str() != Some("steps")
+            && matches!(
+                futures_util::future::join(storage.size(CELLS_STEPS), storage.size(RECORDS_STEPS))
+                    .await,
+                (Ok(Some(_)), Ok(Some(_)))
+            );
         let names = [
             dict_index_name,
-            "cells.idx",
-            "records.idx",
+            if beside { CELLS_STEPS } else { "cells.idx" },
+            if beside { RECORDS_STEPS } else { "records.idx" },
             "areas.idx",
             "fuzzy.idx",
             "locality.idx",
@@ -596,7 +609,7 @@ impl Tables {
         // The cell index and the record offsets: as steps (index v9 on), or
         // as the plain rows of the older indexes, turned into steps here.
         let raw_cells = next()?;
-        let as_steps = meta["tables"].as_str() == Some("steps");
+        let as_steps = beside || meta["tables"].as_str() == Some("steps");
         let (cell_codes, cell_docs) = match as_steps {
             true => {
                 let (codes, docs) = crate::compact::split_cells(&raw_cells)
