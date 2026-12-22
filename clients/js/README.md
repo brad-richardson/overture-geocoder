@@ -131,11 +131,24 @@ const places = await geocoder.getNearbyPlaces(42.3588336, -71.0578303, {
   limit: 10,
 });
 
+// Only one category: an exact match on the primary category. This reads all
+// places in the radius, so keep the radius small.
+const cafes = await geocoder.getNearbyPlaces(42.3588336, -71.0578303, {
+  radiusKm: 1,
+  category: 'cafe',
+});
+
 // Find nearby addresses
 const addresses = await geocoder.getNearbyAddresses(42.3588336, -71.0578303, {
   radiusKm: 0.5,
 });
 ```
+
+Overture replaced the `categories` property of places with `taxonomy` in its
+September 2026 release. The client fills `place.categories` from `taxonomy`, but
+some labels changed (for example `banks` is now `bank`), so check the values you
+filter on against Overture's
+[places taxonomy](https://docs.overturemaps.org/guides/places/taxonomy/).
 
 ## Configuration
 

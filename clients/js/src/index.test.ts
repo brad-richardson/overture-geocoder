@@ -731,6 +731,111 @@ describe("optional geometry dependency", () => {
   });
 });
 
+describe("getNearbyPlaces", () => {
+  const LAT = 42.35;
+  const LON = -71.08;
+
+  /** Place feature `step` * ~11 m north of the search point. */
+  function place(id: string, step: number, properties: Record<string, unknown>) {
+    return {
+      type: "Feature",
+      id,
+      geometry: { type: "Point", coordinates: [LON, LAT + step * 0.0001] },
+      properties: { names: { primary: id }, confidence: 0.9, ...properties },
+    };
+  }
+
+  /** Replace the optional peer; like the real one, it stops at `limit`. */
+  function mockOvertureMaps(features: unknown[]) {
+    vi.doMock("@bradrichardson/overturemaps", () => ({
+      readByBboxAll: vi.fn(
+        async (_type: string, _bbox: unknown, options: { limit?: number } = {}) =>
+          features.slice(0, options.limit)
+      ),
+    }));
+  }
+
+  afterEach(() => {
+    vi.doUnmock("@bradrichardson/overturemaps");
+  });
+
+  // Releases from September 2026 on: no `categories`.
+  const currentPlaces = [
+    place("diner", 1, {
+      basic_category: "restaurant",
+      taxonomy: {
+        primary: "diner",
+        hierarchy: ["food_and_drink", "restaurant", "diner"],
+        alternates: null,
+      },
+    }),
+    place("cafe", 2, {
+      basic_category: "cafe",
+      taxonomy: {
+        primary: "cafe",
+        hierarchy: ["food_and_drink", "cafe"],
+        alternates: ["bakery"],
+      },
+    }),
+    place("uncategorized", 3, { basic_category: null, taxonomy: null }),
+  ];
+
+  it("should filter by category on releases that only have taxonomy", async () => {
+    mockOvertureMaps(currentPlaces);
+
+    const places = await new OvertureGeocoder().getNearbyPlaces(LAT, LON, {
+      category: "cafe",
+    });
+
+    expect(places.map((p) => p.id)).toEqual(["cafe"]);
+  });
+
+  it("should fill categories from taxonomy", async () => {
+    mockOvertureMaps(currentPlaces);
+
+    const places = await new OvertureGeocoder().getNearbyPlaces(LAT, LON);
+
+    expect(places.map((p) => p.categories)).toEqual([
+      { primary: "diner", alternate: undefined },
+      { primary: "cafe", alternate: ["bakery"] },
+      undefined,
+    ]);
+  });
+
+  it("should keep using categories on releases that have it", async () => {
+    // December 2025 to August 2026: both properties, sometimes with
+    // different labels.
+    mockOvertureMaps([
+      place("bank", 1, {
+        categories: { primary: "banks", alternate: ["atms"] },
+        taxonomy: { primary: "bank", hierarchy: ["bank"], alternates: null },
+      }),
+      place("older", 2, { categories: { primary: "banks" } }),
+    ]);
+    const client = new OvertureGeocoder();
+
+    const places = await client.getNearbyPlaces(LAT, LON, { category: "banks" });
+
+    expect(places.map((p) => p.id)).toEqual(["bank", "older"]);
+    expect(places[0].categories).toEqual({ primary: "banks", alternate: ["atms"] });
+    expect(await client.getNearbyPlaces(LAT, LON, { category: "bank" })).toEqual([]);
+  });
+
+  it("should find category matches beyond the first features read", async () => {
+    const others = Array.from({ length: 50 }, (_, i) =>
+      place(`other-${i}`, 1, { taxonomy: { primary: "bank", hierarchy: ["bank"] } })
+    );
+    mockOvertureMaps([...others, ...currentPlaces]);
+
+    const places = await new OvertureGeocoder().getNearbyPlaces(LAT, LON, {
+      category: "cafe",
+      limit: 1,
+    });
+
+    expect(places.map((p) => p.id)).toEqual(["cafe"]);
+  });
+});
+
 describe("reverseAndRefine", () => {
   it("should call reverse with correct parameters", async () => {
     const mockFetch = createMockFetch(mockReverseResponse);
