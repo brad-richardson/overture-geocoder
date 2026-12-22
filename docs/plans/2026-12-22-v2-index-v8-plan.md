@@ -22,6 +22,24 @@ One Worker serves either version: the row width is read from the index's
 `meta.json`. Switching is one variable (`INDEX_PREFIX`) and a deploy;
 switching back is the same with the old value.
 
+3. **Typeahead: prefix lists say how each word goes on** (decided before
+   the build, so the long build runs once). A word being typed is looked up
+   by its first three letters; "moz" lists Mozart beside Mozambique, and
+   their records were read only to be turned down. In v8 each entry of a
+   three-letter list carries one bit each for its word's first four, five
+   and six letters and one for the whole word, in the 32 bits that held a
+   value such entries never used. **No size change.** Measured on the
+   Massachusetts test index (328 part-typed names): records read per query
+   27.6 → 9.2 on average.
+
+   On v7 the same saving is had another way (level 1: the lists of the
+   words that begin with what was typed are read too, up to eight more
+   requests in the same round). v8 needs none of those.
+
+   Not put in: longer prefix lists (four and five letters). They would add
+   about 60% to the postings (30 → 48 GB) for what the bits give for
+   nothing.
+
 ## Cost, before building
 
 | | v7 now | v8 expected |
@@ -44,6 +62,40 @@ $2 a month named for the object, so it is written here plainly:
 
 After Brad picks one and the other is removed, the month is back to about
 $1.20 for R2 plus $0.42 (v7) or $0.78 (v8) for the object.
+
+## The lookup object's 10 GB limit
+
+v7 holds 6.80 GB of files in 7.11 GB of database. v8 adds 1.79 GB (the
+wider typo file), about 8.9 GB: under the limit, with about 10% to spare.
+Overture grows a few percent a release, so **one object would be full
+within about three releases**. A full object refuses writes: the load of
+that release would stop part-way, the Worker would find the new object
+incomplete and read those files from R2 (slower, never wrong), and the old
+version would go on serving until the switch. Nothing breaks, but the
+release would not go out.
+
+So v8 is loaded as **two objects from the start**:
+
+| Object | Files | v8 size | Room |
+|---|---|---|---|
+| `<index version>` | dictionary, areas, towns, house-number pointers, name table | about 3.9 GB | 2.5 times |
+| `<index version>#typos` | typo file | about 5.0 GB | 2 times |
+
+The Worker sends each read to the object that holds its file; a round that
+needs both makes two calls side by side. The typo file is only read after
+the exact pass has found nothing, so ordinary queries still make one call.
+The same rule splits further if a file ever nears 10 GB on its own: by
+row number, `#typos-0`, `#typos-1`, half each. Storage is billed by the
+gigabyte whatever the number of objects, so the split costs nothing.
+
+## When the old version can go
+
+Both are kept from the day v8 is switched on. If no set loses and nothing
+is reported against it, **v7 (R2 prefix `index-v7-2026-12-16.0/` and its
+lookup object) could go from seven days after the switch**; the date is
+written here when the switch happens. Removing it is Brad's: this plan
+deletes nothing. Until then the two together cost about $3 a month more
+(10 cents a day).
 
 ## Order of work
 
