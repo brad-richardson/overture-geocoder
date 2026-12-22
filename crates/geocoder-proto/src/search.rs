@@ -1666,7 +1666,8 @@ impl<S: Storage> Index<S> {
         // answering the whole query goes before the others.
         let mut head = 0;
         for whole_first in [true, false] {
-            for at in head..ranked.len() {
+            let start = head;
+            for at in start..ranked.len() {
                 if head == DIVISION_HEAD || (whole_first && head == 1) {
                     break;
                 }
