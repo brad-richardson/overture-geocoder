@@ -37,8 +37,10 @@ pub async fn forward<S: Storage>(
             .clamp(1, 50),
     };
     index.take_stats();
+    index.take_rounds();
     let result = index.search(&query).await;
     let (reads, bytes) = index.take_stats();
+    let rounds = index.take_rounds();
     let breakdown: serde_json::Map<String, Value> = index
         .take_breakdown()
         .into_iter()
@@ -80,7 +82,7 @@ pub async fn forward<S: Storage>(
     (
         200,
         json!({"type": "FeatureCollection", "features": features,
-               "metadata": {"mode": "text", "engine": "proto", "storage": breakdown}}),
+               "metadata": {"mode": "text", "engine": "proto", "storage": breakdown, "rounds": rounds}}),
         reads,
         bytes,
     )

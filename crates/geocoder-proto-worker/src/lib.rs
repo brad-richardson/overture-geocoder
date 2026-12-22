@@ -20,6 +20,8 @@ thread_local! {
 struct R2Storage {
     bucket: Bucket,
     prefix: String,
+    /// Milliseconds spent in each range read of this request.
+    timings: RefCell<Vec<u64>>,
 }
 
 impl Storage for R2Storage {
@@ -29,19 +31,12 @@ impl Storage for R2Storage {
         offset: u64,
         length: usize,
     ) -> std::result::Result<Vec<u8>, String> {
-        let object = self
-            .bucket
-            .get(format!("{}{file}", self.prefix))
-            .range(worker::Range::OffsetWithLength {
-                offset,
-                length: length as u64,
-            })
-            .execute()
-            .await
-            .map_err(|error| error.to_string())?
-            .ok_or_else(|| "object missing".to_string())?;
-        let body = object.body().ok_or_else(|| "no body".to_string())?;
-        body.bytes().await.map_err(|error| error.to_string())
+        let started = Date::now().as_millis();
+        let bytes = self.read_range(file, offset, length).await;
+        self.timings
+            .borrow_mut()
+            .push(Date::now().as_millis().saturating_sub(started));
+        bytes
     }
 
     async fn read_all(&self, file: &str) -> std::result::Result<Vec<u8>, String> {
@@ -64,6 +59,100 @@ impl Storage for R2Storage {
             .map_err(|error| error.to_string())?
             .map(|object| object.size()))
     }
+}
+
+impl R2Storage {
+    async fn read_range(
+        &self,
+        file: &str,
+        offset: u64,
+        length: usize,
+    ) -> std::result::Result<Vec<u8>, String> {
+        let object = self
+            .bucket
+            .get(format!("{}{file}", self.prefix))
+            .range(worker::Range::OffsetWithLength {
+                offset,
+                length: length as u64,
+            })
+            .execute()
+            .await
+            .map_err(|error| error.to_string())?
+            .ok_or_else(|| "object missing".to_string())?;
+        let body = object.body().ok_or_else(|| "no body".to_string())?;
+        body.bytes().await.map_err(|error| error.to_string())
+    }
+}
+
+/// Time raw range reads, to tell what one read costs from what the search
+/// does with it: `/diag?file=postings.bin&length=57344&n=12&mode=seq|par`.
+/// Offsets are spread evenly over the file.
+async fn diag(storage: &R2Storage, params: &HashMap<String, String>) -> serde_json::Value {
+    const FILES: [&str; 7] = [
+        "postings.bin",
+        "records.bin",
+        "terms.dict",
+        "areas.bin",
+        "fuzzy.bin",
+        "numbers.bin",
+        "locality.bin",
+    ];
+    let file = params.get("file").map_or("postings.bin", String::as_str);
+    // Test objects under `diag/` are addressed by their whole key.
+    let test_objects = R2Storage {
+        bucket: storage.bucket.clone(),
+        prefix: String::new(),
+        timings: RefCell::new(Vec::new()),
+    };
+    let (storage, file) = match params.get("key") {
+        Some(key) if key.starts_with("diag/") => (&test_objects, key.as_str()),
+        _ => (storage, file),
+    };
+    if !FILES.contains(&file) && !file.starts_with("diag/") {
+        return serde_json::json!({"error": "unknown file"});
+    }
+    let number = |name: &str, default: u64, max: u64| {
+        params
+            .get(name)
+            .and_then(|value| value.parse::<u64>().ok())
+            .unwrap_or(default)
+            .clamp(1, max)
+    };
+    let length = number("length", 57_344, 1 << 20);
+    let count = number("n", 12, 24);
+    let seed = number("seed", 1, u64::MAX);
+    let size = match storage.size(file).await {
+        Ok(Some(size)) => size,
+        _ => return serde_json::json!({"error": "no such object"}),
+    };
+    let offsets: Vec<u64> = (0..count)
+        .map(|at| {
+            let mixed = (at + 1)
+                .wrapping_mul(seed)
+                .wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            mixed % (size - length)
+        })
+        .collect();
+    let started = Date::now().as_millis();
+    let parallel = params.get("mode").is_some_and(|mode| mode == "par");
+    let mut failures = 0;
+    if parallel {
+        let reads = offsets
+            .iter()
+            .map(|&offset| storage.read(file, offset, length as usize));
+        for result in geocoder_proto::search::join_all(reads).await {
+            failures += usize::from(result.is_err());
+        }
+    } else {
+        for &offset in &offsets {
+            failures += usize::from(storage.read(file, offset, length as usize).await.is_err());
+        }
+    }
+    serde_json::json!({
+        "file": file, "size": size, "length": length, "parallel": parallel,
+        "total_ms": Date::now().as_millis().saturating_sub(started),
+        "read_ms": *storage.timings.borrow(), "failures": failures,
+    })
 }
 
 fn json(status: u16, body: &serde_json::Value) -> Result<Response> {
@@ -90,7 +179,7 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
                 &serde_json::json!({"status": "ok", "engine": "proto", "index": prefix}),
             )
         }
-        "/v2/forward" | "/proto/v2/forward" => {}
+        "/v2/forward" | "/proto/v2/forward" | "/diag" => {}
         _ => return Response::error("Not found", 404),
     }
     let ip = req
@@ -111,7 +200,15 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
     let storage = R2Storage {
         bucket: env.bucket("INDEX_BUCKET")?,
         prefix: prefix.clone(),
+        timings: RefCell::new(Vec::new()),
     };
+    if url.path() == "/diag" {
+        let params: HashMap<String, String> = url
+            .query_pairs()
+            .map(|(key, value)| (key.into_owned(), value.into_owned()))
+            .collect();
+        return json(200, &diag(&storage, &params).await);
+    }
     let held = TABLES.with(|slot| {
         slot.borrow()
             .as_ref()
@@ -143,12 +240,20 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
     let index = Index::new(storage, tables);
     let (status, body, reads, bytes) = forward(&index, &params).await;
     let finished = Date::now().as_millis();
+    let read_ms: Vec<String> = index
+        .storage()
+        .timings
+        .borrow()
+        .iter()
+        .map(u64::to_string)
+        .collect();
     let mut response = json(status, &body)?;
     let headers = response.headers_mut();
     headers.set("X-Storage-Reads", &reads.to_string())?;
     headers.set("X-Storage-Bytes", &bytes.to_string())?;
     headers.set("X-Query-Ms", &(finished - loaded).to_string())?;
     headers.set("X-Tables-Ms", &(loaded - started).to_string())?;
+    headers.set("X-Read-Ms", &read_ms.join(","))?;
     headers.set("X-Cold", if cold { "1" } else { "0" })?;
     headers.set("Cache-Control", "no-store")?;
     Ok(response)

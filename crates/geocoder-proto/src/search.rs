@@ -27,7 +27,13 @@ use std::future::Future;
 use std::pin::Pin;
 use std::rc::Rc;
 
-use futures_util::future::join_all;
+pub use futures_util::future::join_all;
+use futures_util::lock::Mutex;
+
+/// A value read at most once per query however many readers ask at the same
+/// time: the first reader holds the lock while it reads, the rest wait on it
+/// and find the value.
+type Once<T> = Rc<Mutex<Option<T>>>;
 
 use crate::format::*;
 use crate::numbers::{decode_block, normalize_number, parse_pointer, NumberRow};
@@ -79,6 +85,8 @@ const NUMBER_BLOCKS: usize = 3;
 const VERIFY_BATCH_MIN: usize = 5;
 const VERIFY_BATCH_SPARE: usize = 3;
 const MAX_LOCALITY_WORDS: usize = 5;
+/// Trailing words whose possible place names are looked up ahead of need.
+const PREFETCH_TAIL_TOKENS: usize = 4;
 /// Locality clusters (namesake towns) tried when a long list has to be read
 /// around a named place.
 const LOCALITY_WINDOWS: usize = 4;
@@ -252,6 +260,11 @@ pub struct Index<S> {
     tables: Rc<Tables>,
     /// The first storage failure of the current query.
     failure: RefCell<Option<String>>,
+    /// Reads in flight, and how many times a read started with none in
+    /// flight: the query's depth in storage round trips, which is what its
+    /// latency follows when each read costs tens of milliseconds.
+    in_flight: Cell<u32>,
+    rounds: Cell<u64>,
     reads: Cell<u64>,
     bytes: Cell<u64>,
     /// Reads and bytes by what was read, for finding where a query's cost
@@ -259,11 +272,15 @@ pub struct Index<S> {
     breakdown: RefCell<BTreeMap<String, (u64, u64)>>,
     /// Posting entries already read for the current query, by list offset.
     /// Interpretations of one query usually share a driver list.
-    list_cache: RefCell<HashMap<(u64, u64), Rc<Vec<Entry>>>>,
-    term_cache: RefCell<HashMap<String, Option<TermLayout>>>,
+    list_cache: RefCell<HashMap<(u64, u64), Once<Rc<Vec<Entry>>>>>,
+    /// Dictionary blocks read for the current query.
+    dict_cache: RefCell<HashMap<usize, Once<Rc<Vec<(String, TermLayout)>>>>>,
     area_cache: RefCell<HashMap<String, Vec<Area>>>,
-    area_rows: RefCell<HashMap<u64, Rc<Vec<AreaRow>>>>,
-    number_reads: Cell<usize>,
+    area_rows: RefCell<HashMap<u64, Once<Rc<Vec<AreaRow>>>>>,
+    /// House-number blocks read for the current query, by offset, and the
+    /// ones a result has been looked for in (at most `NUMBER_BLOCKS`).
+    number_cache: RefCell<HashMap<u64, Once<Rc<Vec<NumberRow>>>>>,
+    numbers_used: RefCell<HashSet<u64>>,
     /// Record blocks read for the current query.
     record_reads: Cell<usize>,
     mode_record_reads: Cell<usize>,
@@ -381,14 +398,17 @@ impl<S: Storage> Index<S> {
             storage,
             tables,
             failure: RefCell::new(None),
+            in_flight: Cell::new(0),
+            rounds: Cell::new(0),
             reads: Cell::new(0),
             bytes: Cell::new(0),
             breakdown: RefCell::new(BTreeMap::new()),
             list_cache: RefCell::new(HashMap::new()),
-            term_cache: RefCell::new(HashMap::new()),
+            dict_cache: RefCell::new(HashMap::new()),
             area_cache: RefCell::new(HashMap::new()),
             area_rows: RefCell::new(HashMap::new()),
-            number_reads: Cell::new(0),
+            number_cache: RefCell::new(HashMap::new()),
+            numbers_used: RefCell::new(HashSet::new()),
             record_reads: Cell::new(0),
             mode_record_reads: Cell::new(0),
         }
@@ -399,6 +419,10 @@ impl<S: Storage> Index<S> {
         Ok(Self::new(storage, tables))
     }
 
+    pub fn storage(&self) -> &S {
+        &self.storage
+    }
+
     pub fn tables(&self) -> Rc<Tables> {
         Rc::clone(&self.tables)
     }
@@ -406,6 +430,12 @@ impl<S: Storage> Index<S> {
     /// Storage reads and bytes since the last call.
     pub fn take_stats(&self) -> (u64, u64) {
         (self.reads.replace(0), self.bytes.replace(0))
+    }
+
+    /// Storage round trips since the last call: reads that started while
+    /// no other was in flight.
+    pub fn take_rounds(&self) -> u64 {
+        self.rounds.replace(0)
     }
 
     /// Reads and bytes by kind since the last call.
@@ -427,7 +457,13 @@ impl<S: Storage> Index<S> {
     /// reports the failure instead of the results.
     async fn read_at(&self, what: &str, file: &str, offset: u64, length: usize) -> Vec<u8> {
         self.charge(what, length);
-        match self.storage.read(file, offset, length).await {
+        if self.in_flight.get() == 0 {
+            self.rounds.set(self.rounds.get() + 1);
+        }
+        self.in_flight.set(self.in_flight.get() + 1);
+        let result = self.storage.read(file, offset, length).await;
+        self.in_flight.set(self.in_flight.get() - 1);
+        match result {
             Ok(bytes) if bytes.len() == length => bytes,
             Ok(bytes) => {
                 self.fail(format!("{file}: short read ({} of {length})", bytes.len()));
@@ -481,23 +517,18 @@ impl<S: Storage> Index<S> {
     }
 
     async fn lookup(&self, term: &str) -> Option<TermLayout> {
-        let cached = self.term_cache.borrow().get(term).copied();
-        if let Some(layout) = cached {
-            return layout;
+        let block = self.block_of(term)?;
+        let slot = Rc::clone(self.dict_cache.borrow_mut().entry(block).or_default());
+        let mut held = slot.lock().await;
+        if held.is_none() {
+            *held = Some(Rc::new(self.dict_block(block).await));
         }
-        let layout = match self.block_of(term) {
-            Some(block) => self
-                .dict_block(block)
-                .await
-                .into_iter()
-                .find(|(candidate, _)| candidate == term)
-                .map(|(_, layout)| layout),
-            None => None,
-        };
-        self.term_cache
-            .borrow_mut()
-            .insert(term.to_string(), layout);
-        layout
+        let terms = Rc::clone(held.as_ref().expect("just filled"));
+        drop(held);
+        terms
+            .iter()
+            .find(|(candidate, _)| candidate == term)
+            .map(|(_, layout)| *layout)
     }
 
     /// Rows of a sorted fixed-width directory whose 8-byte key equals `key`.
@@ -768,30 +799,34 @@ impl<S: Storage> Index<S> {
                 parts.push((key, Some(*spot)));
             }
         }
+        // The parts are independent: read them together.
+        let lists = join_all(parts.into_iter().map(|(key, spot)| async move {
+            let slot = Rc::clone(
+                self.list_cache
+                    .borrow_mut()
+                    .entry((layout.offset, key))
+                    .or_default(),
+            );
+            let mut held = slot.lock().await;
+            if held.is_none() {
+                let read = match (key, spot) {
+                    (_, Some(spot)) => self.window(layout, spot, accept, max_radius).await,
+                    (0, None) => {
+                        self.read_entries("whole", layout.entries_offset(), layout.df)
+                            .await
+                    }
+                    (_, None) => {
+                        self.read_entries("top", layout.top_offset(), layout.top_entries())
+                            .await
+                    }
+                };
+                *held = Some(Rc::new(read));
+            }
+            Rc::clone(held.as_ref().expect("just filled"))
+        }))
+        .await;
         let mut out: Vec<Entry> = Vec::new();
-        for (key, spot) in parts {
-            let cached = self.list_cache.borrow().get(&(layout.offset, key)).cloned();
-            let entries = match cached {
-                Some(entries) => entries,
-                None => {
-                    let read = match (key, spot) {
-                        (_, Some(spot)) => self.window(layout, spot, accept, max_radius).await,
-                        (0, None) => {
-                            self.read_entries("whole", layout.entries_offset(), layout.df)
-                                .await
-                        }
-                        (_, None) => {
-                            self.read_entries("top", layout.top_offset(), layout.top_entries())
-                                .await
-                        }
-                    };
-                    let entries = Rc::new(read);
-                    self.list_cache
-                        .borrow_mut()
-                        .insert((layout.offset, key), Rc::clone(&entries));
-                    entries
-                }
-            };
+        for entries in lists {
             out.extend(entries.iter().filter(|entry| accept(entry)).copied());
         }
         out
@@ -895,11 +930,14 @@ impl<S: Storage> Index<S> {
             return None;
         }
         let (offset, length) = parse_pointer(pointer)?;
-        if self.number_reads.get() >= NUMBER_BLOCKS {
-            return None;
+        {
+            let mut used = self.numbers_used.borrow_mut();
+            if !used.contains(&offset) && used.len() >= NUMBER_BLOCKS {
+                return None;
+            }
+            used.insert(offset);
         }
-        self.number_reads.set(self.number_reads.get() + 1);
-        let rows = decode_block(&self.read_at("numbers", NUMBERS, offset, length).await);
+        let rows = self.number_block(offset, length).await;
         // The bare number before any of its units.
         let exact = |row: &&NumberRow| row.number == number;
         rows.iter()
@@ -913,15 +951,26 @@ impl<S: Storage> Index<S> {
             .cloned()
     }
 
+    async fn number_block(&self, offset: u64, length: usize) -> Rc<Vec<NumberRow>> {
+        let slot = Rc::clone(self.number_cache.borrow_mut().entry(offset).or_default());
+        let mut held = slot.lock().await;
+        if held.is_none() {
+            let raw = self.read_at("numbers", NUMBERS, offset, length).await;
+            *held = Some(Rc::new(decode_block(&raw)));
+        }
+        Rc::clone(held.as_ref().expect("just filled"))
+    }
+
     // ---- query ----------------------------------------------------------
 
     /// Answer a query, or say which storage read failed.
     pub async fn search(&self, query: &Query<'_>) -> Result<Vec<Hit>, String> {
         self.list_cache.borrow_mut().clear();
-        self.term_cache.borrow_mut().clear();
+        self.dict_cache.borrow_mut().clear();
         self.area_cache.borrow_mut().clear();
         self.area_rows.borrow_mut().clear();
-        self.number_reads.set(0);
+        self.number_cache.borrow_mut().clear();
+        self.numbers_used.borrow_mut().clear();
         self.record_reads.set(0);
         self.failure.borrow_mut().take();
         let hits = self.run(query).await;
@@ -934,27 +983,26 @@ impl<S: Storage> Index<S> {
     /// The best-known divisions with exactly this name. One page read.
     async fn area_rows(&self, name: &[String]) -> Rc<Vec<AreaRow>> {
         let key = locality_key(name);
-        let cached = self.area_rows.borrow().get(&key).cloned();
-        if let Some(rows) = cached {
-            return rows;
+        let slot = Rc::clone(self.area_rows.borrow_mut().entry(key).or_default());
+        let mut held = slot.lock().await;
+        if held.is_none() {
+            let rows = self
+                .directory_rows(
+                    "areas",
+                    AREAS,
+                    self.tables.areas_len,
+                    &self.tables.areas_index,
+                    AREA_ROW_BYTES,
+                    key,
+                    AREA_PAGES,
+                )
+                .await
+                .iter()
+                .map(|row| AreaRow::decode(row))
+                .collect();
+            *held = Some(Rc::new(rows));
         }
-        let rows: Rc<Vec<AreaRow>> = Rc::new(
-            self.directory_rows(
-                "areas",
-                AREAS,
-                self.tables.areas_len,
-                &self.tables.areas_index,
-                AREA_ROW_BYTES,
-                key,
-                AREA_PAGES,
-            )
-            .await
-            .iter()
-            .map(|row| AreaRow::decode(row))
-            .collect(),
-        );
-        self.area_rows.borrow_mut().insert(key, Rc::clone(&rows));
-        rows
+        Rc::clone(held.as_ref().expect("just filled"))
     }
 
     /// Whether the words after a place name all say where it is: each run of
@@ -1122,7 +1170,33 @@ impl<S: Storage> Index<S> {
         // Every word of the query is looked up sooner or later: do it in one
         // round of dictionary reads.
         let all = tokenize_query(query.text);
-        join_all(all.iter().map(|token| self.lookup(token))).await;
+        // The place names the trailing words may hold are looked up at the
+        // same time: every run of up to `QUALIFIER_WORDS` of the last few
+        // words, and every run ending at the last. A few of these lookups
+        // will not be needed; one round trip is worth more than they cost.
+        let tail_words = MAX_LOCALITY_WORDS.min(words.len() - 1);
+        let mut tail = tokenize_query(&words[words.len() - tail_words..].join(" "));
+        while tail.len() > 1
+            && tail
+                .last()
+                .is_some_and(|token| token.chars().any(|ch| ch.is_ascii_digit()))
+        {
+            tail.pop();
+        }
+        let tail = &tail[tail.len().saturating_sub(PREFETCH_TAIL_TOKENS)..];
+        let mut runs: Vec<&[String]> = Vec::new();
+        for start in 0..tail.len() {
+            for end in start + 1..=tail.len() {
+                if end - start <= QUALIFIER_WORDS || end == tail.len() {
+                    runs.push(&tail[start..end]);
+                }
+            }
+        }
+        futures_util::future::join(
+            join_all(all.iter().map(|token| self.lookup(token))),
+            join_all(runs.into_iter().map(|run| self.area_rows(run))),
+        )
+        .await;
         let mut settled: Option<(&[String], Vec<Area>)> = None;
         let mut areas: Vec<Vec<Area>> = Vec::new();
         for interpretation in &interpretations {
@@ -1194,6 +1268,8 @@ impl<S: Storage> Index<S> {
         Vec::new()
     }
 
+    /// The finalists of every reading of the query, best pre-ranked first.
+    /// The readings are independent, so their lists are read together.
     async fn candidates(
         &self,
         interpretations: &[Interpretation],
@@ -1201,318 +1277,16 @@ impl<S: Storage> Index<S> {
         mode: Mode,
         scope: &Scope<'_>,
     ) -> Vec<Candidate> {
-        // Keyed by record and interpretation: "Cesar Department" must be
-        // checked as that whole name even though the same region also looks
-        // like "Cesar" followed by a locality.
-        let mut pool: HashMap<(u32, usize), Candidate> = HashMap::new();
-        for (index, interpretation) in interpretations.iter().enumerate() {
-            // Ignoring the place is a last resort for a name followed by a
-            // short place that did not match, not for one word (or a bare
-            // number) followed by four words of anything.
-            if mode == Mode::IgnoreLocality
-                && (interpretation.locality.is_empty()
-                    || interpretation.locality.len() > IGNORABLE_LOCALITY_WORDS
-                    || interpretation
-                        .name
-                        .iter()
-                        .all(|token| token.chars().all(|ch| ch.is_ascii_digit())))
-            {
-                continue;
-            }
-            let name = &interpretation.name;
-            // Exact tokens: all but an unfinished last word.
-            let (exact, prefix): (&[String], Option<&String>) = if interpretation.prefix_last {
-                (&name[..name.len() - 1], name.last())
-            } else {
-                (&name[..], None)
-            };
-            let mut known: Vec<(&String, TermLayout)> = Vec::new();
-            for token in exact {
-                if let Some(layout) = self.lookup(token).await {
-                    known.push((token, layout));
-                }
-            }
-            let missing = exact.len() - known.len();
-            let allowed_misses = usize::from(matches!(mode, Mode::OneTypo | Mode::Fuzzy));
-            if missing > allowed_misses {
-                continue;
-            }
-            let locality = if mode == Mode::IgnoreLocality {
-                0
-            } else {
-                locality_hash(&interpretation.locality)
-            };
-            // A place's own city text may be the first of the locality words,
-            // the rest saying where the city is ("hermiston or"): the hash
-            // of every leading run of them. The rest is checked on the
-            // record.
-            let city_hashes: Vec<u16> = if locality == 0 {
-                Vec::new()
-            } else {
-                (1..=interpretation.locality.len())
-                    .map(|length| locality_hash(&interpretation.locality[..length]))
-                    .collect()
-            };
-            let prefix_bits = prefix.map_or(0, |token| prefix2_bit(token) | prefix3_bit(token));
-            let prefix_list = match prefix.and_then(|token| prefix3_term(token)) {
-                Some(term) => self.lookup(&term).await,
-                None => None,
-            };
-
-            // (list, what it stands for, signature misses allowed)
-            let mut drivers: Vec<(TermLayout, Driver, usize)> = Vec::new();
-            let mut by_rarity = known.clone();
-            by_rarity.sort_by_key(|(_, layout)| layout.df);
-            match mode {
-                Mode::Strict | Mode::IgnoreLocality => {
-                    let mut options: Vec<(TermLayout, Driver, usize)> = Vec::new();
-                    if let Some((token, layout)) = by_rarity.first() {
-                        options.push((*layout, Driver::Token(token), 0));
-                        // No rare word: see whether a pair of adjacent words
-                        // is rare instead.
-                        if layout.df > SMALL_LIST && missing == 0 {
-                            for pair in interpretation.sequence.windows(2) {
-                                if Some(&pair[1]) == prefix
-                                    || is_gram(&pair[0])
-                                    || is_gram(&pair[1])
-                                {
-                                    continue;
-                                }
-                                if let Some(list) =
-                                    self.lookup(&pair_term(&pair[0], &pair[1])).await
-                                {
-                                    options.push((list, Driver::Pair, 0));
-                                }
-                            }
-                        }
-                    }
-                    if let Some(layout) = prefix_list {
-                        options.push((layout, Driver::Prefix, 0));
-                    }
-                    // Drive from the shortest list.
-                    drivers.extend(options.into_iter().min_by_key(|(layout, _, _)| layout.df));
-                }
-                Mode::OneTypo => {
-                    // The rarest token may itself be the misspelling, so try
-                    // the three rarest with one filter miss allowed.
-                    if name.len() >= 2 {
-                        let budget = allowed_misses - missing;
-                        for (token, layout) in by_rarity.iter().take(3) {
-                            drivers.push((*layout, Driver::Token(token), budget));
-                        }
-                    }
-                }
-                Mode::Fuzzy => {
-                    // Lists of terms one edit away from the likeliest
-                    // suspect: an unknown word if there is one, else the
-                    // rarest.
-                    let mut suspects: Vec<(&String, Option<TermLayout>)> = Vec::new();
-                    for token in exact
-                        .iter()
-                        .filter(|token| token.chars().count() >= 4 && !is_gram(token))
-                    {
-                        suspects.push((token, self.lookup(token).await));
-                    }
-                    suspects.sort_by_key(|(_, layout)| layout.map_or(0, |layout| layout.df));
-                    for (token, own) in suspects.into_iter().take(FUZZY_TOKENS) {
-                        if missing == 1 && own.is_some() {
-                            continue;
-                        }
-                        for list in self.fuzzy_lists(token, own).await {
-                            drivers.push((list, Driver::Token(token), 0));
-                        }
-                    }
-                }
-            }
-
-            // Where to look in a long list: the stated point, else the
-            // locality's clusters.
-            let needs_place = drivers
+        let pools = join_all(
+            interpretations
                 .iter()
-                .any(|(layout, _, _)| layout.df > FULL_READ_MAX);
-            let areas: &[Area] = if mode == Mode::IgnoreLocality {
-                &[]
-            } else {
-                &scope.areas[index]
-            };
-            // Codes the locality words may be: typed outright ("ma", "us")
-            // or those of a region or country they name ("massachusetts").
-            let mut region_codes: Vec<u16> = Vec::new();
-            let mut country_codes: Vec<u8> = Vec::new();
-            if locality != 0 {
-                for token in &interpretation.locality {
-                    if token.chars().count() <= 3 {
-                        region_codes.push(region_code_hash(token));
-                        country_codes.push(country_code_hash(token));
-                    }
-                }
-                region_codes.extend(areas.iter().filter_map(|area| area.region_code));
-                country_codes.extend(areas.iter().filter_map(|area| area.country_code));
-            }
-            let has_parent =
-                !region_codes.is_empty() || !country_codes.is_empty() || !areas.is_empty();
-            let points: Vec<Spot> = match query.proximity {
-                Some((lon, lat)) => vec![Spot::Near(lon, lat)],
-                // A division the query named: read long lists inside it, or
-                // around its centre if it is a whole region or country.
-                None if !areas.is_empty() => areas
-                    .iter()
-                    .map(|area| match area.extent {
-                        _ if area.region_code.is_some() || area.country_code.is_some() => {
-                            Spot::Near(area.lon, area.lat)
-                        }
-                        Some(extent) => Spot::Within(extent),
-                        None => {
-                            let dy = area.radius_km / 111.0;
-                            let dx = dy / area.lat.to_radians().cos().max(0.1);
-                            Spot::Within([
-                                area.lon - dx,
-                                area.lat - dy,
-                                area.lon + dx,
-                                area.lat + dy,
-                            ])
-                        }
-                    })
-                    .collect(),
-                None if needs_place && !interpretation.locality.is_empty() => self
-                    .locality_points(&interpretation.locality)
-                    .await
-                    .into_iter()
-                    .map(|(lon, lat)| Spot::Near(lon, lat))
-                    .collect(),
-                None => Vec::new(),
-            };
-
-            for (layout, stands_for, budget) in &drivers {
-                let others: Vec<u64> = known
-                    .iter()
-                    .filter(|(token, _)| *stands_for != Driver::Token(token))
-                    .map(|(token, _)| signature_bits(token))
-                    .collect();
-                let numbered = interpretation.number.is_some();
-                let accept = |entry: &Entry| {
-                    let is_division = entry.flags & FLAG_DIVISION != 0;
-                    // A numbered reading is of streets only; an address
-                    // street answers nothing else.
-                    if numbered {
-                        if entry.flags & (FLAG_ADDRESS | FLAG_STREET) == 0 {
-                            return false;
-                        }
-                    } else if entry.flags & FLAG_ADDRESS != 0 {
-                        return false;
-                    }
-                    // A division named with its parent ("vista ca") must be
-                    // in a region or country of that code, or inside a
-                    // smaller area the parent words resolved to. Without
-                    // this the few divisions that get verified are the
-                    // world's most prominent Vistas, not California's.
-                    if is_division
-                        && has_parent
-                        && !region_codes.contains(&entry.locality)
-                        && !country_codes.contains(&entry.country)
-                        && !areas.iter().any(|area| {
-                            area.region_code.is_none()
-                                && area.country_code.is_none()
-                                && area.covers(entry.lat(), entry.lon())
-                        })
-                    {
-                        return false;
-                    }
-                    // The locality words must match the record's own city
-                    // text, or name a division whose box holds the record
-                    // (containment proper is checked on the record). A
-                    // division's context is checked on its record.
-                    if locality != 0
-                        && !city_hashes.contains(&entry.locality)
-                        && !is_division
-                        && !areas
-                            .iter()
-                            .any(|area| area.covers(entry.lat(), entry.lon()))
-                    {
-                        return false;
-                    }
-                    if entry.prefix_sig & prefix_bits != prefix_bits {
-                        return false;
-                    }
-                    let misses = others
-                        .iter()
-                        .filter(|bits| entry.name_sig & **bits != **bits)
-                        .count();
-                    misses <= *budget
-                };
-                let max_radius = if *stands_for == Driver::Prefix {
-                    PREFIX_WINDOW_RADIUS
-                } else {
-                    i64::MAX
-                };
-                let mut entries = self
-                    .gather(layout, &points, &accept, max_radius, false)
-                    .await;
-                let wide_parent = areas
-                    .iter()
-                    .any(|area| area.region_code.is_some() || area.country_code.is_some());
-                if (*stands_for == Driver::Prefix || (wide_parent && query.proximity.is_none()))
-                    && !points.is_empty()
-                    && layout.top_entries() > 0
-                {
-                    // Typeahead reads a prefix list near the point only, so
-                    // also take its most prominent entries anywhere: that is
-                    // how "Par" typed in Seattle still offers Paris. Likewise
-                    // when the place named is a whole region or country: a
-                    // window around its centre would miss "Vista" in "Vista
-                    // CA", so the list's most prominent entries are read too.
-                    entries.extend(self.gather(layout, &[], &accept, max_radius, true).await);
-                }
-                for entry in entries {
-                    let mut pre = f64::from(entry.prominence) / 255.0 * 0.5
-                        + f64::from(entry.signals.count_ones()) * 0.03;
-                    let name_tokens = usize::from(entry.flags & FLAG_NAME_TOKENS_MASK);
-                    if prefix.is_none() && name_tokens == interpretation.sequence.len() {
-                        pre += 1.0;
-                    } else if name_tokens > interpretation.sequence.len() {
-                        pre -= 0.05 * (name_tokens - interpretation.sequence.len()).min(6) as f64;
-                    }
-                    if entry.flags & FLAG_BRAND_ONLY != 0 {
-                        pre -= 0.1;
-                    }
-                    if entry.flags & FLAG_ADDRESS != 0 {
-                        pre += 0.6;
-                    }
-                    let is_division = entry.flags & FLAG_DIVISION != 0;
-                    if is_division {
-                        pre += division_bonus(f64::from(entry.prominence)) * 2.0;
-                    } else if locality != 0 {
-                        pre += 0.5;
-                        // Its city is the locality words exactly, or it is
-                        // inside a place they name: either beats its city
-                        // being only the first of those words.
-                        if entry.locality == locality
-                            || areas
-                                .iter()
-                                .any(|area| area.covers(entry.lat(), entry.lon()))
-                        {
-                            pre += 0.3;
-                        }
-                    }
-                    if let Some((lon, lat)) = query.proximity {
-                        let distance = haversine_km(lat, lon, entry.lat(), entry.lon());
-                        pre += 1.5 * 5.0 / (5.0 + distance);
-                    }
-                    let candidate = Candidate {
-                        entry,
-                        interpretation: index,
-                        pre,
-                    };
-                    match pool.get(&(entry.doc, index)) {
-                        Some(existing) if existing.pre >= pre => {}
-                        _ => {
-                            pool.insert((entry.doc, index), candidate);
-                        }
-                    }
-                }
-            }
-        }
-        let mut ranked: Vec<Candidate> = pool.into_values().collect();
+                .enumerate()
+                .map(|(index, interpretation)| {
+                    self.candidates_of(index, interpretation, query, mode, scope)
+                }),
+        )
+        .await;
+        let mut ranked: Vec<Candidate> = pools.into_iter().flat_map(HashMap::into_values).collect();
         ranked.sort_by(|left, right| {
             right
                 .pre
@@ -1543,6 +1317,327 @@ impl<S: Storage> Index<S> {
             }
         }
         ranked
+    }
+
+    /// One reading's candidates. Keyed by record and interpretation: "Cesar
+    /// Department" must be checked as that whole name even though the same
+    /// region also looks like "Cesar" followed by a locality.
+    async fn candidates_of(
+        &self,
+        index: usize,
+        interpretation: &Interpretation,
+        query: &Query<'_>,
+        mode: Mode,
+        scope: &Scope<'_>,
+    ) -> HashMap<(u32, usize), Candidate> {
+        let mut pool: HashMap<(u32, usize), Candidate> = HashMap::new();
+        // Ignoring the place is a last resort for a name followed by a
+        // short place that did not match, not for one word (or a bare
+        // number) followed by four words of anything.
+        if mode == Mode::IgnoreLocality
+            && (interpretation.locality.is_empty()
+                || interpretation.locality.len() > IGNORABLE_LOCALITY_WORDS
+                || interpretation
+                    .name
+                    .iter()
+                    .all(|token| token.chars().all(|ch| ch.is_ascii_digit())))
+        {
+            return pool;
+        }
+        let name = &interpretation.name;
+        // Exact tokens: all but an unfinished last word.
+        let (exact, prefix): (&[String], Option<&String>) = if interpretation.prefix_last {
+            (&name[..name.len() - 1], name.last())
+        } else {
+            (&name[..], None)
+        };
+        let mut known: Vec<(&String, TermLayout)> = Vec::new();
+        for token in exact {
+            if let Some(layout) = self.lookup(token).await {
+                known.push((token, layout));
+            }
+        }
+        let missing = exact.len() - known.len();
+        let allowed_misses = usize::from(matches!(mode, Mode::OneTypo | Mode::Fuzzy));
+        if missing > allowed_misses {
+            return pool;
+        }
+        let locality = if mode == Mode::IgnoreLocality {
+            0
+        } else {
+            locality_hash(&interpretation.locality)
+        };
+        // A place's own city text may be the first of the locality words,
+        // the rest saying where the city is ("hermiston or"): the hash
+        // of every leading run of them. The rest is checked on the
+        // record.
+        let city_hashes: Vec<u16> = if locality == 0 {
+            Vec::new()
+        } else {
+            (1..=interpretation.locality.len())
+                .map(|length| locality_hash(&interpretation.locality[..length]))
+                .collect()
+        };
+        let prefix_bits = prefix.map_or(0, |token| prefix2_bit(token) | prefix3_bit(token));
+        let prefix_list = match prefix.and_then(|token| prefix3_term(token)) {
+            Some(term) => self.lookup(&term).await,
+            None => None,
+        };
+
+        // (list, what it stands for, signature misses allowed)
+        let mut drivers: Vec<(TermLayout, Driver, usize)> = Vec::new();
+        let mut by_rarity = known.clone();
+        by_rarity.sort_by_key(|(_, layout)| layout.df);
+        match mode {
+            Mode::Strict | Mode::IgnoreLocality => {
+                let mut options: Vec<(TermLayout, Driver, usize)> = Vec::new();
+                if let Some((token, layout)) = by_rarity.first() {
+                    options.push((*layout, Driver::Token(token), 0));
+                    // No rare word: see whether a pair of adjacent words
+                    // is rare instead.
+                    if layout.df > SMALL_LIST && missing == 0 {
+                        for pair in interpretation.sequence.windows(2) {
+                            if Some(&pair[1]) == prefix || is_gram(&pair[0]) || is_gram(&pair[1]) {
+                                continue;
+                            }
+                            if let Some(list) = self.lookup(&pair_term(&pair[0], &pair[1])).await {
+                                options.push((list, Driver::Pair, 0));
+                            }
+                        }
+                    }
+                }
+                if let Some(layout) = prefix_list {
+                    options.push((layout, Driver::Prefix, 0));
+                }
+                // Drive from the shortest list.
+                drivers.extend(options.into_iter().min_by_key(|(layout, _, _)| layout.df));
+            }
+            Mode::OneTypo => {
+                // The rarest token may itself be the misspelling, so try
+                // the three rarest with one filter miss allowed.
+                if name.len() >= 2 {
+                    let budget = allowed_misses - missing;
+                    for (token, layout) in by_rarity.iter().take(3) {
+                        drivers.push((*layout, Driver::Token(token), budget));
+                    }
+                }
+            }
+            Mode::Fuzzy => {
+                // Lists of terms one edit away from the likeliest
+                // suspect: an unknown word if there is one, else the
+                // rarest.
+                let mut suspects: Vec<(&String, Option<TermLayout>)> = Vec::new();
+                for token in exact
+                    .iter()
+                    .filter(|token| token.chars().count() >= 4 && !is_gram(token))
+                {
+                    suspects.push((token, self.lookup(token).await));
+                }
+                suspects.sort_by_key(|(_, layout)| layout.map_or(0, |layout| layout.df));
+                for (token, own) in suspects.into_iter().take(FUZZY_TOKENS) {
+                    if missing == 1 && own.is_some() {
+                        continue;
+                    }
+                    for list in self.fuzzy_lists(token, own).await {
+                        drivers.push((list, Driver::Token(token), 0));
+                    }
+                }
+            }
+        }
+
+        // Where to look in a long list: the stated point, else the
+        // locality's clusters.
+        let needs_place = drivers
+            .iter()
+            .any(|(layout, _, _)| layout.df > FULL_READ_MAX);
+        let areas: &[Area] = if mode == Mode::IgnoreLocality {
+            &[]
+        } else {
+            &scope.areas[index]
+        };
+        // Codes the locality words may be: typed outright ("ma", "us")
+        // or those of a region or country they name ("massachusetts").
+        let mut region_codes: Vec<u16> = Vec::new();
+        let mut country_codes: Vec<u8> = Vec::new();
+        if locality != 0 {
+            for token in &interpretation.locality {
+                if token.chars().count() <= 3 {
+                    region_codes.push(region_code_hash(token));
+                    country_codes.push(country_code_hash(token));
+                }
+            }
+            region_codes.extend(areas.iter().filter_map(|area| area.region_code));
+            country_codes.extend(areas.iter().filter_map(|area| area.country_code));
+        }
+        let has_parent = !region_codes.is_empty() || !country_codes.is_empty() || !areas.is_empty();
+        let points: Vec<Spot> = match query.proximity {
+            Some((lon, lat)) => vec![Spot::Near(lon, lat)],
+            // A division the query named: read long lists inside it, or
+            // around its centre if it is a whole region or country.
+            None if !areas.is_empty() => areas
+                .iter()
+                .map(|area| match area.extent {
+                    _ if area.region_code.is_some() || area.country_code.is_some() => {
+                        Spot::Near(area.lon, area.lat)
+                    }
+                    Some(extent) => Spot::Within(extent),
+                    None => {
+                        let dy = area.radius_km / 111.0;
+                        let dx = dy / area.lat.to_radians().cos().max(0.1);
+                        Spot::Within([area.lon - dx, area.lat - dy, area.lon + dx, area.lat + dy])
+                    }
+                })
+                .collect(),
+            None if needs_place && !interpretation.locality.is_empty() => self
+                .locality_points(&interpretation.locality)
+                .await
+                .into_iter()
+                .map(|(lon, lat)| Spot::Near(lon, lat))
+                .collect(),
+            None => Vec::new(),
+        };
+
+        // The drivers are independent: read their lists together.
+        let (known, points) = (&known, &points);
+        let (region_codes, country_codes, city_hashes) =
+            (&region_codes, &country_codes, &city_hashes);
+        let per_driver = join_all(
+            drivers
+                .iter()
+                .map(|(layout, stands_for, budget)| async move {
+                    let others: Vec<u64> = known
+                        .iter()
+                        .filter(|(token, _)| *stands_for != Driver::Token(token))
+                        .map(|(token, _)| signature_bits(token))
+                        .collect();
+                    let numbered = interpretation.number.is_some();
+                    let accept = |entry: &Entry| {
+                        let is_division = entry.flags & FLAG_DIVISION != 0;
+                        // A numbered reading is of streets only; an address
+                        // street answers nothing else.
+                        if numbered {
+                            if entry.flags & (FLAG_ADDRESS | FLAG_STREET) == 0 {
+                                return false;
+                            }
+                        } else if entry.flags & FLAG_ADDRESS != 0 {
+                            return false;
+                        }
+                        // A division named with its parent ("vista ca") must be
+                        // in a region or country of that code, or inside a
+                        // smaller area the parent words resolved to. Without
+                        // this the few divisions that get verified are the
+                        // world's most prominent Vistas, not California's.
+                        if is_division
+                            && has_parent
+                            && !region_codes.contains(&entry.locality)
+                            && !country_codes.contains(&entry.country)
+                            && !areas.iter().any(|area| {
+                                area.region_code.is_none()
+                                    && area.country_code.is_none()
+                                    && area.covers(entry.lat(), entry.lon())
+                            })
+                        {
+                            return false;
+                        }
+                        // The locality words must match the record's own city
+                        // text, or name a division whose box holds the record
+                        // (containment proper is checked on the record). A
+                        // division's context is checked on its record.
+                        if locality != 0
+                            && !city_hashes.contains(&entry.locality)
+                            && !is_division
+                            && !areas
+                                .iter()
+                                .any(|area| area.covers(entry.lat(), entry.lon()))
+                        {
+                            return false;
+                        }
+                        if entry.prefix_sig & prefix_bits != prefix_bits {
+                            return false;
+                        }
+                        let misses = others
+                            .iter()
+                            .filter(|bits| entry.name_sig & **bits != **bits)
+                            .count();
+                        misses <= *budget
+                    };
+                    let max_radius = if *stands_for == Driver::Prefix {
+                        PREFIX_WINDOW_RADIUS
+                    } else {
+                        i64::MAX
+                    };
+                    let mut entries = self
+                        .gather(layout, points, &accept, max_radius, false)
+                        .await;
+                    let wide_parent = areas
+                        .iter()
+                        .any(|area| area.region_code.is_some() || area.country_code.is_some());
+                    if (*stands_for == Driver::Prefix || (wide_parent && query.proximity.is_none()))
+                        && !points.is_empty()
+                        && layout.top_entries() > 0
+                    {
+                        // Typeahead reads a prefix list near the point only, so
+                        // also take its most prominent entries anywhere: that is
+                        // how "Par" typed in Seattle still offers Paris. Likewise
+                        // when the place named is a whole region or country: a
+                        // window around its centre would miss "Vista" in "Vista
+                        // CA", so the list's most prominent entries are read too.
+                        entries.extend(self.gather(layout, &[], &accept, max_radius, true).await);
+                    }
+                    entries
+                }),
+        )
+        .await;
+        for entries in per_driver {
+            for entry in entries {
+                let mut pre = f64::from(entry.prominence) / 255.0 * 0.5
+                    + f64::from(entry.signals.count_ones()) * 0.03;
+                let name_tokens = usize::from(entry.flags & FLAG_NAME_TOKENS_MASK);
+                if prefix.is_none() && name_tokens == interpretation.sequence.len() {
+                    pre += 1.0;
+                } else if name_tokens > interpretation.sequence.len() {
+                    pre -= 0.05 * (name_tokens - interpretation.sequence.len()).min(6) as f64;
+                }
+                if entry.flags & FLAG_BRAND_ONLY != 0 {
+                    pre -= 0.1;
+                }
+                if entry.flags & FLAG_ADDRESS != 0 {
+                    pre += 0.6;
+                }
+                let is_division = entry.flags & FLAG_DIVISION != 0;
+                if is_division {
+                    pre += division_bonus(f64::from(entry.prominence)) * 2.0;
+                } else if locality != 0 {
+                    pre += 0.5;
+                    // Its city is the locality words exactly, or it is
+                    // inside a place they name: either beats its city
+                    // being only the first of those words.
+                    if entry.locality == locality
+                        || areas
+                            .iter()
+                            .any(|area| area.covers(entry.lat(), entry.lon()))
+                    {
+                        pre += 0.3;
+                    }
+                }
+                if let Some((lon, lat)) = query.proximity {
+                    let distance = haversine_km(lat, lon, entry.lat(), entry.lon());
+                    pre += 1.5 * 5.0 / (5.0 + distance);
+                }
+                let candidate = Candidate {
+                    entry,
+                    interpretation: index,
+                    pre,
+                };
+                match pool.get(&(entry.doc, index)) {
+                    Some(existing) if existing.pre >= pre => {}
+                    _ => {
+                        pool.insert((entry.doc, index), candidate);
+                    }
+                }
+            }
+        }
+        pool
     }
 
     /// Verify finalists in batches, best pre-ranked first, and stop once the
@@ -1604,6 +1699,33 @@ impl<S: Storage> Index<S> {
             .map(|candidate| candidate.entry.doc)
             .collect();
         let lines = self.fetch_records(&docs).await;
+        // The house-number blocks this batch's address streets will be asked
+        // for, read together instead of one per candidate.
+        if self.tables.has_numbers {
+            let room = NUMBER_BLOCKS.saturating_sub(self.numbers_used.borrow().len());
+            let mut blocks: Vec<(u64, usize)> = Vec::new();
+            for candidate in candidates {
+                if interpretations[candidate.interpretation].number.is_none() {
+                    continue;
+                }
+                let pointer = lines
+                    .get(&candidate.entry.doc)
+                    .and_then(|line| split_row(line))
+                    .filter(|fields| fields[FIELD_KIND] == "address")
+                    .and_then(|fields| parse_pointer(fields[0]));
+                if let Some(block) = pointer {
+                    if blocks.len() < room && !blocks.contains(&block) {
+                        blocks.push(block);
+                    }
+                }
+            }
+            join_all(
+                blocks
+                    .into_iter()
+                    .map(|(offset, length)| self.number_block(offset, length)),
+            )
+            .await;
+        }
         for candidate in candidates {
             let Some(line) = lines.get(&candidate.entry.doc) else {
                 continue;

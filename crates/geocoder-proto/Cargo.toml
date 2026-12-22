@@ -7,7 +7,7 @@ description = "PROTOTYPE: complete-postings search index over range-readable fil
 publish = false
 
 [dependencies]
-futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 serde_json = { workspace = true }
 unicode-normalization = "0.1"
 
