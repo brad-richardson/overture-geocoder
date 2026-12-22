@@ -87,8 +87,12 @@ const MODE_RECORD_BUDGET: usize = 40;
 pub const RECORD_AHEAD: usize = 40;
 /// Longest run of trailing words that may be dropped as an unmatched place.
 const IGNORABLE_LOCALITY_WORDS: usize = 3;
+/// Taken from a street found under another spelling of its number than the
+/// one typed. More than prominence gives two streets of one town (0.034 in
+/// "27th Side Rd Halton Hills").
+const RESPELLED_PENALTY: f64 = 0.05;
 /// House-number blocks read per query.
-const NUMBER_BLOCKS: usize = 3;
+const NUMBER_BLOCKS: usize = 8;
 /// Smallest first verification batch, and smallest later one.
 const VERIFY_BATCH_MIN: usize = 5;
 const VERIFY_BATCH_SPARE: usize = 3;
@@ -163,6 +167,17 @@ pub struct Hit {
     /// The record's last field: a division's extent, or the short ids of
     /// the divisions containing anything else.
     pub extra: String,
+    /// In a reading with a house number: an address that has the number in
+    /// the place asked for, or a street standing in for one.
+    pub numbered: Numbered,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Numbered {
+    #[default]
+    No,
+    Address,
+    StandIn,
 }
 
 /// A division the query named, as somewhere to look.
@@ -412,6 +427,13 @@ pub struct Index<S> {
     /// match are not read. 2: the lists of those words are themselves where
     /// candidates come from (finds more, so the order of answers changes).
     completions: Cell<u8>,
+    /// Whether street readings are also tried with their numbered word in
+    /// its other forms (`ordinals=0` turns it off).
+    ordinals_on: Cell<bool>,
+    /// Reads after which no further pass is started (`give_up=`; 0: never).
+    give_up: Cell<u64>,
+    /// Reads made when each pass began, and when the last one ended.
+    pass_reads: RefCell<Vec<u64>>,
     /// Whether the last query was answered from the name table.
     name_answer: Cell<bool>,
     /// Record lines handed to `fetch_records` for made-up record numbers:
@@ -428,6 +450,10 @@ fn haversine_km(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
 
 #[derive(Clone)]
 struct Interpretation {
+    /// A street name with its numbered word written another way than typed
+    /// ("27 Side Road" for "27th Side Rd"): of two streets in one town, the
+    /// one written as typed comes first.
+    respelled: bool,
     /// Distinct name tokens, in order.
     name: Vec<String>,
     /// Name tokens as typed, duplicates kept, for whole-name equality.
@@ -636,6 +662,9 @@ impl<S: Storage> Index<S> {
             numbers_ahead: Cell::new(true),
             names_on: Cell::new(true),
             completions: Cell::new(1),
+            ordinals_on: Cell::new(true),
+            give_up: Cell::new(0),
+            pass_reads: RefCell::new(Vec::new()),
             name_answer: Cell::new(false),
             given_lines: RefCell::new(HashMap::new()),
         }
@@ -660,6 +689,19 @@ impl<S: Storage> Index<S> {
     /// Whether the query just run was answered from the name table.
     pub fn name_answer(&self) -> bool {
         self.name_answer.get()
+    }
+
+    pub fn set_give_up(&self, reads: u64) {
+        self.give_up.set(reads);
+    }
+
+    /// Reads made when each pass of the last query began, then its total.
+    pub fn pass_reads(&self) -> Vec<u64> {
+        self.pass_reads.borrow().clone()
+    }
+
+    pub fn set_ordinals(&self, on: bool) {
+        self.ordinals_on.set(on);
     }
 
     pub fn set_completions(&self, level: u8) {
@@ -1560,6 +1602,7 @@ impl<S: Storage> Index<S> {
         self.area_rows.borrow_mut().clear();
         self.number_cache.borrow_mut().clear();
         self.numbers_used.borrow_mut().clear();
+        self.pass_reads.borrow_mut().clear();
         self.record_reads.set(0);
         self.record_blocks.borrow_mut().clear();
         self.failure.borrow_mut().take();
@@ -1735,6 +1778,7 @@ impl<S: Storage> Index<S> {
                 prefix_last,
                 number: None,
                 number_last: false,
+                respelled: false,
                 // Not while a word is still being typed: "Streamline Au"
                 // is not yet "Streamline" in Australia.
                 typed: if query.autocomplete && ends_mid_word(query.text) {
@@ -1757,6 +1801,7 @@ impl<S: Storage> Index<S> {
                     locality,
                     number: Some(normalize_number(&number)),
                     number_last,
+                    respelled: false,
                     typed: String::new(),
                 });
             }
@@ -1767,13 +1812,15 @@ impl<S: Storage> Index<S> {
         // tried with its compass words written the other way.
         let mut with_compass = Vec::with_capacity(interpretations.len());
         for interpretation in interpretations {
-            let swapped: Vec<String> = interpretation
-                .sequence
-                .iter()
-                .map(|token| {
-                    compass_other_form(token).map_or_else(|| token.clone(), str::to_string)
-                })
-                .collect();
+            let swapped = join_single_letters(
+                interpretation
+                    .sequence
+                    .iter()
+                    .map(|token| {
+                        compass_other_form(token).map_or_else(|| token.clone(), str::to_string)
+                    })
+                    .collect(),
+            );
             let variant = (interpretation.sequence.len() >= 2
                 && swapped != interpretation.sequence)
                 .then(|| {
@@ -1793,7 +1840,47 @@ impl<S: Storage> Index<S> {
             with_compass.push(interpretation);
             with_compass.extend(variant);
         }
-        let interpretations = with_compass;
+        // "350 Fifth Avenue" is "350 5 AVE" in New York's own addresses,
+        // "5th Ave" in most cities' and "01ST ST" in San Francisco's: a
+        // street reading is also tried with its numbered word written each
+        // other way. Not a plain reading that begins or ends with a number
+        // (its address reading is varied instead).
+        let mut with_ordinals = Vec::with_capacity(with_compass.len());
+        for interpretation in with_compass {
+            let numeric = |token: &String| token.starts_with(|ch: char| ch.is_ascii_digit());
+            let sequence = &interpretation.sequence;
+            let plain_address = interpretation.number.is_none()
+                && sequence.len() >= 2
+                && (numeric(&sequence[0]) || numeric(&sequence[sequence.len() - 1]))
+                && ordinal_at(sequence, 0, false).is_none();
+            let variants: Vec<Interpretation> = if sequence.len() < 2 || plain_address {
+                Vec::new()
+            } else {
+                ordinal_variants(sequence, interpretation.number.is_some())
+                    .into_iter()
+                    .map(|sequence| {
+                        let mut name: Vec<String> = Vec::new();
+                        for token in &sequence {
+                            if !name.contains(token) {
+                                name.push(token.clone());
+                            }
+                        }
+                        Interpretation {
+                            name,
+                            sequence,
+                            typed: String::new(),
+                            respelled: interpretation.number.is_none(),
+                            ..interpretation.clone()
+                        }
+                    })
+                    .collect()
+            };
+            with_ordinals.push(interpretation);
+            if self.ordinals_on.get() {
+                with_ordinals.extend(variants);
+            }
+        }
+        let interpretations = with_ordinals;
 
         // Which divisions the trailing words of each interpretation name.
         // Interpretations run from the shortest locality to the longest. Once
@@ -1967,15 +2054,24 @@ impl<S: Storage> Index<S> {
             Mode::Fuzzy,
             Mode::IgnoreLocality,
         ] {
+            // A query that has cost this much and found nothing exactly is
+            // not worth the wider passes.
+            let spent = self.reads.get();
+            if mode != Mode::Strict && self.give_up.get() != 0 && spent > self.give_up.get() {
+                break;
+            }
+            self.pass_reads.borrow_mut().push(spent);
             self.mode_record_reads.set(0);
             let candidates = self.candidates(&interpretations, query, mode, &scope).await;
             let hits = self
                 .verify(candidates, &interpretations, query, mode, &scope)
                 .await;
             if !hits.is_empty() {
+                self.pass_reads.borrow_mut().push(self.reads.get());
                 return hits;
             }
         }
+        self.pass_reads.borrow_mut().push(self.reads.get());
         Vec::new()
     }
 
@@ -2456,7 +2552,14 @@ impl<S: Storage> Index<S> {
                     pre -= 0.1;
                 }
                 if entry.flags & FLAG_ADDRESS != 0 {
+                    // "1600 Pennsylvania Avenue" is on "Pennsylvania Avenue
+                    // Northwest": the streets called exactly "Pennsylvania
+                    // Avenue" must not fill the list before it is read.
                     pre += 0.6;
+                } else if interpretation.number.is_some() && self.ordinals_on.get() {
+                    // A street standing in for a house number is read after
+                    // the addresses, also one with exactly the name typed.
+                    pre -= 1.0;
                 }
                 let is_division = entry.flags & FLAG_DIVISION != 0;
                 if is_division {
@@ -2558,6 +2661,23 @@ impl<S: Storage> Index<S> {
             .await;
             rest = later;
             size = (query.limit.saturating_sub(hits.len()) + 2).max(VERIFY_BATCH_SPARE);
+        }
+        // "1600 Pennsylvania Avenue, Washington DC": the address is on
+        // "Pennsylvania Avenue Northwest", so the street called exactly
+        // "Pennsylvania Avenue" scored higher. An address whose number,
+        // street and place all match is what was asked for: no street
+        // standing in for a number comes before it.
+        let address = hits
+            .iter()
+            .filter(|hit| hit.numbered == Numbered::Address)
+            .map(|hit| hit.score)
+            .fold(f64::NEG_INFINITY, f64::max);
+        if self.ordinals_on.get() && address.is_finite() {
+            for hit in &mut hits {
+                if hit.numbered == Numbered::StandIn && hit.score >= address - 0.01 {
+                    hit.score = address - 0.01;
+                }
+            }
         }
         hits.sort_by(|left, right| {
             right
@@ -2699,6 +2819,9 @@ impl<S: Storage> Index<S> {
             {
                 score += EXACT_FORM_BONUS;
             }
+            if interpretation.respelled {
+                score -= RESPELLED_PENALTY;
+            }
             // A named building is usually the footprint of a place that has
             // its own record: offer the place first, the building next.
             if fields[FIELD_KIND] == "building" {
@@ -2810,6 +2933,13 @@ impl<S: Storage> Index<S> {
                 prominence,
                 locality_matched,
                 extra: fields[FIELD_EXTRA].to_string(),
+                numbered: match (&found, fields[FIELD_KIND]) {
+                    (Some(_), _) if locality_matched && mode != Mode::IgnoreLocality => {
+                        Numbered::Address
+                    }
+                    (None, "street") if interpretation.number.is_some() => Numbered::StandIn,
+                    _ => Numbered::No,
+                },
             });
         }
     }
@@ -2842,6 +2972,180 @@ enum Driver<'a> {
     Prefix,
     /// Records with two of the query's words side by side.
     Pair,
+}
+
+const ORDINAL_ONES: [&str; 19] = [
+    "first",
+    "second",
+    "third",
+    "fourth",
+    "fifth",
+    "sixth",
+    "seventh",
+    "eighth",
+    "ninth",
+    "tenth",
+    "eleventh",
+    "twelfth",
+    "thirteenth",
+    "fourteenth",
+    "fifteenth",
+    "sixteenth",
+    "seventeenth",
+    "eighteenth",
+    "nineteenth",
+];
+const ORDINAL_TENS: [(&str, &str); 8] = [
+    ("twenty", "twentieth"),
+    ("thirty", "thirtieth"),
+    ("forty", "fortieth"),
+    ("fifty", "fiftieth"),
+    ("sixty", "sixtieth"),
+    ("seventy", "seventieth"),
+    ("eighty", "eightieth"),
+    ("ninety", "ninetieth"),
+];
+/// Street-type words as a query's tokens have them (see `abbreviation`).
+const STREET_TYPES: [&str; 16] = [
+    "st", "ave", "av", "rd", "dr", "blvd", "ln", "ct", "pl", "ter", "pkwy", "cir", "way", "alley",
+    "loop", "sq",
+];
+/// The highest street number written out or given an ending.
+const ORDINAL_MAX: u32 = 250;
+
+/// How a numbered street's number is written.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OrdinalForm {
+    /// "5th", "42nd"
+    Ending,
+    /// "05th": some sources pad one digit to two.
+    Padded,
+    /// "5", only before a street-type word
+    Bare,
+    /// "fifth", "forty second"
+    Word,
+}
+
+/// The numbered word that begins at `at`, if any: its number, its form and
+/// how many tokens it takes. A spelled-out or bare number counts only before
+/// a street-type word or in a reading that has a house number ("second cup"
+/// is a cafe, "route 9" is not Ninth).
+fn ordinal_at(sequence: &[String], at: usize, numbered: bool) -> Option<(u32, OrdinalForm, usize)> {
+    let token = sequence.get(at)?.as_str();
+    let street_next = |after: usize| {
+        sequence
+            .get(at + after)
+            .is_some_and(|next| STREET_TYPES.contains(&next.as_str()))
+    };
+    let digits = token.trim_end_matches(|ch: char| ch.is_ascii_alphabetic());
+    let ending = &token[digits.len()..];
+    if !digits.is_empty() && digits.len() <= 3 && digits.chars().all(|ch| ch.is_ascii_digit()) {
+        let number: u32 = digits.parse().ok()?;
+        if number == 0 || number > ORDINAL_MAX {
+            return None;
+        }
+        return match ending {
+            "st" | "nd" | "rd" | "th" if digits.starts_with('0') => {
+                Some((number, OrdinalForm::Padded, 1))
+            }
+            "st" | "nd" | "rd" | "th" => Some((number, OrdinalForm::Ending, 1)),
+            "" if street_next(1) => Some((number, OrdinalForm::Bare, 1)),
+            _ => None,
+        };
+    }
+    let one = |word: &str| {
+        ORDINAL_ONES
+            .iter()
+            .position(|known| *known == word)
+            .map(|at| at as u32 + 1)
+    };
+    if let Some(number) = one(token) {
+        return (numbered || street_next(1)).then_some((number, OrdinalForm::Word, 1));
+    }
+    for (tens_at, (tens, whole)) in ORDINAL_TENS.iter().enumerate() {
+        let base = (tens_at as u32 + 2) * 10;
+        if token == *whole {
+            return (numbered || street_next(1)).then_some((base, OrdinalForm::Word, 1));
+        }
+        if token == *tens {
+            let unit = sequence
+                .get(at + 1)
+                .and_then(|next| one(next))
+                .filter(|n| *n < 10)?;
+            return (numbered || street_next(2)).then_some((base + unit, OrdinalForm::Word, 2));
+        }
+    }
+    None
+}
+
+/// A query's tokens after one was rewritten: letters and digits standing
+/// alone side by side are one token, as the tokenizer makes them ("E 8 ST"
+/// is searched as "e8 st").
+fn join_single_letters(tokens: Vec<String>) -> Vec<String> {
+    let mut joined: Vec<String> = Vec::with_capacity(tokens.len());
+    let mut in_run = false;
+    for token in tokens {
+        let single = token.chars().count() == 1;
+        match joined.last_mut() {
+            Some(last) if single && in_run => last.push_str(&token),
+            _ => joined.push(token),
+        }
+        in_run = single;
+    }
+    joined
+}
+
+/// The tokens of a street number in one form.
+fn ordinal_tokens(number: u32, form: OrdinalForm) -> Option<Vec<String>> {
+    let ending = match (number % 100, number % 10) {
+        (11..=13, _) => "th",
+        (_, 1) => "st",
+        (_, 2) => "nd",
+        (_, 3) => "rd",
+        _ => "th",
+    };
+    Some(match form {
+        OrdinalForm::Ending => vec![format!("{number}{ending}")],
+        OrdinalForm::Padded if number < 10 => vec![format!("0{number}{ending}")],
+        OrdinalForm::Padded => return None,
+        OrdinalForm::Bare => vec![number.to_string()],
+        OrdinalForm::Word => match number {
+            1..=19 => vec![ORDINAL_ONES[number as usize - 1].to_string()],
+            20..=99 if number.is_multiple_of(10) => {
+                vec![ORDINAL_TENS[number as usize / 10 - 2].1.to_string()]
+            }
+            20..=99 => vec![
+                ORDINAL_TENS[number as usize / 10 - 2].0.to_string(),
+                ORDINAL_ONES[number as usize % 10 - 1].to_string(),
+            ],
+            _ => return None,
+        },
+    })
+}
+
+/// A street reading with its first numbered word written every other way.
+fn ordinal_variants(sequence: &[String], numbered: bool) -> Vec<Vec<String>> {
+    let Some((at, (number, form, taken))) = (0..sequence.len())
+        .find_map(|at| ordinal_at(sequence, at, numbered).map(|found| (at, found)))
+    else {
+        return Vec::new();
+    };
+    [
+        OrdinalForm::Ending,
+        OrdinalForm::Bare,
+        OrdinalForm::Word,
+        OrdinalForm::Padded,
+    ]
+    .into_iter()
+    .filter(|other| *other != form)
+    .filter_map(|other| ordinal_tokens(number, other))
+    .map(|tokens| {
+        let mut variant = sequence[..at].to_vec();
+        variant.extend(tokens);
+        variant.extend_from_slice(&sequence[at + taken..]);
+        join_single_letters(variant)
+    })
+    .collect()
 }
 
 /// The other way of writing a compass word in a street name.
@@ -2948,4 +3252,64 @@ fn name_score(
         1.0
     };
     Some((score, completion))
+}
+
+#[cfg(test)]
+mod ordinal_tests {
+    use super::*;
+
+    fn tokens(text: &str) -> Vec<String> {
+        text.split(' ').map(str::to_string).collect()
+    }
+
+    fn variants(text: &str, numbered: bool) -> Vec<String> {
+        ordinal_variants(&tokens(text), numbered)
+            .into_iter()
+            .map(|variant| variant.join(" "))
+            .collect()
+    }
+
+    #[test]
+    fn fifth_meets_5th_and_5() {
+        assert_eq!(
+            variants("fifth ave", true),
+            ["5th ave", "5 ave", "05th ave"]
+        );
+        assert_eq!(
+            variants("5th ave", true),
+            ["5 ave", "fifth ave", "05th ave"]
+        );
+        assert_eq!(
+            variants("5 ave", true),
+            ["5th ave", "fifth ave", "05th ave"]
+        );
+    }
+
+    #[test]
+    fn forty_second_meets_42nd() {
+        assert_eq!(
+            variants("w forty second st", true),
+            ["w 42nd st", "w 42 st"]
+        );
+        assert_eq!(variants("42nd st", false), ["42 st", "forty second st"]);
+        assert_eq!(variants("112th st", false), ["112 st"]);
+    }
+
+    #[test]
+    fn single_letters_join_as_the_tokenizer_joins_them() {
+        assert_eq!(
+            variants("e 8th st", true),
+            ["e8 st", "e eighth st", "e 08th st"]
+        );
+    }
+
+    #[test]
+    fn words_that_only_look_numbered_are_left_alone() {
+        // No house number and no street word after it.
+        assert!(variants("second cup", false).is_empty());
+        assert!(variants("route 9", false).is_empty());
+        assert!(variants("main st", true).is_empty());
+        // Too large to be a street's number.
+        assert!(variants("1600th st", true).is_empty());
+    }
 }

@@ -47,6 +47,13 @@ pub async fn forward<S: Storage>(
     if params.get("pointers").is_some_and(|value| value == "0") {
         index.set_numbers_ahead(false);
     }
+    index.set_give_up(
+        params
+            .get("give_up")
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(0),
+    );
+    index.set_ordinals(params.get("ordinals").is_none_or(|value| value != "0"));
     // `completions=0|1|2`: how a word being typed uses the dictionary's
     // words that begin with it (see `Index::completions`).
     index.set_completions(
@@ -104,7 +111,7 @@ pub async fn forward<S: Storage>(
     (
         200,
         json!({"type": "FeatureCollection", "features": features,
-               "metadata": {"mode": "text", "engine": "proto", "storage": breakdown, "rounds": rounds,
+               "metadata": {"mode": "text", "engine": "proto", "storage": breakdown, "rounds": rounds, "pass_reads": index.pass_reads(),
                             "answered_by": if index.name_answer() { "name table" } else { "search" }}}),
         reads,
         bytes,

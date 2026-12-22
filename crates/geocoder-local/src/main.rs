@@ -25,6 +25,7 @@ use tiny_http::{Header, Method, Response, Server};
 struct Args {
     index: PathBuf,
     listen: String,
+    defaults: HashMap<String, String>,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -43,12 +44,23 @@ fn parse_args() -> Result<Args, String> {
     let listen = values
         .remove("listen")
         .unwrap_or_else(|| "127.0.0.1:8798".into());
+    // `--set ordinals=0&completions=2`: parameters every query gets unless
+    // it gives its own, to run a test set with a switch thrown.
+    let defaults = values
+        .remove("set")
+        .map(|text| {
+            url::form_urlencoded::parse(text.as_bytes())
+                .map(|(key, value)| (key.into_owned(), value.into_owned()))
+                .collect()
+        })
+        .unwrap_or_default();
     if let Some(unknown) = values.keys().next() {
         return Err(format!("unknown option --{unknown}"));
     }
     Ok(Args {
         index: PathBuf::from(index),
         listen,
+        defaults,
     })
 }
 
@@ -86,10 +98,11 @@ fn main() {
         let (status, body, reads, bytes) = match (&parsed, request.method()) {
             (Ok(url), Method::Get | Method::Head) => match url.path() {
                 "/v2/forward" | "/proto/v2/forward" => {
-                    let params: HashMap<String, String> = url
-                        .query_pairs()
-                        .map(|(key, value)| (key.into_owned(), value.into_owned()))
-                        .collect();
+                    let mut params: HashMap<String, String> = args.defaults.clone();
+                    params.extend(
+                        url.query_pairs()
+                            .map(|(key, value)| (key.into_owned(), value.into_owned())),
+                    );
                     // A fresh view per query over the shared tables, as the
                     // Worker does.
                     let view = Index::new(FsStorage::new(&args.index), Rc::clone(&tables));
