@@ -143,7 +143,8 @@ impl ShardLoader {
                 })
             });
             if let Some(db) = cached {
-                geo_log!("Router cache HIT: {}", key);
+                console_log!("Router cache HIT: {}", key);
+                self.metrics.db_cache_hit();
                 return Ok(Some(db));
             }
 
@@ -153,21 +154,22 @@ impl ShardLoader {
                     Error::RustError(format!("Failed to open router {}: {}", key, e))
                 })?);
                 drop(bytes);
+                self.metrics.db_loaded(size);
                 ROUTER_CACHE.with(|c| {
                     let mut cache = c.borrow_mut();
                     if !cache.iter().any(|(k, _, _)| k == &key) {
                         cache.push((key.clone(), Rc::clone(&router), size));
                         while cache.len() > 2 {
                             let (evicted, _, _) = cache.remove(0);
-                            geo_log!("Router cache evict: {}", evicted);
+                            console_log!("Router cache evict: {}", evicted);
                         }
                     }
                 });
-                geo_log!("Router DB loaded: {} ({}B)", key, size);
+                console_log!("Router DB loaded: {} ({}B)", key, size);
                 return Ok(Some(router));
             }
         }
-        geo_log!("Router DB not found for version {}", version);
+        console_log!("Router DB not found for version {}", version);
         Ok(None)
     }
 }

@@ -34,12 +34,12 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Setup Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: '3.11'
 
       - name: Install dependencies
-        run: pip install duckdb==1.5.1 boto3==1.43.56
+        run: pip install duckdb==2.0.1 boto3==1.44.19
 
       - name: Run experiment
         run: |

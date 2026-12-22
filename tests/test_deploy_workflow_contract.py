@@ -15,22 +15,24 @@ def test_post_deploy_gate_repeats_route_independent_startup_probe():
     assert "if run_startup_checks && run_checks; then" in value
 
 
-def test_worker_build_pin_matches_the_worker_0_7_crate():
+def test_worker_build_pin_matches_the_worker_crate():
     workflow = WORKFLOW.read_text()
     wrangler = WRANGLER.read_text()
 
-    assert 'WORKER_BUILD_VERSION: "0.7.5"' in workflow
+    assert 'WORKER_BUILD_VERSION: "0.9.0"' in workflow
     assert 'cargo install worker-build --locked --version "${WORKER_BUILD_VERSION}"' in workflow
     assert 'test "$(worker-build --version)" = "${WORKER_BUILD_VERSION}"' in workflow
-    assert "cargo install -q --locked worker-build@0.7.5" in wrangler
-    assert "worker-build@^0.7" not in wrangler
+    assert "cargo install -q --locked worker-build@0.9.0" in wrangler
+    assert "worker-build@^0.9" not in wrangler
 
 
 def test_production_is_fail_closed_for_v2_and_omits_it_from_discovery():
     workflow = WORKFLOW.read_text()
     wrangler = WRANGLER.read_text()
 
-    assert 'ENABLE_V2_SERVING = "false"' in wrangler
+    # The v2 implementation is gone (tag v2-paused-2026-09); no opt-in switch
+    # may come back without it.
+    assert "ENABLE_V2_SERVING" not in wrangler
     observability = wrangler.split("[observability]", 1)[1].split("[build]", 1)[0]
     assert "enabled = false" in observability
     assert '.endpoints == ["/search", "/reverse", "/id/:id"]' in workflow

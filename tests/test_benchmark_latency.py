@@ -65,21 +65,6 @@ class TimedFakeSession(FakeSession):
         return super().get(url, timeout)
 
 
-def test_v2_reverse_route_classes_are_distinct_and_use_lon_lat_contract():
-    target = {"name": "place", "lon": -122.4, "lat": 47.6}
-
-    assert benchmark_latency.V2_REVERSE_CLASSES == (
-        ("v2-reverse-poi", "poi"),
-        ("v2-reverse-address", "address"),
-    )
-    assert benchmark_latency.v2_reverse_path(target, "poi") == (
-        "/v2/reverse?lon=-122.4&lat=47.6&types=poi"
-    )
-    assert benchmark_latency.v2_reverse_path(target, "address") == (
-        "/v2/reverse?lon=-122.4&lat=47.6&types=address"
-    )
-
-
 def test_reverse_quality_accepts_context_suffix_and_accents():
     quality = benchmark_latency.evaluate_reverse_quality(
         {"gers_id": "reykjavik", "primary_name": "Reykjavík, IS", "subtype": "locality"},
@@ -438,3 +423,19 @@ def test_comparison_skips_id_latency_when_sample_source_changed(capsys):
     assert "ID latency comparison skipped" in output
     assert output.count("id/warm") == 0
     assert output.count("reverse/warm") == 1
+
+
+def test_latency_excludes_the_pacing_wait():
+    """Pacing sleeps between requests are idle time, not request latency."""
+    bench = benchmark_latency.Bench("https://example.test", interval=0.3, timeout=1)
+    bench.session = FakeSession([
+        FakeResponse(200, {"ok": True}),
+        FakeResponse(200, {"ok": True}),
+    ])
+
+    bench.request("health", "warm", "first", "/health")
+    bench.request("health", "warm", "second", "/health")
+
+    # The second request waits ~300 ms for pacing; its instant fake response
+    # must still measure as near-zero latency.
+    assert bench.samples[1]["ms"] < 100

@@ -88,7 +88,7 @@ COPY (
                 WHEN hierarchies IS NULL OR len(hierarchies) = 0 THEN NULL
                 ELSE CAST(
                     to_json(
-                        list_transform(hierarchies[1], x -> x.division_id)
+                        list_transform(hierarchies[1], lambda x: x.division_id)
                     ) AS VARCHAR
                 )
             END as lineage_ids

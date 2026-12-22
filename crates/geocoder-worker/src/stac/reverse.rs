@@ -45,16 +45,6 @@ impl ShardLoader {
         })
     }
 
-    /// Reverse geocode one core release selected by the atomic v2 manifest.
-    pub(crate) async fn reverse_geocode_version(
-        &self,
-        version: &str,
-        lat: f64,
-        lon: f64,
-    ) -> Result<ReverseSearchResult> {
-        self.try_reverse_geocode(version, lat, lon).await
-    }
-
     /// Attempt reverse geocode against a specific version.
     async fn try_reverse_geocode(
         &self,
@@ -81,10 +71,10 @@ impl ShardLoader {
                     })
                 }
                 Ok(None) => {
-                    geo_log!("No result in country {} reverse shard", country);
+                    console_log!("No result in country {} reverse shard", country);
                 }
                 Err(e) => {
-                    geo_log!(
+                    console_log!(
                         "Warning: country reverse shard {} unavailable: {:?}",
                         country,
                         e

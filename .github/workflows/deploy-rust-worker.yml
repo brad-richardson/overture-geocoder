@@ -11,9 +11,10 @@ on:
 env:
   CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
   CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-  # worker-build 0.8.5 requires worker >=0.8.5; this Worker is intentionally on
-  # worker 0.7.x. Pin the newest compatible 0.7 release exactly.
-  WORKER_BUILD_VERSION: "0.7.5"
+  # worker-build validates the worker crate's version before compiling (0.8.5
+  # refused worker 0.7.x, #243). Keep this exact pin in lockstep with `worker`
+  # in crates/geocoder-worker/Cargo.toml (currently 0.9).
+  WORKER_BUILD_VERSION: "0.9.0"
 
 jobs:
   build-and-deploy:
@@ -32,7 +33,7 @@ jobs:
           ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
 
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: "24"
 
@@ -70,7 +71,7 @@ jobs:
       # published -- and only build on a cache miss.
       - name: Cache worker-build
         id: cache-worker-build
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cargo/bin/worker-build
           key: worker-build-${{ runner.os }}-${{ env.WORKER_BUILD_VERSION }}
@@ -89,7 +90,7 @@ jobs:
       - name: Build and Deploy Worker
         working-directory: crates/geocoder-worker
         run: |
-          npm install wrangler@4.118.0
+          npm install wrangler@4.171.0
           npx wrangler deploy
 
       - name: Post-deploy verification

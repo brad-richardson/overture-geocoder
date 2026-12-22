@@ -1,6 +1,6 @@
 # Overture Geocoder
 
-An administrative gazetteer and experimental forward/reverse geocoder built on [Overture Maps](https://overturemaps.org/) data, powered by **Rust**, **Cloudflare Workers**, and **R2**. Production coverage is divisions-first. The supported production API is `/search`, `/reverse`, and `/id/:gers_id`. Development and publication of the unified Places/address v2 API is paused; its code and contract are retained, but production `/v2` paths return 404.
+An administrative gazetteer and experimental forward/reverse geocoder built on [Overture Maps](https://overturemaps.org/) data, powered by **Rust**, **Cloudflare Workers**, and **R2**. Production coverage is divisions-first. The supported production API is `/search`, `/reverse`, and `/id/:gers_id`. Development and publication of the unified Places/address v2 API is paused; its contract is documented in `docs/api-v2.md` and its implementation is preserved at git tag `v2-paused-2026-09`; production `/v2` paths return 404.
 
 ## Features
 

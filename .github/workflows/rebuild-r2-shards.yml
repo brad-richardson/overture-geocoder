@@ -70,16 +70,59 @@ env:
   AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
 
 jobs:
-  # Compute the build version and Overture release exactly once so every job
-  # (forward, reverse, id-index) writes to the same version directory and
-  # reads the same release, even if the build crosses UTC midnight.
-  prep:
+  # A scheduled run with no new Overture release since the serving build would
+  # publish a duplicate generation (and start another retention cycle), so it
+  # skips. Manual dispatches always build. Every failure to read the serving
+  # build's release fails open to building; see scripts/rebuild_release_gate.py.
+  release-gate:
     runs-on: ubuntu-24.04-arm
     # Scheduled production writes are disabled unless an explicit repository
     # variable opts in. Manual dispatches run unconditionally.
     if: >-
       (github.event_name == 'schedule' && vars.ENABLE_SCHEDULED_REBUILD == 'true') ||
       github.event_name == 'workflow_dispatch'
+    outputs:
+      build: ${{ steps.gate.outputs.build }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+
+      - name: Skip a scheduled rebuild when Overture has not released
+        id: gate
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != "schedule" ]; then
+            echo "Manual dispatch: always build"
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          export AWS_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID"
+          export AWS_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY"
+          ENDPOINT="https://${CLOUDFLARE_ACCOUNT_ID}.r2.cloudflarestorage.com"
+
+          RELEASE=$(python3 scripts/stac.py | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}\.[0-9]+' | head -1 || true)
+          ./scripts/r2_catalog_fetch.sh /tmp/catalog.json || true
+          CURRENT=$(python3 scripts/rebuild_release_gate.py current-version /tmp/catalog.json || true)
+          if [ -n "$CURRENT" ]; then
+            aws s3 cp "s3://geocoder-shards/${CURRENT}/id-meta.json" /tmp/id-meta.json \
+              --endpoint-url "$ENDPOINT" --region auto --only-show-errors || true
+          fi
+          python3 scripts/rebuild_release_gate.py decide \
+            --latest-release "$RELEASE" --id-meta /tmp/id-meta.json >> "$GITHUB_OUTPUT"
+          echo "Serving ${CURRENT:-unknown}; latest Overture ${RELEASE:-unknown}"
+
+  # Compute the build version and Overture release exactly once so every job
+  # (forward, reverse, id-index) writes to the same version directory and
+  # reads the same release, even if the build crosses UTC midnight.
+  prep:
+    runs-on: ubuntu-24.04-arm
+    needs: release-gate
+    # Skipping prep skips every build/finalize job: each one needs prep, and the
+    # always() jobs below gate their real work on prep's outputs or result.
+    if: needs.release-gate.outputs.build == 'true'
     outputs:
       version: ${{ steps.version.outputs.version }}
       release: ${{ steps.release.outputs.release }}
@@ -90,7 +133,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Setup Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: '3.11'
 
@@ -244,7 +287,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Setup Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: '3.11'
 
@@ -254,22 +297,22 @@ jobs:
           # Do NOT downgrade below 1.5: older duckdb writes id-index parquet
           # the worker's positional/stats-based reader can't use (the reason
           # for the original 1.5.1 pin in 6ada977).
-          curl -L -o duckdb.zip https://github.com/duckdb/duckdb/releases/download/v1.5.1/duckdb_cli-linux-arm64.zip
-          unzip duckdb.zip
+          curl -fL -o duckdb.tar.gz https://github.com/duckdb/duckdb/releases/download/v2.0.1/duckdb-cli-linux-arm64.tar.gz
+          tar -xzf duckdb.tar.gz
           sudo mv duckdb /usr/local/bin/
           duckdb --version
 
       - name: Install Python dependencies
-        run: pip install duckdb==1.5.1
+        run: pip install duckdb==2.0.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: '24'
 
       - name: Install wrangler
         run: |
-          npm install -g wrangler@4.118.0
+          npm install -g wrangler@4.171.0
           echo "Wrangler version: $(wrangler --version)"
 
       - name: Download divisions data
@@ -650,20 +693,20 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Setup Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: '3.11'
 
       - name: Install Python dependencies
-        run: pip install duckdb==1.5.1
+        run: pip install duckdb==2.0.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: '24'
 
       - name: Install wrangler
-        run: npm install -g wrangler@4.118.0
+        run: npm install -g wrangler@4.171.0
 
       - name: Verify R2 credentials
         run: |
@@ -707,20 +750,20 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Setup Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: '3.11'
 
       - name: Install Python dependencies
-        run: pip install duckdb==1.5.1
+        run: pip install duckdb==2.0.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: '24'
 
       - name: Install wrangler
-        run: npm install -g wrangler@4.118.0
+        run: npm install -g wrangler@4.171.0
 
       - name: Report runner capacity
         run: |
@@ -746,20 +789,20 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Setup Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: '3.11'
 
       - name: Install Python dependencies
-        run: pip install duckdb==1.5.1
+        run: pip install duckdb==2.0.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: '24'
 
       - name: Install wrangler
-        run: npm install -g wrangler@4.118.0
+        run: npm install -g wrangler@4.171.0
 
       - name: Verify and finalize release staging
         run: |
@@ -777,20 +820,20 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Setup Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: '3.11'
 
       - name: Install Python dependencies
-        run: pip install duckdb==1.5.1
+        run: pip install duckdb==2.0.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: '24'
 
       - name: Install wrangler
-        run: npm install -g wrangler@4.118.0
+        run: npm install -g wrangler@4.171.0
 
       - name: Build global ID locator dictionary
         run: |
@@ -816,27 +859,27 @@ jobs:
             prefix_end: "fff"
     steps:
       - name: Free disk space
-        uses: jlumbroso/free-disk-space@54081f138730dfa15788a46383842cd2f914a1be # main @ 2026-08-04
+        uses: jlumbroso/free-disk-space@ceedf095f4ec1a097402bc6bd80831f2e1a6fde6 # main @ 2026-08-04
         with:
           tool-cache: false
 
       - uses: actions/checkout@v7
 
       - name: Setup Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: '3.11'
 
       - name: Install Python dependencies
-        run: pip install duckdb==1.5.1
+        run: pip install duckdb==2.0.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: '24'
 
       - name: Install wrangler
-        run: npm install -g wrangler@4.118.0
+        run: npm install -g wrangler@4.171.0
 
       - name: Monitor resources
         run: |
@@ -866,20 +909,20 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Setup Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: '3.11'
 
       - name: Install Python dependencies
-        run: pip install duckdb==1.5.1
+        run: pip install duckdb==2.0.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: '24'
 
       - name: Install wrangler
-        run: npm install -g wrangler@4.118.0
+        run: npm install -g wrangler@4.171.0
 
       - name: Build ID metadata
         run: |
@@ -956,7 +999,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Setup Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: '3.11'
 

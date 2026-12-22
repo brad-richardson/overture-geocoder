@@ -130,7 +130,7 @@ macro_rules! with_version_fallback {
             match $body {
                 Ok(result) => {
                     if last_error.is_some() {
-                        geo_log!(
+                        console_log!(
                             "Fallback to version {} succeeded for {}",
                             $version,
                             $endpoint
@@ -139,7 +139,7 @@ macro_rules! with_version_fallback {
                     return Ok(result);
                 }
                 Err(e) if $crate::stac::catalog::is_retriable_error(&e) => {
-                    geo_log!(
+                    console_log!(
                         "Version {} not available for {}: {:?}, trying fallback",
                         $version,
                         $endpoint,
@@ -161,7 +161,6 @@ pub(crate) use with_version_fallback;
 /// to be redirected. The override is deliberately narrower than a general R2
 /// key: only the fixed smoke-family prefixes used by merge-only workflows are
 /// accepted, and only when the Worker declares a smoke/preview environment.
-#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 pub(crate) fn resolve_catalog_key(
     environment: Option<&str>,
     override_key: Option<&str>,
@@ -181,45 +180,27 @@ pub(crate) fn resolve_catalog_key(
     Ok(key.to_string())
 }
 
-/// Resolve the unified v2 catalog without allowing a production redirect.
-///
-/// A global-build preview needs one isolated catalog per workflow run. The
-/// middle component is dynamic but deliberately narrow and flat; arbitrary
-/// prefixes and traversal remain impossible.
-#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
-pub(crate) fn resolve_v2_catalog_key(
-    environment: Option<&str>,
-    override_key: Option<&str>,
-) -> std::result::Result<String, String> {
-    let Some(key) = override_key else {
-        return Ok("v2/catalog.json".to_string());
-    };
-    if !matches!(environment, Some("smoke" | "preview")) {
-        return Err(
-            "V2_CATALOG_KEY_OVERRIDE is allowed only in smoke or preview environments".to_string(),
-        );
-    }
-    let parts = key.split('/').collect::<Vec<_>>();
-    let valid_run = parts.get(1).is_some_and(|run| {
-        !run.is_empty()
-            && run.len() <= 128
-            && run
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
-    });
-    if parts.len() != 3 || parts[0] != "smoketest-v2" || !valid_run || parts[2] != "catalog.json" {
-        return Err(
-            "V2_CATALOG_KEY_OVERRIDE must match smoketest-v2/<safe-run-id>/catalog.json"
-                .to_string(),
-        );
-    }
-    Ok(key.to_string())
+/// What `/health` reports about the serving build.
+#[derive(Debug)]
+pub(crate) struct HealthInfo {
+    pub(crate) version: String,
+    pub(crate) overture_release: Option<String>,
+}
+
+/// The Overture release recorded in a version's id-meta.json, if well-formed.
+fn overture_release_from_id_meta(meta: &serde_json::Value) -> Option<String> {
+    meta.get("overture_release")
+        .and_then(|value| value.as_str())
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
 }
 
 impl ShardLoader {
     /// Health check: verify catalog, latest version, and that required
-    /// versioned assets exist. Response shape stays {"status":"ok","version":...}.
-    pub async fn check_health(&self) -> Result<String> {
+    /// versioned assets exist. Returns the latest build version and, when the
+    /// version's id-meta.json records it, the Overture release it was built
+    /// from (finalize requires that field, so every promoted build has it).
+    pub async fn check_health(&self) -> Result<HealthInfo> {
         let catalog = self.load_catalog().await?;
         let versions = get_ordered_versions(&catalog, &self.catalog_key);
         if versions.is_empty() {
@@ -248,9 +229,11 @@ impl ShardLoader {
         let id_meta_text = self
             .memoized_get_text(&id_meta_key, ID_INDEX_CACHE_TTL)
             .await?;
+        let mut overture_release = None;
         let has_id_meta = if let Some(ref text) = id_meta_text {
-            serde_json::from_str::<serde_json::Value>(text)
+            let meta = serde_json::from_str::<serde_json::Value>(text)
                 .map_err(|e| Error::RustError(format!("Invalid {}: {}", id_meta_key, e)))?;
+            overture_release = overture_release_from_id_meta(&meta);
             true
         } else {
             false
@@ -280,7 +263,10 @@ impl ShardLoader {
             )));
         }
 
-        Ok(latest)
+        Ok(HealthInfo {
+            version: latest,
+            overture_release,
+        })
     }
 
     pub(crate) async fn load_catalog(&self) -> Result<StacCatalog> {
@@ -304,7 +290,7 @@ impl ShardLoader {
         key: &str,
         parse_context: &str,
     ) -> Result<Rc<StacCollection>> {
-        let now = crate::now_millis();
+        let now = Date::now().as_millis();
         let memoized = COLLECTION_MEMO.with(|memo| {
             memo.borrow()
                 .get(key)
@@ -483,6 +469,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn health_reads_overture_release_from_id_meta() {
+        let meta = serde_json::json!({"prefix_len": 3, "overture_release": "2026-11-18.0"});
+        assert_eq!(
+            overture_release_from_id_meta(&meta).as_deref(),
+            Some("2026-11-18.0")
+        );
+        for meta in [
+            serde_json::json!({"prefix_len": 3}),
+            serde_json::json!({"overture_release": ""}),
+            serde_json::json!({"overture_release": 7}),
+        ] {
+            assert_eq!(overture_release_from_id_meta(&meta), None);
+        }
+    }
+
+    #[test]
     fn catalog_key_defaults_to_production_root() {
         assert_eq!(
             resolve_catalog_key(Some("production"), None).unwrap(),
@@ -506,36 +508,6 @@ mod tests {
         );
         assert!(resolve_catalog_key(Some("smoke"), Some("catalog.json")).is_err());
         assert!(resolve_catalog_key(Some("smoke"), Some("smoketest-id/../catalog.json")).is_err());
-    }
-
-    #[test]
-    fn v2_catalog_override_is_run_scoped_and_preview_only() {
-        assert_eq!(
-            resolve_v2_catalog_key(Some("production"), None).unwrap(),
-            "v2/catalog.json"
-        );
-        assert_eq!(
-            resolve_v2_catalog_key(
-                Some("preview"),
-                Some("smoketest-v2/run-29705861699-1/catalog.json")
-            )
-            .unwrap(),
-            "smoketest-v2/run-29705861699-1/catalog.json"
-        );
-        assert!(resolve_v2_catalog_key(
-            Some("production"),
-            Some("smoketest-v2/run-1/catalog.json")
-        )
-        .is_err());
-        for key in [
-            "v2/catalog.json",
-            "smoketest-v2/catalog.json",
-            "smoketest-v2/../catalog.json",
-            "smoketest-v2/run/child/catalog.json",
-            "smoketest-v2/run.with-dot/catalog.json",
-        ] {
-            assert!(resolve_v2_catalog_key(Some("smoke"), Some(key)).is_err());
-        }
     }
 
     #[test]

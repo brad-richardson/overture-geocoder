@@ -65,17 +65,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
           cache: pip
           cache-dependency-path: .github/requirements-hosted-rowgroup.txt
-      # This job compiles Rust too, and used to do it from scratch: the pytest
-      # fixtures shell out to `cargo build -p geocoder-construction --bins`, so
-      # the construction crate is built here as well as in the Rust job.
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: crates
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
@@ -84,7 +78,7 @@ jobs:
           # pytest-xdist is REQUIRED, not optional: pytest.ini sets `-n auto`,
           # so CI cannot collect without it. Versions pinned per the
           # cold-start policy in tests/test_workflow_dependency_pinning.py.
-          pip install pytest==9.1.1 pytest-xdist==3.8.0 pyyaml==6.0.3 h3==4.3.1 shapely==2.1.2 psutil==7.2.2
+          pip install pytest==9.2.0 pytest-xdist==3.8.0 pyyaml==6.0.4 h3==4.5.1 shapely==2.2.0
       - name: Run pipeline tests
         # No -m filter: CI always runs the ENTIRE suite. Parallelism comes from
         # pytest.ini's `-n auto --dist worksteal`, never from running less.
@@ -99,7 +93,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: 'npm'
@@ -126,14 +120,14 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ['3.10', '3.11', '3.12']
+        python-version: ['3.11', '3.12', '3.13', '3.14']
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
 
       - name: Setup Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
@@ -151,4 +145,4 @@ jobs:
 
       - name: Build package
         working-directory: clients/python
-        run: pip install build==1.5.0 && python -m build
+        run: pip install build==1.6.1 && python -m build

@@ -121,19 +121,6 @@ impl ShardLoader {
         })
     }
 
-    /// Search one release selected by the atomic v2 release manifest. Unlike
-    /// the v1 route, this must not fall back to a different core build.
-    pub(crate) async fn search_version(
-        &self,
-        version: &str,
-        query: &GeocoderQuery,
-        user_location: &UserLocation,
-        include_debug: bool,
-    ) -> Result<SearchResult> {
-        self.try_search(version, query, user_location, include_debug)
-            .await
-    }
-
     fn country_name_to_code(name: &str) -> Option<&'static str> {
         match name {
             "afghanistan" => Some("AF"),
@@ -355,7 +342,7 @@ impl ShardLoader {
 
         let suffix_shards = Self::select_shards_by_country_suffix(&query.text, &collection);
         if !suffix_shards.is_empty() {
-            geo_log!(
+            console_log!(
                 "Suffix heuristic selected: {:?} for query {:?}",
                 suffix_shards,
                 query.text
@@ -366,7 +353,7 @@ impl ShardLoader {
             Ok(Some(router)) => {
                 let shards = self.select_shards_from_router(&router, &query.text, &collection);
                 if !shards.is_empty() {
-                    geo_log!(
+                    console_log!(
                         "Router selected shards: {:?} for query {:?}",
                         shards,
                         query.text
@@ -375,20 +362,20 @@ impl ShardLoader {
                 shards
             }
             Ok(None) => {
-                geo_log!(
+                console_log!(
                     "Router DB not available for version {}, using suffix only",
                     version
                 );
                 Vec::new()
             }
             Err(e) => {
-                geo_log!("Router load failed: {:?}, using suffix only", e);
+                console_log!("Router load failed: {:?}, using suffix only", e);
                 Vec::new()
             }
         };
 
         let nearby_shards = self.select_nearby_shards(&collection, user_location);
-        geo_log!("Nearby shards: {:?}", nearby_shards);
+        console_log!("Nearby shards: {:?}", nearby_shards);
 
         let includes_place = query.includes_place();
 
@@ -416,13 +403,13 @@ impl ShardLoader {
             user_location,
             includes_place,
         );
-        geo_log!("Final extra shards: {:?}", extra);
+        console_log!("Final extra shards: {:?}", extra);
 
         let mut shard_ids = vec!["HEAD".to_string()];
         shard_ids.extend(extra.clone());
 
         if !places_extra.is_empty() {
-            geo_log!("Places extra shards: {:?}", places_extra);
+            console_log!("Places extra shards: {:?}", places_extra);
         }
 
         let mut all_shard_ids = shard_ids.clone();
@@ -447,7 +434,7 @@ impl ShardLoader {
                 }
                 Err(e) if shard_id == "HEAD" => return Err(e),
                 Err(e) => {
-                    geo_log!("Warning: shard {} unavailable: {:?}", shard_id, e);
+                    console_log!("Warning: shard {} unavailable: {:?}", shard_id, e);
                 }
             }
         }

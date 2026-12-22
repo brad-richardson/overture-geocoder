@@ -18,7 +18,7 @@ BUILD_SHARDS = ROOT / "scripts/build_shards.py"
 EXPORT_COMPARATOR = ROOT / "scripts/verify_monaco_export.py"
 SMOKE_EXPORTER = ROOT / "scripts/download_divisions_smoke.py"
 EVIDENCE_GENERATOR = ROOT / "scripts/verify_monaco_evidence.py"
-PINNED_DUCKDB_VERSION = "1.5.1"
+PINNED_DUCKDB_VERSION = "2.0.1"
 
 
 def _sha256(path: Path) -> str:
@@ -188,8 +188,9 @@ def build_evidence(
             "The recurring smoke runtime excludes the one-time no-bbox baseline.",
             "Metadata-eligible row groups describe the country+bbox fast branch. "
             "The saved executed area profile uses the actual rendered ownership OR.",
-            "DuckDB 1.5.1 reports rows_scanned as twice total source rows for these "
-            "remote nested-column scans, so the raw counter is retained but is not a gate.",
+            "DuckDB's rows_scanned counter is version-dependent for these remote "
+            "nested-column scans (1.5.1 reported twice the total source rows), so the "
+            "raw counter is retained but is not a gate.",
         ],
     }
 

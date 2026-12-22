@@ -59,8 +59,8 @@ COPY (
             -- Short names with null/English language (e.g., "UK", "USA", "U.S.")
             COALESCE(ARRAY_TO_STRING(
                 list_transform(
-                    list_filter(names.rules, x -> x.variant = 'short' AND (x.language IS NULL OR x.language LIKE 'en%')),
-                    x -> x.value
+                    list_filter(names.rules, lambda x: x.variant = 'short' AND (x.language IS NULL OR x.language LIKE 'en%')),
+                    lambda x: x.value
                 ),
                 ' '
             ), '') as country_short
@@ -99,8 +99,8 @@ COPY (
         d.wikidata,
         -- Capital flags from capital_of_divisions (STRUCT(division_id, subtype)[]):
         -- used for the capital bonus in the precomputed importance (P2)
-        COALESCE(len(list_filter(d.capital_of_divisions, x -> x.subtype = 'country')) > 0, false) as is_country_capital,
-        COALESCE(len(list_filter(d.capital_of_divisions, x -> x.subtype = 'region')) > 0, false) as is_region_capital,
+        COALESCE(len(list_filter(d.capital_of_divisions, lambda x: x.subtype = 'country')) > 0, false) as is_country_capital,
+        COALESCE(len(list_filter(d.capital_of_divisions, lambda x: x.subtype = 'region')) > 0, false) as is_region_capital,
         ST_X(d.geometry) as lon,
         ST_Y(d.geometry) as lat,
         d.bbox.xmin as bbox_xmin,
@@ -137,22 +137,22 @@ COPY (
                         [d.names.primary]
                         -- Short names with null language (e.g., "NYC", "LA")
                         || COALESCE(list_transform(
-                               list_filter(d.names.rules, x -> x.variant = 'short' AND x.language IS NULL),
-                               x -> x.value), [])
+                               list_filter(d.names.rules, lambda x: x.variant = 'short' AND x.language IS NULL),
+                               lambda x: x.value), [])
                         -- English common name (names.common is MAP<language, value>)
                         || [list_extract(map_extract(d.names.common, 'en'), 1)]
                         -- Official names with null language (e.g., "New York" for NYC)
                         || COALESCE(list_transform(
-                               list_filter(d.names.rules, x -> x.variant = 'official' AND x.language IS NULL),
-                               x -> x.value), [])
+                               list_filter(d.names.rules, lambda x: x.variant = 'official' AND x.language IS NULL),
+                               lambda x: x.value), [])
                         -- Alternate names with null/English language (e.g., "New York City", "Big Apple")
                         || COALESCE(list_transform(
-                               list_filter(d.names.rules, x -> x.variant = 'alternate' AND (x.language IS NULL OR x.language LIKE 'en%')),
-                               x -> x.value), []),
-                        x -> x IS NOT NULL AND TRIM(x) != ''
+                               list_filter(d.names.rules, lambda x: x.variant = 'alternate' AND (x.language IS NULL OR x.language LIKE 'en%')),
+                               lambda x: x.value), []),
+                        lambda x: x IS NOT NULL AND TRIM(x) != ''
                     ),
                     -- ';' is the name separator; scrub it from name text
-                    x -> REPLACE(LOWER(x), ';', ' ')
+                    lambda x: REPLACE(LOWER(x), ';', ' ')
                 )
             ), ';'
         ) as search_name,
@@ -177,7 +177,7 @@ COPY (
                             rn.region_name     -- e.g., "England", "Massachusetts"
                         ), ' '
                     ),
-                    x -> x IS NOT NULL AND x != ''
+                    lambda x: x IS NOT NULL AND x != ''
                 )
             ), ' '
         )), '') as search_context

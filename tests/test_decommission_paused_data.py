@@ -1,6 +1,8 @@
 import hashlib
 import json
+import os
 import re
+import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -913,123 +915,99 @@ def test_v1_evidence_writes_pending_pointer_and_completion_marker(tmp_path):
     )
 
 
-def test_workflow_is_manual_dry_by_default_and_serializes_catalog_writes():
-    path = ROOT / ".github/workflows/decommission-paused-data.yml"
-    workflow = yaml.safe_load(path.read_text())
-    assert set(workflow[True]) == {"workflow_dispatch"}
-    inputs = workflow[True]["workflow_dispatch"]["inputs"]
-    assert inputs["dry_run"]["default"] is True
-    assert inputs["confirmation"]["default"] == "PLAN_ONLY"
-    assert inputs["expected_plan_sha256"]["default"] == "PLAN_ONLY"
-    assert workflow["concurrency"]["group"] == "r2-production-catalog"
-    job = workflow["jobs"]["decommission"]
-    assert job["if"] == "github.ref == 'refs/heads/main'"
-    checkout = job["steps"][0]
-    assert checkout["uses"] == (
-        "actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0"
-    )
-    assert checkout["with"]["persist-credentials"] is False
-
-
-def test_one_time_cleanup_has_no_calendar_hold_but_recurring_retention_does():
-    one_time = (ROOT / ".github/workflows/decommission-paused-data.yml").read_text()
-    assert "rollback_hold" not in one_time
-    assert "--now" not in one_time
+def test_recurring_retention_keeps_the_seven_day_predecessor_overlap():
     assert decommission.V1_PREDECESSOR_OVERLAP == timedelta(days=7)
 
 
-def test_workflow_deletes_sequentially_smokes_and_pauses_without_logging_targets():
-    text = (ROOT / ".github/workflows/decommission-paused-data.yml").read_text()
-    steps = yaml.safe_load(text)["jobs"]["decommission"]["steps"]
-    apply = next(
-        step
-        for step in steps
-        if step.get("name")
-        == "Delete one logical copy at a time with production smoke"
+QUIESCENT = ROOT / "scripts" / "assert_v2_producers_quiescent.sh"
+
+
+def _run_quiescent(tmp_path, state_for, active_runs="0", keep_files=()):
+    """Run the producer check against a fake `gh` and a fake checkout."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake_gh = bin_dir / "gh"
+    cases = "\n".join(
+        f'  *"/workflows/{name}") {action} ;;' for name, action in state_for.items()
     )
-    assert "!inputs.dry_run" in re.sub(r"\s+", "", apply["if"])
-    run = apply["run"]
-
-    helper = run[run.index("delete_and_smoke()") : run.index("mapfile -t staging")]
-    assert "verify-prefix-inventory" in helper
-    assert "aws s3 rm" in helper
-    assert "smoke_production_pause.sh" in helper
-    assert "sleep 65" in helper
-    assert helper.index("aws s3 rm") < helper.index("smoke_production_pause.sh") < helper.index("sleep 65")
-    assert 'echo "$target"' not in run
-    assert "s3://$R2_BUCKET/$target" in run  # variable, never expanded in source logs
-
-    order = [
-        "publish-catalog",
-        "sleep 390",
-        "mapfile -t staging",
-        "mapfile -t construction",
-        "mapfile -t slices",
-        "mapfile -t roots",
-        'delete_and_smoke "$(jq -r',
-    ]
-    positions = [run.index(item) for item in order]
-    assert positions == sorted(positions)
-    assert "restore-catalog" in run
-    assert "verify-prefix-remainder" in run
-    assert 'if [ "$RESUME" = true ]' in run
-    assert ".construction_data_prefixes[]" in run
-    assert ".staging_data_prefixes[]" in run
-    assert "verify-preserved-evidence" in run
-    assert "construction_evidence_prefixes" in run
-
-
-def test_workflow_preflight_checks_paused_producers_and_private_v2_chain():
-    workflow = yaml.safe_load(
-        (ROOT / ".github/workflows/decommission-paused-data.yml").read_text()
+    fake_gh.write_text(
+        "#!/usr/bin/env bash\n"
+        'url=""\n'
+        'for arg in "$@"; do case "$arg" in repos/*) url="$arg" ;; esac; done\n'
+        'case "$url" in\n'
+        f'  */runs) echo {active_runs} ;;\n'
+        f"{cases}\n"
+        "  *) echo disabled_manually ;;\n"
+        "esac\n"
     )
-    steps = workflow["jobs"]["decommission"]["steps"]
-    disabled = next(
-        step for step in steps if step.get("name", "").startswith("Assert producers")
-    )["run"]
-    for filename in (
-        "construction-v1.yml",
-        "reverse-v2.yml",
-        "promote-v2-release.yml",
-        "retire-build-scratch.yml",
-        "r2-cleanup.yml",
-    ):
-        assert filename in disabled
-
-    plan = next(
-        step for step in steps if step.get("name") == "Build the private fail-closed deletion plan"
-    )["run"]
-    assert "v2/catalog.json" in plan
-    assert "v2-releases-dir" in plan
-    assert "--full-listing" in plan
-    assert "--inventory-output" in plan
-    assert "RUNNER_TEMP" in plan
-    assert "sha256sum" in plan
-    assert "Reviewed cleanup plan SHA-256" in plan
-    assert "EXPECTED_PLAN_SHA256" in plan
-    assert "differs from the reviewed dry-run plan" in plan
-    assert "upload-artifact" not in json.dumps(workflow)
-
-    disabled = next(
-        step for step in steps if step.get("name", "").startswith("Assert producers")
-    )["run"]
-    apply = next(
-        step
-        for step in steps
-        if step.get("name")
-        == "Delete one logical copy at a time with production smoke"
+    fake_gh.chmod(0o755)
+    checkout = tmp_path / "checkout"
+    workflows = checkout / ".github" / "workflows"
+    workflows.mkdir(parents=True)
+    for name in keep_files:
+        (workflows / name).write_text("on: workflow_dispatch\n")
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "GITHUB_REPOSITORY": "owner/repo",
+        "GH_TOKEN": "unused",
+    }
+    return subprocess.run(
+        ["bash", str(QUIESCENT), " (test)"],
+        cwd=checkout,
+        env=env,
+        capture_output=True,
+        text=True,
     )
-    for state in ("queued", "in_progress", "waiting", "requested", "pending"):
-        assert state in disabled
-        assert state in apply["run"]
-    assert "backup-evidence" in apply["run"]
-    plan = next(
-        step for step in steps if step.get("name") == "Build the private fail-closed deletion plan"
-    )["run"]
-    assert "validate-paused-resume" in plan
-    assert "backups/paused-data-decommission/$EXPECTED_PLAN_SHA256" in plan
-    assert "$evidence_root/manifest.json" in plan
-    assert '--manifest "$WORK/manifest.json"' in plan
+
+
+def test_quiescence_accepts_removed_producers_deleted_disabled_or_unknown(tmp_path):
+    result = _run_quiescent(
+        tmp_path,
+        {
+            "construction-v1.yml": "echo deleted",
+            "reverse-v2.yml": "echo disabled_manually",
+            "promote-v2-release.yml": "echo 'gh: Not Found (HTTP 404)' >&2; exit 1",
+        },
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_quiescence_refuses_a_removed_producer_that_github_reports_active(tmp_path):
+    result = _run_quiescent(tmp_path, {"reverse-v2.yml": "echo active"})
+    assert result.returncode == 1
+    assert "not deleted or disabled (test)" in result.stdout
+
+
+def test_quiescence_refuses_an_unreadable_state(tmp_path):
+    result = _run_quiescent(
+        tmp_path,
+        {"reverse-v2.yml": "echo 'gh: Server Error (HTTP 502)' >&2; exit 1"},
+    )
+    assert result.returncode == 1
+    assert "Could not read" in result.stdout
+
+
+def test_quiescence_requires_disabled_state_while_the_file_exists(tmp_path):
+    result = _run_quiescent(
+        tmp_path,
+        {"construction-v1.yml": "echo deleted"},
+        keep_files=("construction-v1.yml",),
+    )
+    assert result.returncode == 1
+    assert "is enabled (test)" in result.stdout
+
+
+def test_quiescence_refuses_any_active_producer_run(tmp_path):
+    result = _run_quiescent(tmp_path, {}, active_runs="1")
+    assert result.returncode == 1
+    assert "has an active run (test)" in result.stdout
+
+
+def test_recurring_retention_runs_the_shared_quiescence_check_twice():
+    text = (ROOT / ".github/workflows/retain-one-v1-copy.yml").read_text()
+    assert text.count("scripts/assert_v2_producers_quiescent.sh") == 2
+    assert 'assert_v2_producers_quiescent.sh " after planning"' in text
 
 
 def test_smoke_contract_covers_every_supported_and_paused_route():

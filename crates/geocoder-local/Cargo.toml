@@ -9,7 +9,6 @@ publish = false
 [dependencies]
 futures-executor = "0.3"
 geocoder-proto = { path = "../geocoder-proto" }
-geocoder-worker = { path = "../geocoder-worker" }
 serde_json = { workspace = true }
 tiny_http = "0.12"
 url = "2"

@@ -56,34 +56,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          for workflow in \
-            construction-v1.yml \
-            reverse-v2.yml \
-            promote-v2-release.yml \
-            preview-v2-candidate.yml \
-            build-places-region.yml \
-            rehearse-address-r2-map-reduce.yml \
-            release-slice-families.yml \
-            usa-scale-signal.yml \
-            hosted-rowgroup-data-spike.yml \
-            reverse-address-probe.yml
-          do
-            state=$(gh api \
-              "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow" --jq .state)
-            [ "$state" = disabled_manually ] || {
-              echo "::error::A paused v2 producer is enabled."
-              exit 1
-            }
-            for run_state in queued in_progress waiting requested pending; do
-              active=$(gh api --method GET \
-                "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs" \
-                -f status="$run_state" -f per_page=1 --jq .total_count)
-              [ "$active" = 0 ] || {
-                echo "::error::A paused v2 producer has an active run."
-                exit 1
-              }
-            done
-          done
+          bash scripts/assert_v2_producers_quiescent.sh ""
 
       - name: Refuse retention while the v2 rollback graph exists
         id: v2
@@ -283,34 +256,7 @@ jobs:
           work="$RUNNER_TEMP/single-v1-retention"
           endpoint="https://$CLOUDFLARE_ACCOUNT_ID.r2.cloudflarestorage.com"
 
-          for workflow in \
-            construction-v1.yml \
-            reverse-v2.yml \
-            promote-v2-release.yml \
-            preview-v2-candidate.yml \
-            build-places-region.yml \
-            rehearse-address-r2-map-reduce.yml \
-            release-slice-families.yml \
-            usa-scale-signal.yml \
-            hosted-rowgroup-data-spike.yml \
-            reverse-address-probe.yml
-          do
-            state=$(gh api \
-              "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow" --jq .state)
-            [ "$state" = disabled_manually ] || {
-              echo "::error::A paused v2 producer was enabled after planning."
-              exit 1
-            }
-            for run_state in queued in_progress waiting requested pending; do
-              active=$(gh api --method GET \
-                "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs" \
-                -f status="$run_state" -f per_page=1 --jq .total_count)
-              [ "$active" = 0 ] || {
-                echo "::error::A paused v2 producer became active after planning."
-                exit 1
-              }
-            done
-          done
+          bash scripts/assert_v2_producers_quiescent.sh " after planning"
           v2_count=$(aws s3api list-objects-v2 --bucket "$R2_BUCKET" \
             --prefix v2/ --max-keys 1 --query KeyCount --output text \
             --endpoint-url "$endpoint" --region auto)

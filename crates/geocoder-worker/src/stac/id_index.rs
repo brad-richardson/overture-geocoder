@@ -431,15 +431,6 @@ impl ShardLoader {
         })
     }
 
-    /// Look up an ID in the core release selected by the atomic v2 manifest.
-    pub(crate) async fn lookup_id_version(
-        &self,
-        version: &str,
-        gers_id: &str,
-    ) -> Result<IdSearchResult> {
-        self.try_lookup_id(version, gers_id).await
-    }
-
     /// Attempt ID lookup against a specific version using range reads.
     ///
     /// Instead of fetching the entire parquet shard (~28 MB for prefix-len 3),
@@ -504,7 +495,7 @@ impl ShardLoader {
         if let Some(footer_size) = footer_retry {
             // Footer larger than the default suffix window: re-read with the
             // exact size (cached under a size-specific key).
-            geo_log!(
+            console_log!(
                 "Footer {}B exceeds {}B window for {}, re-reading",
                 footer_size,
                 tail_bytes.len(),
@@ -583,7 +574,7 @@ impl ShardLoader {
         }
         let rg_length = rg_end - rg_start;
 
-        geo_log!(
+        console_log!(
             "ID lookup: shard={} file={}B rg={}/{} range={}..{} ({}B)",
             prefix,
             file_size,
@@ -661,7 +652,7 @@ impl ShardLoader {
                             &dictionary,
                         ),
                         Err(error) => {
-                            geo_log!(
+                            console_log!(
                                 "ID locator unavailable for {}: {:?}; returning legacy bbox",
                                 gers_id,
                                 error
@@ -765,7 +756,10 @@ impl ShardLoader {
                 key
             )));
         }
-        let actual_sha256 = format!("{:x}", Sha256::digest(text.as_bytes()));
+        let actual_sha256: String = Sha256::digest(text.as_bytes())
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
         if actual_sha256 != reference.sha256 {
             return Err(Error::RustError(format!(
                 "ID locator dictionary checksum mismatch for {}",

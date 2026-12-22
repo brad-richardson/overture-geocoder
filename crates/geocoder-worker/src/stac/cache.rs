@@ -5,38 +5,10 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use bytes::Bytes;
-#[cfg(target_arch = "wasm32")]
-use futures::StreamExt;
 use geocoder_core::Database;
-#[cfg(target_arch = "wasm32")]
-use sha2::{Digest, Sha256};
 use worker::*;
 
-use crate::address_pages::{
-    decode_useful_gzip_range_measured, parse_address_index, parse_useful_gzip_header,
-    AddressPageRecord, MAX_INDEX_BYTES, MAX_STORED_PAGE_RANGE,
-};
-use crate::range_reader::RangeReader;
-
 use super::{not_found, ShardLoader};
-
-pub(crate) struct CacheRangeRead {
-    pub bytes: Bytes,
-    pub cache_hit: bool,
-}
-
-pub(crate) fn validate_at_most_prefix_length(actual: usize, max_bytes: usize) -> Result<()> {
-    if max_bytes == 0 || actual > max_bytes {
-        return Err(Error::RustError(
-            "Prefix response exceeds requested hard cap".into(),
-        ));
-    }
-    Ok(())
-}
-
-pub(crate) struct AddressPageLookup {
-    pub records: Vec<AddressPageRecord>,
-}
 
 // Cache TTLs for different resource types
 pub(crate) const CATALOG_CACHE_TTL: u64 = 300; // 5 minutes - need fresh version pointers
@@ -52,17 +24,21 @@ pub(crate) const IMMUTABLE_CACHE_TTL: u64 = 7 * 24 * 3600;
 pub(crate) const ID_INDEX_CACHE_TTL: u64 = 3600;
 
 // Cache key prefix (uses custom domain for Cache API to work)
-#[cfg(target_arch = "wasm32")]
 const CACHE_PREFIX: &str = "https://geocoder.bradr.dev/__cache/";
 
-#[cfg(target_arch = "wasm32")]
 const NEGATIVE_CACHE_TTL: u64 = 30; // 30 seconds - avoids hammering R2 for missing objects
 
 // Isolate-level (in-memory) cache limits. Workers isolates persist across
 // requests; keeping deserialized shard databases in memory lets warm
 // requests skip the Cache API round trip and the SQLite deserialize copy.
+//
+// The byte budget is the real memory bound (isolates have 128 MB, and wasm
+// linear memory never shrinks, so it is kept well under half). The entry cap
+// only stops the Vec scans from growing: most country shards are 0.1-2 MB, so
+// the old cap of 4 evicted long before the byte budget mattered, and a single
+// search touches HEAD plus one or two country shards.
 const DB_CACHE_MAX_BYTES: usize = 48 * 1024 * 1024;
-const DB_CACHE_MAX_ENTRIES: usize = 4;
+const DB_CACHE_MAX_ENTRIES: usize = 32;
 // Catalog/collection JSON memo TTL. Short: this bounds how stale the
 // version pointer can be within one isolate.
 pub(crate) const TEXT_MEMO_TTL_MS: u64 = 60_000;
@@ -88,54 +64,6 @@ thread_local! {
 }
 
 impl ShardLoader {
-    #[cfg(target_arch = "wasm32")]
-    /// Stream an immutable object through SHA-256 without retaining its body.
-    /// Used only during cold v2 release admission for identities explicitly
-    /// pinned by the release manifest.
-    pub(crate) async fn immutable_object_identity(
-        &self,
-        key: &str,
-        max_bytes: u64,
-    ) -> Result<(u64, String)> {
-        let object = self
-            .bucket
-            .get(key)
-            .execute()
-            .await?
-            .ok_or_else(|| not_found(key))?;
-        let declared_size = object.size();
-        if declared_size == 0 || declared_size > max_bytes {
-            return Err(Error::RustError(format!(
-                "Immutable object {key} is outside its identity-stream size cap"
-            )));
-        }
-        let body = object
-            .body()
-            .ok_or_else(|| Error::RustError(format!("Immutable object {key} has no body")))?;
-        let mut stream = body.stream()?;
-        let mut actual_size = 0_u64;
-        let mut hasher = Sha256::new();
-        while let Some(chunk) = stream.next().await {
-            let chunk = chunk?;
-            actual_size = actual_size
-                .checked_add(chunk.len() as u64)
-                .ok_or_else(|| Error::RustError("Immutable object size overflow".into()))?;
-            if actual_size > max_bytes {
-                return Err(Error::RustError(format!(
-                    "Immutable object {key} streamed beyond its identity cap"
-                )));
-            }
-            hasher.update(&chunk);
-        }
-        if actual_size != declared_size {
-            return Err(Error::RustError(format!(
-                "Immutable object {key} streamed size differs from R2 metadata"
-            )));
-        }
-        Ok((actual_size, format!("{:x}", hasher.finalize())))
-    }
-
-    #[cfg(target_arch = "wasm32")]
     /// Write bytes to the edge cache, off the critical path via `waitUntil`
     /// when an execution context is available (best effort either way;
     /// inline await otherwise). Takes `Bytes` so the caller only pays a
@@ -153,7 +81,7 @@ impl ShardLoader {
             }
             .await;
             if let Err(e) = result {
-                geo_log!("Cache PUT failed for {}: {:?}", cache_key, e);
+                console_log!("Cache PUT failed for {}: {:?}", cache_key, e);
             }
         };
         match &self.ctx {
@@ -162,7 +90,6 @@ impl ShardLoader {
         }
     }
 
-    #[cfg(target_arch = "wasm32")]
     /// Fetch from R2 with edge caching via Cache API.
     ///
     /// Caches both positive results (with the caller's TTL) and negative results
@@ -176,14 +103,16 @@ impl ShardLoader {
             let bytes = response.bytes().await?;
             // Empty body is our negative-cache sentinel (real R2 objects are never empty)
             if bytes.is_empty() {
-                geo_log!("Cache HIT (negative): {}", key);
+                console_log!("Cache HIT (negative): {}", key);
+                self.metrics.edge_hit(0);
                 return Ok(None);
             }
-            geo_log!("Cache HIT: {}", key);
+            console_log!("Cache HIT: {}", key);
+            self.metrics.edge_hit(bytes.len());
             return Ok(Some(Bytes::from(bytes)));
         }
 
-        geo_log!("Cache MISS: {}", key);
+        console_log!("Cache MISS: {}", key);
 
         // Fetch from R2
         let obj = self.bucket.get(key).execute().await?;
@@ -194,10 +123,12 @@ impl ShardLoader {
             // Bytes: the cache write below only bumps a refcount here; the
             // multi-MB body copy happens inside the deferred future.
             let bytes = Bytes::from(body.bytes().await?);
+            self.metrics.r2_read(bytes.len());
             self.cache_put_bytes_background(cache_key, bytes.clone(), ttl)
                 .await;
             return Ok(Some(bytes));
         }
+        self.metrics.r2_read(0);
 
         // Cache the negative result (empty body sentinel) with a short TTL to avoid
         // repeated R2 GETs for objects that don't exist yet during deployments
@@ -216,38 +147,12 @@ impl ShardLoader {
         offset: u64,
         length: u64,
     ) -> Result<Option<Bytes>> {
-        Ok(self
-            .cached_range_read_measured(key, offset, length)
-            .await?
-            .map(|read| read.bytes))
-    }
-
-    pub(crate) async fn cached_range_read_measured(
-        &self,
-        key: &str,
-        offset: u64,
-        length: u64,
-    ) -> Result<Option<CacheRangeRead>> {
-        self.cached_range_read_measured_with_ttl(key, offset, length, ID_INDEX_CACHE_TTL)
-            .await
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    /// Range-read one immutable or mutable object with the caller's cache TTL.
-    /// The legacy wrapper above keeps the ID-index TTL; construction artifacts
-    /// use the seven-day immutable TTL without cloning this range/cache path.
-    pub(crate) async fn cached_range_read_measured_with_ttl(
-        &self,
-        key: &str,
-        offset: u64,
-        length: u64,
-        ttl: u64,
-    ) -> Result<Option<CacheRangeRead>> {
         let cache_key = format!("{}{}__r{}-{}", CACHE_PREFIX, key, offset, length);
 
         let request = Request::new(&cache_key, Method::Get)?;
         if let Some(mut response) = self.cache.get(&request, false).await? {
             let bytes = response.bytes().await?;
+            self.metrics.edge_hit(bytes.len());
             if bytes.is_empty() {
                 return Ok(None);
             }
@@ -256,11 +161,8 @@ impl ShardLoader {
                     "Cached range length differs from requested extent".into(),
                 ));
             }
-            geo_log!("Cache HIT range: {} ({}..{})", key, offset, offset + length);
-            return Ok(Some(CacheRangeRead {
-                bytes: Bytes::from(bytes),
-                cache_hit: true,
-            }));
+            console_log!("Cache HIT range: {} ({}..{})", key, offset, offset + length);
+            return Ok(Some(Bytes::from(bytes)));
         }
 
         let obj = self
@@ -270,6 +172,7 @@ impl ShardLoader {
             .execute()
             .await?;
         let Some(obj) = obj else {
+            self.metrics.r2_read(0);
             self.cache_put_bytes_background(cache_key, Bytes::new(), NEGATIVE_CACHE_TTL)
                 .await;
             return Ok(None);
@@ -278,201 +181,23 @@ impl ShardLoader {
             .body()
             .ok_or_else(|| Error::RustError("Empty range body".into()))?;
         let bytes = Bytes::from(body.bytes().await?);
+        self.metrics.r2_read(bytes.len());
         if bytes.len() as u64 != length {
             return Err(Error::RustError(
                 "R2 range length differs from requested extent".into(),
             ));
         }
-        self.cache_put_bytes_background(cache_key, bytes.clone(), ttl)
+        self.cache_put_bytes_background(cache_key, bytes.clone(), ID_INDEX_CACHE_TTL)
             .await;
 
-        Ok(Some(CacheRangeRead {
-            bytes,
-            cache_hit: false,
-        }))
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    /// Read at most `max_bytes` from the start of an object and only cache the
-    /// result after proving the object did not fill a `max + 1` sentinel range.
-    /// This prevents a corrupt index from being fully materialized by
-    /// `cached_get` before its size cap can be checked.
-    pub(crate) async fn cached_bounded_prefix_read_measured(
-        &self,
-        key: &str,
-        max_bytes: usize,
-        ttl: u64,
-    ) -> Result<Option<CacheRangeRead>> {
-        let sentinel_length = max_bytes
-            .checked_add(1)
-            .ok_or_else(|| Error::RustError("Bounded prefix length overflow".into()))?;
-        let cache_key = format!("{}{}__bounded-prefix-{}", CACHE_PREFIX, key, max_bytes);
-        let request = Request::new(&cache_key, Method::Get)?;
-        if let Some(mut response) = self.cache.get(&request, false).await? {
-            let bytes = response.bytes().await?;
-            if bytes.is_empty() {
-                return Ok(None);
-            }
-            if bytes.len() > max_bytes {
-                return Err(Error::RustError("Cached bounded prefix exceeds cap".into()));
-            }
-            return Ok(Some(CacheRangeRead {
-                bytes: Bytes::from(bytes),
-                cache_hit: true,
-            }));
-        }
-        let obj = self
-            .bucket
-            .get(key)
-            .range(worker::Range::OffsetWithLength {
-                offset: 0,
-                length: sentinel_length as u64,
-            })
-            .execute()
-            .await?;
-        let Some(obj) = obj else {
-            self.cache_put_bytes_background(cache_key, Bytes::new(), NEGATIVE_CACHE_TTL)
-                .await;
-            return Ok(None);
-        };
-        let body = obj
-            .body()
-            .ok_or_else(|| Error::RustError("Empty bounded-prefix body".into()))?;
-        let bytes = Bytes::from(body.bytes().await?);
-        if bytes.len() > max_bytes {
-            return Err(Error::RustError(format!(
-                "R2 object {} exceeds bounded prefix cap",
-                key
-            )));
-        }
-        self.cache_put_bytes_background(cache_key, bytes.clone(), ttl)
-            .await;
-        Ok(Some(CacheRangeRead {
-            bytes,
-            cache_hit: false,
-        }))
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    /// Read up to `max_bytes` from the start of an object. Unlike the bounded
-    /// whole-object helper above, a short response at EOF is valid: callers use
-    /// this only for a fixed-size envelope/header prefix of a possibly larger
-    /// object. Both cache hits and R2 responses are checked before acceptance.
-    pub(crate) async fn cached_at_most_prefix_read_measured(
-        &self,
-        key: &str,
-        max_bytes: usize,
-        ttl: u64,
-    ) -> Result<Option<CacheRangeRead>> {
-        validate_at_most_prefix_length(0, max_bytes)?;
-        let cache_key = format!("{}{}__at-most-prefix-{}", CACHE_PREFIX, key, max_bytes);
-        let request = Request::new(&cache_key, Method::Get)?;
-        if let Some(mut response) = self.cache.get(&request, false).await? {
-            let bytes = response.bytes().await?;
-            if bytes.is_empty() {
-                return Ok(None);
-            }
-            validate_at_most_prefix_length(bytes.len(), max_bytes)?;
-            return Ok(Some(CacheRangeRead {
-                bytes: Bytes::from(bytes),
-                cache_hit: true,
-            }));
-        }
-        let obj = self
-            .bucket
-            .get(key)
-            .range(worker::Range::OffsetWithLength {
-                offset: 0,
-                length: max_bytes as u64,
-            })
-            .execute()
-            .await?;
-        let Some(obj) = obj else {
-            self.cache_put_bytes_background(cache_key, Bytes::new(), NEGATIVE_CACHE_TTL)
-                .await;
-            return Ok(None);
-        };
-        let body = obj
-            .body()
-            .ok_or_else(|| Error::RustError("Empty prefix body".into()))?;
-        let bytes = Bytes::from(body.bytes().await?);
-        if bytes.is_empty() {
-            return Err(Error::RustError("R2 prefix body is empty".into()));
-        }
-        validate_at_most_prefix_length(bytes.len(), max_bytes)?;
-        self.cache_put_bytes_background(cache_key, bytes.clone(), ttl)
-            .await;
-        Ok(Some(CacheRangeRead {
-            bytes,
-            cache_hit: false,
-        }))
-    }
-
-    /// Exact-address storage read path used by unified `/v2/forward`.
-    ///
-    /// The caller supplies immutable versioned object keys and an already
-    /// normalized eight-field address key. The small side index is edge-cached,
-    /// then exactly one group-aligned gzip page is range-read and decoded under
-    /// the hard limits in `address_pages`. Every candidate that carries the
-    /// exact key is returned in producer order; the caller applies the response
-    /// candidate cap.
-    pub(crate) async fn lookup_address_page(
-        &self,
-        index_key: &str,
-        data_key: &str,
-        lookup_key: &[String; 8],
-    ) -> Result<AddressPageLookup> {
-        use geocoder_core::pages::ByteRange;
-
-        let mut index_reader = RangeReader::new(self, index_key);
-        let index_bytes = index_reader
-            .bounded_prefix(MAX_INDEX_BYTES, IMMUTABLE_CACHE_TTL)
-            .await?
-            .ok_or_else(|| not_found(index_key))?;
-        let index = parse_address_index(&index_bytes)
-            .map_err(|error| Error::RustError(format!("Invalid address page index: {error}")))?;
-        let Some(extent) = index.find(lookup_key).copied() else {
-            return Ok(AddressPageLookup {
-                records: Vec::new(),
-            });
-        };
-
-        // Validate the object envelope independently from the index. A 4 KiB
-        // immutable range is enough for the producer's capped JSON header and
-        // is edge-cached separately from candidate pages.
-        let mut data_reader = RangeReader::new(self, data_key);
-        let header = data_reader
-            .at_most_prefix(4096, IMMUTABLE_CACHE_TTL)
-            .await?
-            .ok_or_else(|| not_found(data_key))?;
-        parse_useful_gzip_header(&header)
-            .map_err(|error| Error::RustError(format!("Invalid address page data: {error}")))?;
-
-        // Route the candidate page through the shared coalescing planner. Today
-        // this is one want -> one range read; the same primitive serves the
-        // Places compact shard's future multi-span lexicon/postings reads.
-        let want = ByteRange {
-            offset: extent.offset,
-            length: extent.length,
-        };
-        let page = data_reader
-            .coalesced(&[want], 0, MAX_STORED_PAGE_RANGE)
-            .await?
-            .into_iter()
-            .next()
-            .ok_or_else(|| Error::RustError("Address range plan returned no page".into()))?;
-        let decode = decode_useful_gzip_range_measured(&page, extent.rows, lookup_key)
-            .map_err(|error| Error::RustError(format!("Invalid address page: {error}")))?;
-        Ok(AddressPageLookup {
-            records: decode.records,
-        })
+        Ok(Some(bytes))
     }
 
     /// Fetch small JSON text with an isolate-level memo in front of the edge
     /// cache. Saves a Cache API round trip per request for catalog/collection
     /// metadata; the memo TTL bounds staleness within an isolate.
     pub(crate) async fn memoized_get_text(&self, key: &str, ttl: u64) -> Result<Option<String>> {
-        let now = crate::now_millis();
+        let now = Date::now().as_millis();
         let memoized = TEXT_MEMO.with(|memo| {
             memo.borrow()
                 .get(key)
@@ -495,63 +220,6 @@ impl ShardLoader {
         Ok(text)
     }
 
-    /// Fetch a UTF-8 control document without ever materializing an object
-    /// larger than `max_bytes`. This is the safe path for mutable discovery
-    /// roots and large family routing manifests: the `max + 1` R2 range proves
-    /// EOF before the body is admitted to the edge or isolate cache.
-    pub(crate) async fn memoized_get_bounded_text(
-        &self,
-        key: &str,
-        max_bytes: usize,
-        ttl: u64,
-    ) -> Result<Option<String>> {
-        let now = crate::now_millis();
-        let memoized = TEXT_MEMO.with(|memo| {
-            memo.borrow()
-                .get(key)
-                .filter(|(_, expires)| *expires > now)
-                .map(|(text, _)| text.clone())
-        });
-        if let Some(text) = memoized {
-            if text.as_ref().is_some_and(|value| value.len() > max_bytes) {
-                return Err(Error::RustError(format!(
-                    "Control document {key} exceeds its hard cap"
-                )));
-            }
-            return Ok(text);
-        }
-
-        let text = match self
-            .cached_bounded_prefix_read_measured(key, max_bytes, ttl)
-            .await?
-        {
-            Some(read) => Some(
-                std::str::from_utf8(&read.bytes)
-                    .map_err(|error| Error::RustError(format!("Invalid UTF-8: {error}")))?
-                    .to_owned(),
-            ),
-            None => None,
-        };
-        TEXT_MEMO.with(|memo| {
-            let mut memo = memo.borrow_mut();
-            let incoming_bytes = text.as_ref().map_or(0, String::len);
-            if incoming_bytes <= TEXT_MEMO_MAX_BYTES {
-                bound_text_memo(&mut memo, key, now, incoming_bytes);
-                memo.insert(key.to_string(), (text.clone(), now + TEXT_MEMO_TTL_MS));
-            }
-        });
-        Ok(text)
-    }
-
-    /// Drop one isolate-level text immediately after a caller has converted it
-    /// into a bounded parsed representation. Large address routing documents
-    /// must not remain retained alongside that representation.
-    pub(crate) fn forget_memoized_text(&self, key: &str) {
-        TEXT_MEMO.with(|memo| {
-            forget_text_memo(&mut memo.borrow_mut(), key);
-        });
-    }
-
     /// Fetch text from R2 with caching.
     pub(crate) async fn cached_get_text(&self, key: &str, ttl: u64) -> Result<Option<String>> {
         match self.cached_get(key, ttl).await? {
@@ -564,7 +232,6 @@ impl ShardLoader {
         }
     }
 
-    #[cfg(target_arch = "wasm32")]
     /// Fetch parquet suffix (footer) from R2 with edge caching.
     ///
     /// Returns (file_size, tail_bytes) on success, None if the object doesn't exist.
@@ -582,19 +249,20 @@ impl ShardLoader {
         let request = Request::new(&cache_key, Method::Get)?;
         if let Some(mut response) = self.cache.get(&request, false).await? {
             let bytes = response.bytes().await?;
+            self.metrics.edge_hit(bytes.len());
             if bytes.is_empty() {
-                geo_log!("Cache HIT (negative suffix): {}", key);
+                console_log!("Cache HIT (negative suffix): {}", key);
                 return Ok(None);
             }
             if bytes.len() > 8 {
                 let file_size = u64::from_le_bytes(bytes[..8].try_into().unwrap());
                 let tail_bytes = Bytes::from(bytes[8..].to_vec());
-                geo_log!("Cache HIT suffix: {} ({}B)", key, tail_bytes.len());
+                console_log!("Cache HIT suffix: {} ({}B)", key, tail_bytes.len());
                 return Ok(Some((file_size, tail_bytes)));
             }
         }
 
-        geo_log!("Cache MISS suffix: {}", key);
+        console_log!("Cache MISS suffix: {}", key);
 
         // Fetch suffix from R2
         let obj = self
@@ -609,6 +277,7 @@ impl ShardLoader {
             Some(o) => o,
             None => {
                 // Negative cache
+                self.metrics.r2_read(0);
                 self.cache_put_bytes_background(cache_key, Bytes::new(), NEGATIVE_CACHE_TTL)
                     .await;
                 return Ok(None);
@@ -619,6 +288,7 @@ impl ShardLoader {
             .body()
             .ok_or_else(|| Error::RustError("Empty body on suffix read".into()))?;
         let tail_bytes = Bytes::from(body.bytes().await?);
+        self.metrics.r2_read(tail_bytes.len());
 
         // Store in cache: 8 bytes file_size + suffix bytes
         let mut cache_bytes = Vec::with_capacity(8 + tail_bytes.len());
@@ -647,7 +317,8 @@ impl ShardLoader {
                 })
         });
         if let Some((db, size)) = cached {
-            geo_log!("DB cache HIT: {}", shard_key);
+            console_log!("DB cache HIT: {}", shard_key);
+            self.metrics.db_cache_hit();
             return Ok((db, size));
         }
 
@@ -664,6 +335,7 @@ impl ShardLoader {
             ))
         })?);
         drop(shard_bytes);
+        self.metrics.db_loaded(size);
 
         DB_CACHE.with(|c| {
             let mut cache = c.borrow_mut();
@@ -678,7 +350,7 @@ impl ShardLoader {
                         || cache.iter().map(|(_, _, s)| *s).sum::<usize>() > DB_CACHE_MAX_BYTES)
                 {
                     let (evicted, _, _) = cache.remove(0);
-                    geo_log!("DB cache evict: {}", evicted);
+                    console_log!("DB cache evict: {}", evicted);
                 }
             }
         });
@@ -722,30 +394,14 @@ fn bound_text_memo(
     }
 }
 
-fn forget_text_memo(memo: &mut HashMap<String, (Option<String>, u64)>, key: &str) {
-    memo.remove(key);
-}
-
 #[cfg(test)]
-mod address_prefix_tests {
+mod tests {
     use std::collections::HashMap;
 
     use super::{
-        bound_text_memo, db_cacheable, forget_text_memo, validate_at_most_prefix_length,
-        DB_CACHE_MAX_BYTES, TEXT_MEMO_MAX_BYTES, TEXT_MEMO_MAX_ENTRIES,
+        bound_text_memo, db_cacheable, DB_CACHE_MAX_BYTES, TEXT_MEMO_MAX_BYTES,
+        TEXT_MEMO_MAX_ENTRIES,
     };
-
-    #[test]
-    fn at_most_prefix_accepts_short_eof_and_exact_cap() {
-        assert!(validate_at_most_prefix_length(985, 4096).is_ok());
-        assert!(validate_at_most_prefix_length(4096, 4096).is_ok());
-    }
-
-    #[test]
-    fn at_most_prefix_rejects_overflow_and_zero_cap() {
-        assert!(validate_at_most_prefix_length(4097, 4096).is_err());
-        assert!(validate_at_most_prefix_length(0, 0).is_err());
-    }
 
     #[test]
     fn text_memo_is_strictly_bounded_after_expiry_cleanup() {
@@ -786,13 +442,6 @@ mod address_prefix_tests {
                 .sum::<usize>(),
             TEXT_MEMO_MAX_BYTES
         );
-    }
-
-    #[test]
-    fn parsed_document_can_evict_its_raw_text_immediately() {
-        let mut memo = HashMap::from([("address.json".into(), (Some("raw".into()), 100))]);
-        forget_text_memo(&mut memo, "address.json");
-        assert!(memo.is_empty());
     }
 
     #[test]

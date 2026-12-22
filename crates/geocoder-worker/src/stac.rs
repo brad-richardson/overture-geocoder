@@ -12,9 +12,10 @@ use std::rc::Rc;
 
 use worker::*;
 
+use crate::telemetry::RequestMetrics;
+use crate::RequestState;
+
 pub(crate) mod cache;
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) mod cache_native;
 pub(crate) mod catalog;
 pub(crate) mod forward;
 pub(crate) mod id_index;
@@ -35,7 +36,6 @@ pub(crate) fn not_found(what: impl std::fmt::Display) -> Error {
 }
 
 /// Loads and caches shards from R2 with edge caching via Cache API.
-#[cfg(target_arch = "wasm32")]
 pub struct ShardLoader {
     bucket: Bucket,
     cache: Cache,
@@ -43,15 +43,13 @@ pub struct ShardLoader {
     /// explicitly smoke-scoped override lets preview Workers exercise an
     /// isolated fixed-prefix catalog without making it discoverable live.
     catalog_key: String,
-    /// Unified v2 catalog object. Production is fixed at `v2/catalog.json`;
-    /// preview Workers may use one guarded, run-scoped smoke catalog.
-    v2_catalog_key: String,
     /// Execution context for background cache writes via waitUntil.
     /// When absent, cache writes happen inline (slower, but correct).
     ctx: Option<Rc<Context>>,
+    /// Per-request cache/R2 counters for privacy-preserving telemetry.
+    metrics: Rc<RequestMetrics>,
 }
 
-#[cfg(target_arch = "wasm32")]
 impl ShardLoader {
     pub fn new(env: &Env) -> Result<Self> {
         let bucket = env.bucket("SHARDS_BUCKET")?;
@@ -64,63 +62,21 @@ impl ShardLoader {
         let catalog_key =
             catalog::resolve_catalog_key(environment.as_deref(), override_key.as_deref())
                 .map_err(Error::RustError)?;
-        let v2_override_key = env
-            .var("V2_CATALOG_KEY_OVERRIDE")
-            .ok()
-            .map(|value| value.to_string());
-        let v2_catalog_key =
-            catalog::resolve_v2_catalog_key(environment.as_deref(), v2_override_key.as_deref())
-                .map_err(Error::RustError)?;
         Ok(Self {
             bucket,
             cache,
             catalog_key,
-            v2_catalog_key,
             ctx: None,
+            metrics: Rc::default(),
         })
     }
 
     /// Create a loader that performs cache writes in the background via
     /// `waitUntil`, keeping multi-MB cache.put calls off the critical path.
-    pub fn with_context(env: &Env, ctx: Rc<Context>) -> Result<Self> {
+    pub fn with_context(env: &Env, state: RequestState) -> Result<Self> {
         let mut loader = Self::new(env)?;
-        loader.ctx = Some(ctx);
+        loader.ctx = Some(state.ctx);
+        loader.metrics = state.metrics;
         Ok(loader)
-    }
-}
-
-/// Native stand-in: the same read API served from a directory whose layout
-/// mirrors the bucket's object keys. No edge cache; see `cache_native`.
-#[cfg(not(target_arch = "wasm32"))]
-pub struct ShardLoader {
-    pub(crate) local_root: std::path::PathBuf,
-    catalog_key: String,
-    v2_catalog_key: String,
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-impl ShardLoader {
-    pub fn new(_env: &Env) -> Result<Self> {
-        Err(Error::RustError(
-            "the Workers shard loader is unavailable in native builds".into(),
-        ))
-    }
-
-    pub fn with_context(env: &Env, _ctx: Rc<Context>) -> Result<Self> {
-        Self::new(env)
-    }
-
-    pub(crate) fn local(root: std::path::PathBuf) -> Self {
-        Self {
-            local_root: root,
-            catalog_key: "catalog.json".into(),
-            v2_catalog_key: "v2/catalog.json".into(),
-        }
-    }
-}
-
-impl ShardLoader {
-    pub(crate) fn v2_catalog_key(&self) -> &str {
-        &self.v2_catalog_key
     }
 }
