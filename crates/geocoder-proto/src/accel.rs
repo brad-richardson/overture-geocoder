@@ -47,6 +47,57 @@ fn io<T>(result: std::io::Result<T>, what: &str) -> Result<T, String> {
     result.map_err(|error| format!("{what}: {error}"))
 }
 
+/// Writes `pointers.bin` and `pointers.idx`: for every address street, where
+/// its house numbers are, keyed by record number. Returns the row count.
+pub fn write_pointers(dir: &Path) -> Result<u64, String> {
+    use crate::search::{POINTER_PAGE_ROWS, POINTER_ROW};
+    let file = io(File::open(dir.join("records.bin")), "records.bin")?;
+    // Safety: the index is not modified while this runs.
+    let records = unsafe { io(Mmap::map(&file), "records.bin")? };
+    let mut rows = BufWriter::new(io(File::create(dir.join("pointers.bin")), "pointers.bin")?);
+    let mut index = BufWriter::new(io(File::create(dir.join("pointers.idx")), "pointers.idx")?);
+    let mut count = 0u64;
+    for (doc, line) in records.split(|&byte| byte == b'\n').enumerate() {
+        // The id is the first field; only address streets' ids start "n:".
+        if !line.starts_with(b"n:") {
+            continue;
+        }
+        let Ok(text) = std::str::from_utf8(line) else {
+            continue;
+        };
+        let Some(fields) = split_row(text) else {
+            continue;
+        };
+        if fields[FIELD_KIND] != "address" {
+            continue;
+        }
+        let Some((offset, length)) = crate::numbers::parse_pointer(fields[0]) else {
+            continue;
+        };
+        if count.is_multiple_of(POINTER_PAGE_ROWS as u64) {
+            io(index.write_all(&(doc as u32).to_le_bytes()), "pointers.idx")?;
+        }
+        let mut row = [0u8; POINTER_ROW];
+        row[..4].copy_from_slice(&(doc as u32).to_le_bytes());
+        row[4..8].copy_from_slice(&(length as u32).to_le_bytes());
+        row[8..].copy_from_slice(&offset.to_le_bytes());
+        io(rows.write_all(&row), "pointers.bin")?;
+        count += 1;
+    }
+    io(rows.flush(), "pointers.bin")?;
+    io(index.flush(), "pointers.idx")?;
+    let meta_path = dir.join("meta.json");
+    let mut meta: serde_json::Value =
+        serde_json::from_slice(&io(std::fs::read(&meta_path), "meta.json")?)
+            .map_err(|error| format!("meta.json: {error}"))?;
+    meta["pointer_rows"] = serde_json::json!(count);
+    io(
+        std::fs::write(&meta_path, serde_json::to_vec_pretty(&meta).unwrap()),
+        "meta.json",
+    )?;
+    Ok(count)
+}
+
 pub fn write(dir: &Path) -> Result<AccelStats, String> {
     let map = |name: &str| -> Result<Mmap, String> {
         let file = io(File::open(dir.join(name)), name)?;
@@ -167,5 +218,6 @@ pub fn write(dir: &Path) -> Result<AccelStats, String> {
         std::fs::write(&meta_path, serde_json::to_vec_pretty(&meta).unwrap()),
         "meta.json",
     )?;
+    write_pointers(dir)?;
     Ok(stats)
 }

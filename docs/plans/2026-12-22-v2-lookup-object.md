@@ -160,3 +160,24 @@ If it is forgotten and unused: stored data only, 6.76 GB at $0.20 per
 GB-month after the 5 GB included, about $0.35 a month. No requests, rows or
 duration are charged for an object nobody calls. The two far test objects
 were wiped after measuring.
+
+
+## Addition: house-number pointers (written before loading them)
+
+`pointers.bin` says, for each of the 17,424,514 address streets, where its
+house numbers are in `numbers.bin`, so they can be read alongside the
+street's record and not in a round of their own. It is written after the
+build from `records.bin` (19 seconds) and is 278,792,224 bytes.
+
+| | Pointers alone | Everything in the object together |
+|--|----------------|-----------------------------------|
+| Rows of 12 KB | 22,689 | 548,635 |
+| Rows written by the load | 22,689 (cap for the object rises to 576,066) | |
+| Load cost | $0 inside the allowance; $0.02 at list price; about 60 calls | under $1 |
+| Stored | 0.29 GB | about 7.05 GB |
+| Per month at today's traffic | $0.06 | $0.41 after the 5 GB included |
+
+Under the limits (load under $5, month under $2), so it goes ahead. The file
+is also in R2 under the index prefix, which is the fallback, and an index
+without it (no `pointer_rows` in `meta.json`) finds house numbers through
+each street's record as before.

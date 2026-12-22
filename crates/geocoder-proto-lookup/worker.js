@@ -7,7 +7,8 @@
 import { DurableObject } from "cloudflare:workers";
 
 const CHUNK = 12288;
-const FILES = ["terms-inline.dict", "fuzzy.bin", "areas.bin", "locality.bin"];
+// New files go at the end: a row is keyed by a file's place in this list.
+const FILES = ["terms-inline.dict", "fuzzy.bin", "areas.bin", "locality.bin", "pointers.bin"];
 // The loader may write this much more than the files hold before it refuses.
 const WRITE_CAP = 1.05;
 const MAX_RANGES = 256;
@@ -58,6 +59,25 @@ export class Lookup extends DurableObject {
       }
       case "/load":
         return this.load(version, url.searchParams.get("file"), Number(url.searchParams.get("from")), Number(url.searchParams.get("count")));
+      case "/reopen": {
+        // Adds files that joined the list after this object was completed.
+        // Until "complete" is called again it answers "not loaded" and the
+        // search reads R2.
+        if (this.meta.version !== version) return Response.json({ error: "other version" }, { status: 409 });
+        let added = 0;
+        for (const file of FILES) {
+          if (this.meta[`size:${file}`]) continue;
+          const head = await this.env.INDEX_BUCKET.head(version + file);
+          if (!head) return Response.json({ error: `missing ${file}` }, { status: 404 });
+          this.set(`size:${file}`, head.size);
+          added += Math.ceil(head.size / CHUNK);
+        }
+        if (added > 0) {
+          this.set("expected_rows", Number(this.meta.expected_rows) + added);
+          this.set("complete", 0);
+        }
+        return Response.json(this.stats());
+      }
       case "/complete": {
         for (const [at, file] of this.meta.test === "1" ? [] : FILES.entries()) {
           const have = this.sql.exec("SELECT count(*) AS n FROM blocks WHERE file = ?", at).one().n;
@@ -116,6 +136,9 @@ export class Lookup extends DurableObject {
     for (const [file, offset, length] of ranges.slice(0, MAX_RANGES)) {
       const at = FILES.indexOf(file);
       if (at < 0 || !(offset >= 0) || !(length > 0) || length > 4 * 1024 * 1024) return new Response("bad range", { status: 400 });
+      // A file this object was never loaded with: let R2 answer.
+      const size = Number(this.meta[`size:${file}`] ?? 0);
+      if (!size) return new Response("file not loaded", { status: 409 });
       const first = Math.floor(offset / CHUNK);
       const last = Math.floor((offset + length - 1) / CHUNK);
       const cursor = this.sql.exec("SELECT data FROM blocks WHERE file = ? AND chunk >= ? AND chunk <= ? ORDER BY chunk", at, first, last);
@@ -127,7 +150,10 @@ export class Lookup extends DurableObject {
       }
       rowsRead += cursor.rowsRead;
       const skip = offset - first * CHUNK;
-      parts.push(joined.subarray(Math.min(skip, filled), Math.min(skip + length, filled)));
+      const part = joined.subarray(Math.min(skip, filled), Math.min(skip + length, filled));
+      // Anything but the whole range (cut only by the end of the file) means rows are missing.
+      if (part.length !== Math.max(0, Math.min(length, size - offset))) return new Response("rows missing", { status: 500 });
+      parts.push(part);
     }
     const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
     let at = 0;

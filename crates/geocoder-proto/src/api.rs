@@ -36,6 +36,17 @@ pub async fn forward<S: Storage>(
             .unwrap_or(10usize)
             .clamp(1, 50),
     };
+    // `ahead=N`: read the records of the first N finalists in one round, in
+    // the passes after the strict one; `ahead_strict=1`: in the strict pass too.
+    if let Some(finalists) = params.get("ahead").and_then(|value| value.parse().ok()) {
+        let strict_too = params.get("ahead_strict").is_some_and(|value| value == "1");
+        index.set_record_ahead(std::cmp::min(finalists, 80), strict_too);
+    }
+    // `pointers=0`: find house numbers through each street's record, as an
+    // index without `pointers.bin` does.
+    if params.get("pointers").is_some_and(|value| value == "0") {
+        index.set_numbers_ahead(false);
+    }
     index.take_stats();
     index.take_rounds();
     let result = index.search(&query).await;

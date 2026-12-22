@@ -77,6 +77,11 @@ const BOX_MAX_CELLS: i64 = 24;
 /// Record blocks read per query, across all its modes, and by any one mode.
 const RECORD_BUDGET: usize = 80;
 const MODE_RECORD_BUDGET: usize = 40;
+/// How many of a mode's finalists have their record blocks read in its first
+/// round. Verification still goes batch by batch and stops as before, so the
+/// answer is the same; later batches just find their blocks already read
+/// instead of costing a round each. 0 reads a batch at a time.
+pub const RECORD_AHEAD: usize = 0;
 /// Longest run of trailing words that may be dropped as an unmatched place.
 const IGNORABLE_LOCALITY_WORDS: usize = 3;
 /// House-number blocks read per query.
@@ -234,6 +239,13 @@ const AREAS: &str = "areas.bin";
 const FUZZY: &str = "fuzzy.bin";
 const LOCALITY: &str = "locality.bin";
 const NUMBERS: &str = "numbers.bin";
+/// Where each address street's house numbers are in `numbers.bin`, by record
+/// number, so they can be read alongside the street's record instead of
+/// after it. Rows of `POINTER_ROW` bytes (record u32, length u32, offset
+/// u64), sorted; `pointers.idx` holds the first record of each page.
+const POINTERS: &str = "pointers.bin";
+pub const POINTER_ROW: usize = 16;
+pub const POINTER_PAGE_ROWS: usize = 768;
 
 /// The parts of the index held in memory: sparse indexes into the range-read
 /// files. Loaded once and shared by every query.
@@ -263,6 +275,10 @@ pub struct Tables {
     area_bloom: Vec<u8>,
     /// Words common enough to have pair lists. Empty when absent.
     common: HashSet<String>,
+    /// First record of each page of `pointers.bin`, and its row count. Empty
+    /// and 0 for an index without the file.
+    pointer_index: Vec<u32>,
+    pointer_rows: u64,
 }
 
 const BLOOM_PROBES: u64 = 5;
@@ -328,6 +344,15 @@ pub struct Index<S> {
     /// Record blocks read for the current query.
     record_reads: Cell<usize>,
     mode_record_reads: Cell<usize>,
+    /// Record blocks held for the current query, by block number.
+    record_blocks: RefCell<HashMap<u32, Rc<Vec<u8>>>>,
+    /// See `RECORD_AHEAD`, and whether it applies to the strict pass too or
+    /// only to the wider passes that follow when strict finds nothing.
+    record_ahead: Cell<usize>,
+    record_ahead_strict: Cell<bool>,
+    /// Whether to read house numbers alongside records when the index has
+    /// `pointers.bin`.
+    numbers_ahead: Cell<bool>,
 }
 
 fn haversine_km(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
@@ -451,6 +476,17 @@ impl Tables {
                 .map(str::to_string)
                 .collect();
         }
+        let pointer_rows = meta["pointer_rows"].as_u64().unwrap_or(0);
+        let pointer_index: Vec<u32> = if pointer_rows > 0 {
+            storage
+                .read_all("pointers.idx")
+                .await?
+                .chunks_exact(4)
+                .map(|row| u32::from_le_bytes(row.try_into().unwrap()))
+                .collect()
+        } else {
+            Vec::new()
+        };
         let size = |at: usize| -> Result<u64, String> {
             sizes[at]
                 .clone()?
@@ -475,6 +511,8 @@ impl Tables {
             skip_values,
             area_bloom,
             common,
+            pointer_index,
+            pointer_rows,
         })
     }
 }
@@ -498,12 +536,27 @@ impl<S: Storage> Index<S> {
             numbers_used: RefCell::new(HashSet::new()),
             record_reads: Cell::new(0),
             mode_record_reads: Cell::new(0),
+            record_blocks: RefCell::new(HashMap::new()),
+            record_ahead: Cell::new(RECORD_AHEAD),
+            record_ahead_strict: Cell::new(false),
+            numbers_ahead: Cell::new(true),
         }
     }
 
     pub async fn open(storage: S) -> Result<Self, String> {
         let tables = Rc::new(Tables::load(&storage).await?);
         Ok(Self::new(storage, tables))
+    }
+
+    /// Overrides `RECORD_AHEAD` for this index's queries.
+    pub fn set_record_ahead(&self, finalists: usize, strict_too: bool) {
+        self.record_ahead.set(finalists);
+        self.record_ahead_strict.set(strict_too);
+    }
+
+    /// Turns reading house numbers alongside records off or on.
+    pub fn set_numbers_ahead(&self, on: bool) {
+        self.numbers_ahead.set(on);
     }
 
     pub fn storage(&self) -> &S {
@@ -955,13 +1008,7 @@ impl<S: Storage> Index<S> {
             .set(self.record_reads.get() + blocks.len());
         self.mode_record_reads
             .set(self.mode_record_reads.get() + blocks.len());
-        // The blocks of one batch are independent: read them together.
-        let raws = join_all(blocks.iter().map(|&block| {
-            let start = self.tables.record_offsets[block as usize];
-            let end = self.tables.record_offsets[block as usize + 1];
-            self.read_at("record", RECORDS, start, (end - start) as usize)
-        }))
-        .await;
+        let raws = self.record_blocks_of(&blocks).await;
         let mut lines: HashMap<u32, String> = HashMap::new();
         for (block, raw) in blocks.into_iter().zip(raws) {
             let text = String::from_utf8_lossy(&raw);
@@ -973,6 +1020,120 @@ impl<S: Storage> Index<S> {
             }
         }
         lines
+    }
+
+    /// These record blocks, read together unless this query already holds them.
+    async fn record_blocks_of(&self, blocks: &[u32]) -> Vec<Rc<Vec<u8>>> {
+        let missing: Vec<u32> = blocks
+            .iter()
+            .copied()
+            .filter(|block| !self.record_blocks.borrow().contains_key(block))
+            .collect();
+        let raws = join_all(missing.iter().map(|&block| {
+            let start = self.tables.record_offsets[block as usize];
+            let end = self.tables.record_offsets[block as usize + 1];
+            self.read_at("record", RECORDS, start, (end - start) as usize)
+        }))
+        .await;
+        let mut held = self.record_blocks.borrow_mut();
+        for (block, raw) in missing.into_iter().zip(raws) {
+            held.insert(block, Rc::new(raw));
+        }
+        blocks.iter().map(|block| Rc::clone(&held[block])).collect()
+    }
+
+    /// Reads the house-number blocks the first batch will ask for while its
+    /// records are still on their way, using `pointers.bin` instead of the
+    /// pointer inside each street's record. Only fills the cache: which
+    /// blocks count against `NUMBER_BLOCKS` is decided later, as before.
+    async fn read_numbers_ahead(&self, batch: &[Candidate], interpretations: &[Interpretation]) {
+        if self.tables.pointer_rows == 0 || !self.tables.has_numbers || !self.numbers_ahead.get() {
+            return;
+        }
+        let docs: Vec<u32> = batch
+            .iter()
+            .filter(|candidate| interpretations[candidate.interpretation].number.is_some())
+            .map(|candidate| candidate.entry.doc)
+            .collect();
+        if docs.is_empty() {
+            return;
+        }
+        let page_of = |doc: u32| {
+            self.tables
+                .pointer_index
+                .partition_point(|&first| first <= doc)
+                .checked_sub(1)
+        };
+        let mut pages: Vec<usize> = docs.iter().filter_map(|&doc| page_of(doc)).collect();
+        pages.sort_unstable();
+        pages.dedup();
+        let page_bytes = (POINTER_PAGE_ROWS * POINTER_ROW) as u64;
+        let total = self.tables.pointer_rows * POINTER_ROW as u64;
+        let raws = join_all(pages.iter().map(|&page| {
+            let offset = page as u64 * page_bytes;
+            self.read_at(
+                "pointer",
+                POINTERS,
+                offset,
+                page_bytes.min(total - offset) as usize,
+            )
+        }))
+        .await;
+        let room = NUMBER_BLOCKS.saturating_sub(self.numbers_used.borrow().len());
+        let mut blocks: Vec<(u64, usize)> = Vec::new();
+        for doc in docs {
+            let Some(raw) = page_of(doc)
+                .and_then(|page| pages.binary_search(&page).ok())
+                .map(|at| &raws[at])
+            else {
+                continue;
+            };
+            let rows = raw.len() / POINTER_ROW;
+            let key =
+                |row: usize| u32::from_le_bytes(raw[row * POINTER_ROW..][..4].try_into().unwrap());
+            let (mut low, mut high) = (0, rows);
+            while low < high {
+                let middle = (low + high) / 2;
+                if key(middle) < doc {
+                    low = middle + 1;
+                } else {
+                    high = middle;
+                }
+            }
+            if low < rows && key(low) == doc {
+                let row = &raw[low * POINTER_ROW..][..POINTER_ROW];
+                let block = (
+                    u64::from_le_bytes(row[8..16].try_into().unwrap()),
+                    u32::from_le_bytes(row[4..8].try_into().unwrap()) as usize,
+                );
+                if blocks.len() < room && !blocks.contains(&block) {
+                    blocks.push(block);
+                }
+            }
+        }
+        join_all(
+            blocks
+                .into_iter()
+                .map(|(offset, length)| self.number_block(offset, length)),
+        )
+        .await;
+    }
+
+    /// Reads ahead the record blocks of a mode's first finalists, as far as
+    /// the budgets would let the batches read them anyway. Nothing is charged
+    /// here: each batch still charges what it uses, so the budgets cut off
+    /// exactly where they did.
+    async fn read_records_ahead(&self, candidates: &[Candidate]) {
+        let mut blocks: Vec<u32> = candidates
+            .iter()
+            .map(|candidate| candidate.entry.doc / RECORD_BLOCK as u32)
+            .collect();
+        blocks.sort_unstable();
+        blocks.dedup();
+        let allowed = (RECORD_BUDGET.saturating_sub(self.record_reads.get()))
+            .min(MODE_RECORD_BUDGET.saturating_sub(self.mode_record_reads.get()));
+        blocks.truncate(allowed);
+        self.record_blocks_of(&blocks).await;
     }
 
     /// Whether the locality words are the record's own city, then nothing
@@ -1080,6 +1241,7 @@ impl<S: Storage> Index<S> {
         self.number_cache.borrow_mut().clear();
         self.numbers_used.borrow_mut().clear();
         self.record_reads.set(0);
+        self.record_blocks.borrow_mut().clear();
         self.failure.borrow_mut().take();
         let hits = self.run(query).await;
         match self.failure.borrow_mut().take() {
@@ -1779,6 +1941,20 @@ impl<S: Storage> Index<S> {
         // batch only the shortfall (and a little over) is fetched.
         let mut rest = &candidates[..];
         let mut size = query.limit.max(VERIFY_BATCH_MIN);
+        // The first round: the records of the first batch (or further
+        // ahead), and beside them the house numbers that batch will want.
+        let first = size.min(candidates.len());
+        let wanted = if mode == Mode::Strict && !self.record_ahead_strict.get() {
+            0
+        } else {
+            self.record_ahead.get()
+        };
+        let ahead = wanted.min(candidates.len()).max(first);
+        futures_util::future::join(
+            self.read_records_ahead(&candidates[..ahead]),
+            self.read_numbers_ahead(&candidates[..first], interpretations),
+        )
+        .await;
         while !rest.is_empty() && hits.len() < query.limit {
             let (batch, later) = rest.split_at(size.min(rest.len()));
             self.verify_batch(
