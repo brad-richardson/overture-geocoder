@@ -1,5 +1,7 @@
 //! One tokenizer for both build and query, so the two can never disagree.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use unicode_normalization::char::is_combining_mark;
 use unicode_normalization::UnicodeNormalization;
 
@@ -41,6 +43,121 @@ pub fn is_gram(token: &str) -> bool {
     token.chars().next().is_some_and(is_unspaced_script)
 }
 
+/// Whether words that are written several ways are kept under one form
+/// (index v9 on, `"forms": 2` in `meta.json`): "5th", "Fifth" and "05TH" as
+/// "5", a street type as its one short or long form, "Müller" also as
+/// "mueller". Set once, by the build or when an index is opened; a process
+/// builds or serves one index.
+static ONE_FORM: AtomicBool = AtomicBool::new(false);
+
+pub fn set_one_form(on: bool) {
+    ONE_FORM.store(on, Ordering::Relaxed);
+}
+
+pub fn one_form() -> bool {
+    ONE_FORM.load(Ordering::Relaxed)
+}
+
+/// Stands, inside the tokenizer only, for the two dots of ä, ö and ü.
+const UMLAUT: char = '\u{e000}';
+
+const ORDINAL_WORDS: [&str; 27] = [
+    "first",
+    "second",
+    "third",
+    "fourth",
+    "fifth",
+    "sixth",
+    "seventh",
+    "eighth",
+    "ninth",
+    "tenth",
+    "eleventh",
+    "twelfth",
+    "thirteenth",
+    "fourteenth",
+    "fifteenth",
+    "sixteenth",
+    "seventeenth",
+    "eighteenth",
+    "nineteenth",
+    "twentieth",
+    "thirtieth",
+    "fortieth",
+    "fiftieth",
+    "sixtieth",
+    "seventieth",
+    "eightieth",
+    "ninetieth",
+];
+const TENS_WORDS: [&str; 8] = [
+    "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
+];
+
+/// The number an ordinal word stands for: "fifth" 5, "twentieth" 20.
+fn ordinal_word(token: &str) -> Option<u32> {
+    let at = ORDINAL_WORDS.iter().position(|word| *word == token)? as u32;
+    Some(if at < 19 { at + 1 } else { (at - 17) * 10 })
+}
+
+/// The one form a word is kept under where it is written several ways, or
+/// `None` if it has only the one. Beyond `abbreviation`, which every index
+/// has.
+fn one_form_of(token: &str) -> Option<String> {
+    // "5th", "42nd", "05TH".
+    let digits = token.trim_end_matches(|ch: char| ch.is_ascii_alphabetic());
+    if !digits.is_empty() && digits.len() <= 3 && digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        let number: u32 = digits.parse().ok()?;
+        return (number > 0 && matches!(&token[digits.len()..], "st" | "nd" | "rd" | "th"))
+            .then(|| number.to_string());
+    }
+    if let Some(number) = ordinal_word(token) {
+        return Some(number.to_string());
+    }
+    let word = match token {
+        "straat" | "str" => "st",
+        "sankt" | "sint" | "sainte" | "ste" => "st",
+        "av" | "avda" => "ave",
+        "bd" => "blvd",
+        "chemin" => "ch",
+        "route" => "rte",
+        "impasse" => "imp",
+        "all" => "allee",
+        "pza" | "plz" => "plaza",
+        "ctra" => "carretera",
+        "pso" => "paseo",
+        "cl" => "calle",
+        "tv" => "travessa",
+        "al" => "alameda",
+        "rod" => "rodovia",
+        "estr" => "estrada",
+        "pzza" => "piazza",
+        "priv" => "privada",
+        "cda" => "cerrada",
+        "sta" => "santa",
+        "sto" => "santo",
+        _ => {
+            // "Herderstraße", "Scherpakkerstraat", "Herderstr.": one word
+            // with the street type at its end.
+            return ["strasse", "straat"]
+                .iter()
+                .find_map(|ending| token.strip_suffix(ending))
+                .filter(|stem| stem.len() >= 3 && token.is_ascii())
+                .map(|stem| format!("{stem}str"));
+        }
+    };
+    Some(word.to_string())
+}
+
+/// A run of tokens as `tokenize_query` would give them now: for tokens put
+/// together by hand ("fifth" in place of "5th").
+pub fn in_one_form(tokens: &[String]) -> Vec<String> {
+    if !one_form() {
+        return tokens.to_vec();
+    }
+    fold_forms(tokens.to_vec(), Side::Query, true)
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Side {
     Index,
@@ -68,9 +185,21 @@ pub fn tokenize_query(value: &str) -> Vec<String> {
 }
 
 fn tokens_for(value: &str, side: Side) -> Vec<String> {
+    tokens_with(value, side, one_form())
+}
+
+fn tokens_with(value: &str, side: Side, one_form: bool) -> Vec<String> {
     let mut folded = String::with_capacity(value.len());
     for character in value.nfkd().flat_map(char::to_lowercase) {
         if is_combining_mark(character) || matches!(character, '\'' | '\u{2019}' | '\u{02BC}') {
+            // "Müller" is also typed "Mueller": remember where the dots were.
+            if one_form
+                && side == Side::Index
+                && character == '\u{308}'
+                && folded.ends_with(['a', 'o', 'u'])
+            {
+                folded.push(UMLAUT);
+            }
             continue;
         }
         fold_letter(character, &mut folded);
@@ -93,7 +222,7 @@ fn tokens_for(value: &str, side: Side) -> Vec<String> {
             if !run.is_empty() {
                 pieces.push(Piece::Run(std::mem::take(&mut run)));
             }
-            if character.is_alphanumeric() {
+            if character.is_alphanumeric() || (character == UMLAUT && !word.is_empty()) {
                 word.push(character);
             } else if !word.is_empty() {
                 pieces.push(Piece::Word(std::mem::take(&mut word)));
@@ -124,7 +253,9 @@ fn tokens_for(value: &str, side: Side) -> Vec<String> {
     };
     for piece in pieces {
         match piece {
-            Piece::Word(word) if word.chars().count() == 1 => singles.push(word),
+            Piece::Word(word) if word.chars().filter(|ch| *ch != UMLAUT).count() == 1 => {
+                singles.push(word.replace(UMLAUT, ""));
+            }
             Piece::Word(word) => {
                 flush_singles(&mut singles, &mut tokens);
                 tokens.push(word);
@@ -152,19 +283,53 @@ fn tokens_for(value: &str, side: Side) -> Vec<String> {
     if tokens.len() > 1 {
         tokens.retain(|token| token != "and");
     }
-    // "Main St" and "Main Street" are one name. A query asks for the short
-    // form only; a record is indexed under both, so the long form can still
-    // be completed by typeahead and corrected as a typo.
+    fold_forms(tokens, side, one_form)
+}
+
+/// "Main St" and "Main Street" are one name. A query asks for the one form
+/// only; a record is indexed under both, so the form as written can still
+/// be completed by typeahead and corrected as a typo.
+fn fold_forms(tokens: Vec<String>, side: Side, one_form: bool) -> Vec<String> {
     let mut folded = Vec::with_capacity(tokens.len());
-    for token in tokens {
-        match abbreviation(&token) {
+    let mut at = 0;
+    while at < tokens.len() {
+        let token = &tokens[at];
+        at += 1;
+        // The word without its dots, and (for a record) with "e" for them.
+        let (plain, spelled) = if token.contains(UMLAUT) {
+            (token.replace(UMLAUT, ""), Some(token.replace(UMLAUT, "e")))
+        } else {
+            (token.clone(), None)
+        };
+        // "Twenty-First": two words for one number.
+        let pair = (one_form && TENS_WORDS.contains(&plain.as_str()))
+            .then(|| tokens.get(at))
+            .flatten()
+            .and_then(|next| Some((next, ordinal_word(next).filter(|ones| *ones < 10)?)));
+        if let Some((next, ones)) = pair {
+            let tens = TENS_WORDS.iter().position(|word| *word == plain).unwrap() as u32;
+            if side == Side::Index {
+                folded.push(plain);
+                folded.push(next.clone());
+            }
+            folded.push(((tens + 2) * 10 + ones).to_string());
+            at += 1;
+            continue;
+        }
+        let short = abbreviation(&plain)
+            .map(str::to_string)
+            .or_else(|| one_form.then(|| one_form_of(&plain)).flatten());
+        match short {
             Some(short) => {
                 if side == Side::Index {
-                    folded.push(token);
+                    folded.push(plain);
                 }
-                folded.push(short.to_string());
+                folded.push(short);
             }
-            None => folded.push(token),
+            None => folded.push(plain),
+        }
+        if side == Side::Index {
+            folded.extend(spelled);
         }
     }
     folded
@@ -356,6 +521,64 @@ pub fn edit_distance_within(left: &str, right: &str, limit: usize) -> Option<usi
     }
     let distance = previous[b.len()];
     (distance <= limit).then_some(distance)
+}
+
+#[cfg(test)]
+mod form_tests {
+    use super::*;
+
+    fn index(value: &str) -> Vec<String> {
+        tokens_with(value, Side::Index, true)
+    }
+
+    fn query(value: &str) -> Vec<String> {
+        tokens_with(value, Side::Query, true)
+    }
+
+    #[test]
+    fn numbered_streets_have_one_form() {
+        for written in ["5th Avenue", "Fifth Ave", "05TH AVE", "5 Av"] {
+            assert_eq!(query(written), ["5", "ave"], "{written}");
+        }
+        assert_eq!(index("Fifth Avenue"), ["fifth", "5", "avenue", "ave"]);
+        assert_eq!(query("Twenty-First Street"), ["21", "st"]);
+        assert_eq!(index("Twenty First St"), ["twenty", "first", "21", "st"]);
+        assert_eq!(query("East 42nd St"), ["east", "42", "st"]);
+        // Not a number with an ending.
+        assert_eq!(query("1234th"), ["1234th"]);
+        assert_eq!(query("Twenty Main"), ["twenty", "main"]);
+    }
+
+    #[test]
+    fn street_types_have_one_form() {
+        assert_eq!(query("Herderstraße 3"), ["herderstr", "3"]);
+        assert_eq!(query("Herderstr. 3"), ["herderstr", "3"]);
+        assert_eq!(
+            index("Scherpakkerstraat"),
+            ["scherpakkerstraat", "scherpakkerstr"]
+        );
+        assert_eq!(query("Av. de la Paz"), query("Avenida de la Paz"));
+        assert_eq!(query("Bd Voltaire"), query("Boulevard Voltaire"));
+        assert_eq!(query("Sankt Johann"), query("St. Johann"));
+        assert_eq!(query("Sta. Maria"), query("Santa Maria"));
+        assert_eq!(query("San Jose"), ["san", "jose"]);
+    }
+
+    #[test]
+    fn umlauts_are_also_spelled_out() {
+        assert_eq!(index("Müller"), ["muller", "mueller"]);
+        assert_eq!(query("Müller"), ["muller"]);
+        assert_eq!(query("Mueller"), ["mueller"]);
+        assert_eq!(index("Königsallee"), ["konigsallee", "koenigsallee"]);
+        assert_eq!(index("Ö"), ["o"]);
+        // Other marks leave nothing behind, and nothing changes without
+        // the switch.
+        assert_eq!(index("Café"), ["cafe"]);
+        assert_eq!(
+            tokens_with("Müller Fifth", Side::Index, false),
+            ["muller", "fifth"]
+        );
+    }
 }
 
 #[cfg(test)]

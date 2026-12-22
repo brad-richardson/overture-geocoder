@@ -1,5 +1,10 @@
 # What the next index should store (plan, not built) (2026-12-22)
 
+> Items 7, 1, 2, 3 and 5 are now built on a trial area and compared with
+> v8: see `2026-12-22-v2-index-v9-trial.md`, which also says where the
+> build departs from this plan and corrects its size estimate. Item 6 was
+> counted and is not built; item 4 waits.
+
 The numbered-street work and the written-address set
 (`2026-12-22-v2-numbered-streets.md`, `2026-12-22-v2-written-addresses.md`)
 were both done on the query side, against index v8 as it is. This lists

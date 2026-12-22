@@ -121,10 +121,15 @@ pub async fn forward<S: Storage>(
     let features: Vec<Value> = hits
         .iter()
         .map(|hit| {
-            json!({
+            let mut feature = json!({
                 "type": "Feature",
                 // A street known only from its addresses has no id of its own.
-                "id": if hit.id.starts_with("street:") { Value::Null } else { json!(hit.id) },
+                // Nor has a postcode.
+                "id": if hit.id.starts_with("street:") || hit.id.contains(":postcode:") {
+                    Value::Null
+                } else {
+                    json!(hit.id)
+                },
                 "geometry": {"type": "Point", "coordinates": [hit.lon, hit.lat]},
                 "properties": {
                     "name": hit.name,
@@ -138,7 +143,11 @@ pub async fn forward<S: Storage>(
                     "distance_km": hit.distance_km,
                     "match": hit.match_kind,
                 },
-            })
+            });
+            if !hit.postcode.is_empty() {
+                feature["properties"]["postcode"] = json!(hit.postcode);
+            }
+            feature
         })
         .collect();
     (

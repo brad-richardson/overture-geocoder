@@ -364,3 +364,18 @@ pub fn compact_tables(dir: &Path) -> Result<(u64, u64), String> {
     io(std::fs::rename(&fresh, &meta_path), "meta.json")?;
     Ok((before, after))
 }
+
+/// Say in `meta.json` that the index keeps one form of words written
+/// several ways and house-number blocks of the newer form.
+pub fn mark_v9(dir: &Path) -> Result<(), String> {
+    let meta_path = dir.join("meta.json");
+    let mut meta: serde_json::Value =
+        serde_json::from_slice(&io(std::fs::read(&meta_path), "meta.json")?)
+            .map_err(|error| format!("meta.json: {error}"))?;
+    meta["forms"] = serde_json::json!(2);
+    meta["numbers"] = serde_json::json!(2);
+    io(
+        std::fs::write(&meta_path, serde_json::to_vec_pretty(&meta).unwrap()),
+        "meta.json",
+    )
+}

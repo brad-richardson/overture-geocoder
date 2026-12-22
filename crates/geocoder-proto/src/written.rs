@@ -12,7 +12,10 @@
 /// the first or last word, and straight after the house number or a comma
 /// (five digits: also when the query began with the house number). "Rue du 8
 /// Mai 1945" and "Rua 15 de Novembro 1500" stay whole.
-pub fn without_postcode(text: &str) -> Option<String> {
+///
+/// `kept_at_end`: the index has postcodes (v9), and one that ends the query
+/// ("Keizersgracht 109, 1015 CJ") is what says where: it stays.
+pub fn without_postcode(text: &str, kept_at_end: bool) -> Option<String> {
     let words: Vec<&str> = text.split_whitespace().collect();
     let digits = |word: &str| {
         let bare = word.trim_matches(|ch: char| !ch.is_alphanumeric());
@@ -40,6 +43,12 @@ pub fn without_postcode(text: &str) -> Option<String> {
             Some(4) if after_number_or_comma => 1,
             _ => 0,
         };
+        let ends_there = at + 2 == words.len()
+            && words[at + 1].len() == 2
+            && words[at + 1].chars().all(|ch| ch.is_ascii_alphabetic());
+        if drop > 0 && kept_at_end && ends_there {
+            return None;
+        }
         if drop > 0 {
             let kept: Vec<&str> = words[..at]
                 .iter()
@@ -305,27 +314,43 @@ mod tests {
     #[test]
     fn a_postcode_before_the_town_is_left_out() {
         assert_eq!(
-            without_postcode("Klausdorfer Straße 87a, 24161 Altenholz").as_deref(),
+            without_postcode("Klausdorfer Straße 87a, 24161 Altenholz", false).as_deref(),
             Some("Klausdorfer Straße 87a, Altenholz")
         );
         assert_eq!(
-            without_postcode("26bis Rue Gambetta, 77230 Saint-Mard").as_deref(),
+            without_postcode("26bis Rue Gambetta, 77230 Saint-Mard", false).as_deref(),
             Some("26bis Rue Gambetta, Saint-Mard")
         );
         assert_eq!(
-            without_postcode("Plein de Mate 20, 4564 CG Sint Jansteen").as_deref(),
+            without_postcode("Plein de Mate 20, 4564 CG Sint Jansteen", false).as_deref(),
             Some("Plein de Mate 20, Sint Jansteen")
         );
-        assert_eq!(without_postcode("15 Rue du 8 Mai 1945 Paris"), None);
-        assert_eq!(without_postcode("Calle 5 Colón Madrid"), None);
-        assert_eq!(without_postcode("12 Rúa Mayor, Colón"), None);
-        assert_eq!(without_postcode("Rua 15 de Novembro 1500 Ilhéus"), None);
+        assert_eq!(without_postcode("15 Rue du 8 Mai 1945 Paris", false), None);
+        assert_eq!(without_postcode("Calle 5 Colón Madrid", false), None);
+        assert_eq!(without_postcode("12 Rúa Mayor, Colón", false), None);
         assert_eq!(
-            without_postcode("Calle Bilbao Pp3/Pib 1522, Ponferrada"),
+            without_postcode("Rua 15 de Novembro 1500 Ilhéus", false),
             None
         );
-        assert_eq!(without_postcode("661 Willet Road Hamburg NY 14075"), None);
-        assert_eq!(without_postcode("12345 Main St Springfield"), None);
+        assert_eq!(
+            without_postcode("Calle Bilbao Pp3/Pib 1522, Ponferrada", false),
+            None
+        );
+        assert_eq!(
+            without_postcode("661 Willet Road Hamburg NY 14075", false),
+            None
+        );
+        assert_eq!(without_postcode("12345 Main St Springfield", false), None);
+        // An index with postcodes keeps the one that ends the query.
+        assert_eq!(
+            without_postcode("Keizersgracht 109 1015 CJ", false).as_deref(),
+            Some("Keizersgracht 109 CJ")
+        );
+        assert_eq!(without_postcode("Keizersgracht 109 1015 CJ", true), None);
+        assert_eq!(
+            without_postcode("Plein de Mate 20, 4564 CG Sint Jansteen", true).as_deref(),
+            Some("Plein de Mate 20, Sint Jansteen")
+        );
     }
 
     #[test]
@@ -397,7 +422,7 @@ mod tests {
             for end in 0..=chars.len() {
                 for start in 0..=end {
                     let text: String = chars[start..end].iter().collect();
-                    let _ = without_postcode(&text);
+                    let _ = without_postcode(&text, false);
                     let _ = japanese_small_to_large(&text);
                     let tokens: Vec<String> = crate::text::tokenize_query(&text);
                     let _ = long_form_variants(&tokens, false);

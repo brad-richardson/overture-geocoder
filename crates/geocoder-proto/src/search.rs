@@ -37,7 +37,9 @@ type Once<T> = Rc<Mutex<Option<T>>>;
 
 use crate::compact::{DictIndex, Steps};
 use crate::format::*;
-use crate::numbers::{decode_block, normalize_number, parse_pointer, NumberRow};
+use crate::numbers::{
+    decode_block, decode_block_v2, normalize_number, parse_pointer, pointer_road, NumberRow,
+};
 use crate::text::{
     country_code_hash, deletion_keys, edit_distance_within, ends_mid_word, is_gram, is_word_term,
     locality_hash, locality_key, pair_term, prefix2_bit, prefix3_bit, prefix3_term,
@@ -175,6 +177,8 @@ pub struct Hit {
     /// The record's last field: a division's extent, or the short ids of
     /// the divisions containing anything else.
     pub extra: String,
+    /// Of an address: its postcode, where the source gives one (index v9).
+    pub postcode: String,
     /// In a reading with a house number: an address that has the number in
     /// the place asked for, or a street standing in for one.
     pub numbered: Numbered,
@@ -338,6 +342,9 @@ pub struct Tables {
     locality_len: u64,
     /// Whether the index has house-number blocks.
     has_numbers: bool,
+    /// House-number blocks of the newer form (index v9): with postcodes
+    /// and numbers as written.
+    numbers_newer: bool,
     /// Lists up to this long are stored with their term in the inline
     /// dictionary; zero when the index has only the plain one.
     inline_df: usize,
@@ -441,6 +448,10 @@ pub struct Index<S> {
     /// ones a result has been looked for in (at most `NUMBER_BLOCKS`).
     number_cache: RefCell<HashMap<u64, Once<Rc<Vec<NumberRow>>>>>,
     numbers_used: RefCell<HashSet<u64>>,
+    /// The words of the query that may be a postcode, as postcodes are
+    /// compared: of two rows with one number, the one under a postcode that
+    /// was typed is meant.
+    typed_codes: RefCell<Vec<String>>,
     /// Record blocks read for the current query.
     record_reads: Cell<usize>,
     mode_record_reads: Cell<usize>,
@@ -525,6 +536,9 @@ struct Interpretation {
     /// The name words exactly as typed, lower-cased; empty for a numbered
     /// reading.
     typed: String,
+    /// The words after the name read as a postcode (index v9): the street
+    /// must have it among its postcodes, and no place is asked for.
+    postcode: Option<String>,
 }
 
 /// A term one edit away from a query word, as the typo file lists it.
@@ -554,6 +568,9 @@ impl Tables {
         let meta: serde_json::Value = serde_json::from_slice(&storage.read_all("meta.json").await?)
             .map_err(|error| format!("meta.json: {error}"))?;
         let inline_df = meta["inline_df"].as_u64().unwrap_or(0) as usize;
+        // Index v9 keeps one form of words written several ways; the
+        // tokenizer must read queries the same way.
+        crate::text::set_one_form(meta["forms"].as_u64() == Some(2));
         let (dict_name, dict_index_name) = if inline_df > 0 {
             ("terms-inline.dict", "terms-inline.idx")
         } else {
@@ -690,6 +707,7 @@ impl Tables {
             locality_index,
             locality_len: size(3)?,
             has_numbers: sizes[4].clone()?.is_some(),
+            numbers_newer: meta["numbers"].as_u64() == Some(2),
             inline_df,
             skip_offsets,
             skip_starts,
@@ -720,6 +738,7 @@ impl<S: Storage> Index<S> {
             area_rows: RefCell::new(HashMap::new()),
             number_cache: RefCell::new(HashMap::new()),
             numbers_used: RefCell::new(HashSet::new()),
+            typed_codes: RefCell::new(Vec::new()),
             record_reads: Cell::new(0),
             mode_record_reads: Cell::new(0),
             record_blocks: RefCell::new(HashMap::new()),
@@ -1687,9 +1706,13 @@ impl<S: Storage> Index<S> {
             Vec::new()
         };
         let split = crate::written::number_and_unit(number).filter(|_| written);
+        let codes = self.typed_codes.borrow();
+        let other_postcode = |row: &NumberRow| {
+            row.postcode.is_empty() || !codes.contains(&crate::numbers::postcode_key(&row.postcode))
+        };
         rows.iter()
             .filter(exact)
-            .min_by_key(|row| row.unit.len())
+            .min_by_key(|row| (other_postcode(row), row.unit.len()))
             .or_else(|| rows.iter().find(|row| forms.contains(&row.number)))
             .or_else(|| {
                 let (digits, unit) = split?;
@@ -1709,7 +1732,11 @@ impl<S: Storage> Index<S> {
         let mut held = slot.lock().await;
         if held.is_none() {
             let raw = self.read_at("numbers", NUMBERS, offset, length).await;
-            *held = Some(Rc::new(decode_block(&raw)));
+            *held = Some(Rc::new(if self.tables.numbers_newer {
+                decode_block_v2(&raw)
+            } else {
+                decode_block(&raw)
+            }));
         }
         Rc::clone(held.as_ref().expect("just filled"))
     }
@@ -1856,9 +1883,24 @@ impl<S: Storage> Index<S> {
     async fn run(&self, query: &Query<'_>) -> Vec<Hit> {
         // The query as the index wants it, where how it was written differs
         // only in order or in a postcode the index does not have.
+        {
+            let bare: Vec<String> = query
+                .text
+                .split_whitespace()
+                .map(crate::numbers::postcode_key)
+                .filter(|word| !word.is_empty())
+                .collect();
+            let mut codes: Vec<String> = bare.clone();
+            codes.extend(bare.windows(2).map(|pair| pair.concat()));
+            codes.retain(|code| {
+                code.chars().count() >= POSTCODE_MIN_CHARS
+                    && code.chars().any(|ch| ch.is_ascii_digit())
+            });
+            *self.typed_codes.borrow_mut() = codes;
+        }
         let rewritten = if self.written_on.get() {
             crate::written::japanese_small_to_large(query.text)
-                .or_else(|| crate::written::without_postcode(query.text))
+                .or_else(|| crate::written::without_postcode(query.text, self.tables.numbers_newer))
         } else {
             None
         };
@@ -1938,6 +1980,7 @@ impl<S: Storage> Index<S> {
                 } else {
                     words[..split].join(" ").to_lowercase()
                 },
+                postcode: None,
             });
             for (street, number, number_last) in addresses {
                 let mut name: Vec<String> = Vec::new();
@@ -1955,6 +1998,7 @@ impl<S: Storage> Index<S> {
                     number_last,
                     respelled: false,
                     typed: String::new(),
+                    postcode: None,
                 });
             }
         }
@@ -2068,6 +2112,58 @@ impl<S: Storage> Index<S> {
                 with_long.extend(variants);
             }
             interpretations = with_long;
+        }
+        // "Keizersgracht 109, 1015 CJ", "350 5th Ave 10118": one or two
+        // words after the name that hold a digit may be a postcode. Index
+        // v9 has a street's postcodes among its words, so the reading is
+        // the name and the postcode together, and costs one short list.
+        if self.tables.numbers_newer {
+            let mut with_postcodes = Vec::with_capacity(interpretations.len());
+            for interpretation in interpretations {
+                let code = interpretation.locality.concat();
+                let sibling = ((1..=2).contains(&interpretation.locality.len())
+                    && (POSTCODE_MIN_CHARS..=POSTCODE_MAX_CHARS).contains(&code.chars().count())
+                    && code.chars().any(|ch| ch.is_ascii_digit())
+                    && code.chars().all(char::is_alphanumeric))
+                .then(|| Interpretation {
+                    locality: Vec::new(),
+                    postcode: Some(code),
+                    typed: String::new(),
+                    ..interpretation.clone()
+                });
+                with_postcodes.push(interpretation);
+                with_postcodes.extend(sibling);
+            }
+            interpretations = with_postcodes;
+        }
+        // Index v9 keeps "5th", "Fifth" and "05TH" under one form, and the
+        // short and long street types likewise: the readings above that
+        // differ only in such a word are one reading there.
+        if crate::text::one_form() {
+            let mut kept: Vec<Interpretation> = Vec::with_capacity(interpretations.len());
+            for mut interpretation in interpretations {
+                interpretation.sequence = crate::text::in_one_form(&interpretation.sequence);
+                interpretation.locality = crate::text::in_one_form(&interpretation.locality);
+                let mut name: Vec<String> = Vec::new();
+                for token in &interpretation.sequence {
+                    if !name.contains(token) {
+                        name.push(token.clone());
+                    }
+                }
+                interpretation.name = name;
+                let same = |other: &Interpretation| {
+                    other.sequence == interpretation.sequence
+                        && other.locality == interpretation.locality
+                        && other.number == interpretation.number
+                        && other.number_last == interpretation.number_last
+                        && other.prefix_last == interpretation.prefix_last
+                        && other.postcode == interpretation.postcode
+                };
+                if !kept.iter().any(same) {
+                    kept.push(interpretation);
+                }
+            }
+            interpretations = kept;
         }
 
         // Which divisions the trailing words of each interpretation name.
@@ -2194,6 +2290,11 @@ impl<S: Storage> Index<S> {
                 reading.name[..finished].iter()
             })
             .collect();
+        others.extend(
+            interpretations
+                .iter()
+                .filter_map(|reading| reading.postcode.as_ref()),
+        );
         others.sort_unstable();
         others.dedup();
         if self.together.get() {
@@ -2391,6 +2492,21 @@ impl<S: Storage> Index<S> {
         scope: &Scope<'_>,
     ) -> HashMap<(u32, usize), Candidate> {
         let mut pool: HashMap<(u32, usize), Candidate> = HashMap::new();
+        // A reading with a postcode is gathered as the name and the
+        // postcode together: the postcode's list is the short one.
+        let with_code;
+        let interpretation = match &interpretation.postcode {
+            Some(code) => {
+                let mut wider = interpretation.clone();
+                if !wider.name.contains(code) {
+                    wider.name.push(code.clone());
+                }
+                wider.sequence.push(code.clone());
+                with_code = wider;
+                &with_code
+            }
+            None => interpretation,
+        };
         // Ignoring the place is a last resort for a name followed by a
         // short place that did not match, not for one word (or a bare
         // number) followed by four words of anything.
@@ -2678,6 +2794,12 @@ impl<S: Storage> Index<S> {
                             if entry.flags & (FLAG_ADDRESS | FLAG_STREET) == 0 {
                                 return false;
                             }
+                        } else if interpretation.postcode.is_some() {
+                            // A postcode is among the words of address
+                            // streets only.
+                            if entry.flags & FLAG_ADDRESS == 0 {
+                                return false;
+                            }
                         } else if entry.flags & FLAG_ADDRESS != 0 {
                             return false;
                         }
@@ -2953,7 +3075,7 @@ impl<S: Storage> Index<S> {
                     break;
                 }
                 taken += 1;
-                if !(spent && candidate.entry.flags & FLAG_ADDRESS != 0) {
+                if !(spent && candidate.entry.flags & FLAG_ADDRESS != 0 && numbered(candidate)) {
                     batch.push(candidate.clone());
                 }
             }
@@ -3095,7 +3217,13 @@ impl<S: Storage> Index<S> {
             let whole_name = !interpretation.prefix_last
                 && interpretation.sequence.len() >= 2
                 && tokenize_query(name_matched) == interpretation.sequence;
-            let locality_matched = if interpretation.locality.is_empty() {
+            let locality_matched = if let Some(code) = &interpretation.postcode {
+                // The street has the postcode among its own.
+                if !brand_tokens.contains(code) || fields[FIELD_KIND] != "address" {
+                    continue;
+                }
+                true
+            } else if interpretation.locality.is_empty() {
                 false
             } else if division {
                 // Every word typed after the name is one of its ancestors'.
@@ -3186,6 +3314,10 @@ impl<S: Storage> Index<S> {
                     "street" => score -= 0.20,
                     _ => continue,
                 }
+            } else if fields[FIELD_KIND] == "address" {
+                // "Keizersgracht, 1015 CJ": the street under that postcode,
+                // returned as a street.
+                address_stand_in = true;
             }
             if mode == Mode::IgnoreLocality {
                 score -= 0.25;
@@ -3234,12 +3366,19 @@ impl<S: Storage> Index<S> {
                 Some(row) => (row.id.clone(), format!("{} {}", row.label(), fields[1])),
                 // One street of one town is often several address records
                 // (one per postcode): offered once.
+                // Index v9: the road of the same name gives the street its
+                // id.
                 None if address_stand_in => (
-                    format!(
-                        "street:{}|{}|{}",
-                        fields[1].to_lowercase(),
-                        fields[4].to_lowercase(),
-                        fields[5]
+                    pointer_road(fields[0]).map_or_else(
+                        || {
+                            format!(
+                                "street:{}|{}|{}",
+                                fields[1].to_lowercase(),
+                                fields[4].to_lowercase(),
+                                fields[5]
+                            )
+                        },
+                        str::to_string,
                     ),
                     fields[1].to_string(),
                 ),
@@ -3268,7 +3407,13 @@ impl<S: Storage> Index<S> {
             hits.push(Hit {
                 id,
                 name,
-                brand: fields[2].to_string(),
+                // An address street has its postcodes where a place has its
+                // brand.
+                brand: if fields[FIELD_KIND] == "address" {
+                    String::new()
+                } else {
+                    fields[2].to_string()
+                },
                 category: if address_stand_in {
                     "street".to_string()
                 } else {
@@ -3298,6 +3443,9 @@ impl<S: Storage> Index<S> {
                 prominence,
                 locality_matched,
                 extra: fields[FIELD_EXTRA].to_string(),
+                postcode: found
+                    .as_ref()
+                    .map_or_else(String::new, |row| row.postcode.clone()),
                 numbered: match (&found, fields[FIELD_KIND]) {
                     (Some(_), _) if locality_matched && mode != Mode::IgnoreLocality => {
                         Numbered::Address
@@ -3339,6 +3487,10 @@ enum Driver<'a> {
     /// Records with two of the query's words side by side.
     Pair,
 }
+
+/// A postcode typed after a street is this long, without its spaces.
+const POSTCODE_MIN_CHARS: usize = 4;
+const POSTCODE_MAX_CHARS: usize = 10;
 
 const ORDINAL_ONES: [&str; 19] = [
     "first",
