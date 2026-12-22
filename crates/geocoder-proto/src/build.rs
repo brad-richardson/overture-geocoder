@@ -439,7 +439,8 @@ pub fn build(tsv: &Path, out: &Path, log: &mut dyn FnMut(&str)) -> Result<BuildS
     let mut postings_bytes = 0u64;
     let mut dict_bytes = 0u64;
     // (deletion key, list length, list offset) for every real word term.
-    let mut fuzzy: Vec<(u64, u32, u64)> = Vec::new();
+    // Then the term's dictionary block and its name signature.
+    let mut fuzzy: Vec<(u64, u32, u64, u32, u64)> = Vec::new();
     for (ordinal, id) in sorted.iter().enumerate() {
         let term = &terms[*id as usize];
         let count = df[*id as usize] as usize;
@@ -480,7 +481,13 @@ pub fn build(tsv: &Path, out: &Path, log: &mut dyn FnMut(&str)) -> Result<BuildS
         postings_bytes += layout.total_bytes();
         if is_word_term(term) && (4..=24).contains(&term.chars().count()) {
             for key in deletion_keys(term) {
-                fuzzy.push((key, count as u32, layout.offset));
+                fuzzy.push((
+                    key,
+                    count as u32,
+                    layout.offset,
+                    (ordinal / DICT_BLOCK_TERMS) as u32,
+                    signature_bits(term),
+                ));
             }
         }
 
@@ -547,13 +554,15 @@ pub fn build(tsv: &Path, out: &Path, log: &mut dyn FnMut(&str)) -> Result<BuildS
     // Directories: sorted fixed-width rows plus a sparse index of each page's
     // first key, so a lookup is one page read.
     fuzzy.sort_unstable();
-    let mut rows = Vec::with_capacity(fuzzy.len() * FUZZY_ROW_BYTES);
-    for (key, count, offset) in &fuzzy {
+    let mut rows = Vec::with_capacity(fuzzy.len() * FUZZY_WIDE_ROW_BYTES);
+    for (key, count, offset, block, signature) in &fuzzy {
         rows.extend_from_slice(&key.to_le_bytes());
         rows.extend_from_slice(&count.to_le_bytes());
         rows.extend_from_slice(&offset.to_le_bytes());
+        rows.extend_from_slice(&block.to_le_bytes());
+        rows.extend_from_slice(&signature.to_le_bytes());
     }
-    write_directory(out, "fuzzy", &rows, FUZZY_ROW_BYTES)?;
+    write_directory(out, "fuzzy", &rows, FUZZY_WIDE_ROW_BYTES)?;
     let fuzzy_rows = fuzzy.len();
     drop(fuzzy);
     drop(rows);
@@ -604,6 +613,7 @@ pub fn build(tsv: &Path, out: &Path, log: &mut dyn FnMut(&str)) -> Result<BuildS
     let meta = serde_json::json!({
         "schema": "geocoder-proto-index-v1",
         "fuzzy_rows": stats.fuzzy_rows,
+        "fuzzy_row_bytes": FUZZY_WIDE_ROW_BYTES,
         "locality_rows": stats.locality_rows,
         "area_rows": stats.area_rows,
         "records": stats.records,

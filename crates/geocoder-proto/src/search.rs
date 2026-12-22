@@ -38,9 +38,9 @@ type Once<T> = Rc<Mutex<Option<T>>>;
 use crate::format::*;
 use crate::numbers::{decode_block, normalize_number, parse_pointer, NumberRow};
 use crate::text::{
-    country_code_hash, deletion_keys, edit_distance_within, ends_mid_word, is_gram, locality_hash,
-    locality_key, pair_term, prefix2_bit, prefix3_bit, prefix3_term, region_code_hash,
-    signature_bits, tokenize, tokenize_query,
+    country_code_hash, deletion_keys, edit_distance_within, ends_mid_word, is_gram, is_word_term,
+    locality_hash, locality_key, pair_term, prefix2_bit, prefix3_bit, prefix3_term,
+    region_code_hash, signature_bits, tokenize, tokenize_query,
 };
 
 /// Lists up to this many entries are read whole whatever the query.
@@ -104,6 +104,11 @@ const FUZZY_TOKENS: usize = 1;
 const FUZZY_LISTS: usize = 8;
 /// And as many of the most common of them.
 const FUZZY_COMMON_LISTS: usize = 8;
+/// Dictionary blocks read at once for the rare terms one edit away.
+const FUZZY_BLOCKS: usize = 96;
+/// A misspelled word of this many letters or more may be two edits away, so
+/// it is not checked against the one-edit signatures.
+const TWO_EDIT_LENGTH: usize = 9;
 const EARTH_RADIUS_KM: f64 = 6371.0088;
 /// Tie-break for a name written exactly as typed, accents and punctuation
 /// included. Small: it only orders names that are otherwise the same.
@@ -282,6 +287,9 @@ pub struct Tables {
     areas_len: u64,
     fuzzy_index: Vec<u64>,
     fuzzy_len: u64,
+    /// 20, or 32 when each row also names the term's dictionary block and
+    /// signature.
+    fuzzy_row_bytes: usize,
     locality_index: Vec<u64>,
     locality_len: u64,
     /// Whether the index has house-number blocks.
@@ -411,6 +419,15 @@ struct Interpretation {
     /// The name words exactly as typed, lower-cased; empty for a numbered
     /// reading.
     typed: String,
+}
+
+/// A term one edit away from a query word, as the typo file lists it.
+struct Neighbour {
+    df: usize,
+    offset: u64,
+    /// Its dictionary block and name signature, in indexes that store them.
+    block: Option<usize>,
+    signature: Option<u64>,
 }
 
 struct Candidate {
@@ -547,6 +564,9 @@ impl Tables {
             areas_len: size(1)?,
             fuzzy_index,
             fuzzy_len: size(2)?,
+            fuzzy_row_bytes: meta["fuzzy_row_bytes"]
+                .as_u64()
+                .map_or(FUZZY_ROW_BYTES, |bytes| bytes as usize),
             locality_index,
             locality_len: size(3)?,
             has_numbers: sizes[4].clone()?.is_some(),
@@ -766,15 +786,22 @@ impl<S: Storage> Index<S> {
             .checked_sub(1)
     }
 
-    async fn lookup(&self, term: &str) -> Option<TermLayout> {
-        let block = self.block_of(term)?;
+    /// A dictionary block's terms, read once per query.
+    async fn block_terms(
+        &self,
+        block: usize,
+    ) -> Rc<Vec<(String, TermLayout, Option<Rc<Vec<Entry>>>)>> {
         let slot = Rc::clone(self.dict_cache.borrow_mut().entry(block).or_default());
         let mut held = slot.lock().await;
         if held.is_none() {
             *held = Some(Rc::new(self.dict_block(block).await));
         }
-        let terms = Rc::clone(held.as_ref().expect("just filled"));
-        drop(held);
+        Rc::clone(held.as_ref().expect("just filled"))
+    }
+
+    async fn lookup(&self, term: &str) -> Option<TermLayout> {
+        let block = self.block_of(term)?;
+        let terms = self.block_terms(block).await;
         let (_, layout, inline) = terms.iter().find(|(candidate, _, _)| candidate == term)?;
         if let Some(entries) = inline {
             // The list came with the term: it never needs its own read.
@@ -819,9 +846,9 @@ impl<S: Storage> Index<S> {
         rows
     }
 
-    /// Posting lists of terms within one edit of `token`, shortest first.
-    async fn fuzzy_lists(&self, token: &str, own: Option<TermLayout>) -> Vec<TermLayout> {
-        let mut lists: Vec<TermLayout> = Vec::new();
+    /// The terms within one edit of `token`, from the typo file.
+    async fn neighbours(&self, token: &str) -> Vec<Neighbour> {
+        let width = self.tables.fuzzy_row_bytes;
         // One page per deletion key, all at once.
         let pages = join_all(deletion_keys(token).into_iter().map(|key| {
             self.directory_rows(
@@ -829,31 +856,94 @@ impl<S: Storage> Index<S> {
                 FUZZY,
                 self.tables.fuzzy_len,
                 &self.tables.fuzzy_index,
-                FUZZY_ROW_BYTES,
+                width,
                 key,
                 usize::MAX,
             )
         }))
         .await;
-        for rows in pages {
-            for row in rows {
-                let df = u32::from_le_bytes(row[8..12].try_into().unwrap()) as usize;
-                let offset = u64::from_le_bytes(row[12..20].try_into().unwrap());
-                let is_own = own.is_some_and(|layout| layout.offset == offset);
-                if !is_own && !lists.iter().any(|list| list.offset == offset) {
-                    lists.push(TermLayout { df, offset });
+        let mut found: Vec<Neighbour> = Vec::new();
+        for row in pages.into_iter().flatten() {
+            let offset = u64::from_le_bytes(row[12..20].try_into().unwrap());
+            if found.iter().any(|other| other.offset == offset) {
+                continue;
+            }
+            found.push(Neighbour {
+                df: u32::from_le_bytes(row[8..12].try_into().unwrap()) as usize,
+                offset,
+                block: (width >= FUZZY_WIDE_ROW_BYTES)
+                    .then(|| u32::from_le_bytes(row[20..24].try_into().unwrap()) as usize),
+                signature: (width >= FUZZY_WIDE_ROW_BYTES)
+                    .then(|| u64::from_le_bytes(row[24..32].try_into().unwrap())),
+            });
+        }
+        found
+    }
+
+    /// Name signatures of the terms within one edit of `token`, or `None`
+    /// if this index's typo file does not hold them.
+    async fn neighbour_signatures(&self, token: &str) -> Option<Vec<u64>> {
+        self.neighbours(token)
+            .await
+            .iter()
+            .map(|neighbour| neighbour.signature)
+            .collect()
+    }
+
+    /// Posting lists of terms within one edit of `token`, shortest first.
+    async fn fuzzy_lists(&self, token: &str, own: Option<TermLayout>) -> Vec<TermLayout> {
+        let mut near = self.neighbours(token).await;
+        near.retain(|neighbour| !own.is_some_and(|layout| layout.offset == neighbour.offset));
+        near.sort_by_key(|neighbour| neighbour.df);
+        let mut lists: Vec<TermLayout> = Vec::new();
+        // The rare ones, when the typo file says where each is in the
+        // dictionary: their short lists sit beside them there, so dozens
+        // cost one call to the lookup object rather than a read each.
+        let inline_df = self.tables.inline_df;
+        let mut blocks: Vec<usize> = Vec::new();
+        near.retain(|neighbour| match neighbour.block {
+            Some(block) if neighbour.df <= inline_df => {
+                if !blocks.contains(&block) && blocks.len() < FUZZY_BLOCKS {
+                    blocks.push(block);
+                }
+                false
+            }
+            _ => true,
+        });
+        for terms in join_all(blocks.into_iter().map(|block| self.block_terms(block))).await {
+            for (term, layout, inline) in terms.iter() {
+                let Some(entries) = inline else {
+                    continue;
+                };
+                if term != token
+                    && is_word_term(term)
+                    && edit_distance_within(token, term, 1).is_some()
+                    && !lists.iter().any(|list| list.offset == layout.offset)
+                {
+                    self.list_cache
+                        .borrow_mut()
+                        .entry((layout.offset, 0))
+                        .or_insert_with(|| Rc::new(Mutex::new(Some(Rc::clone(entries)))));
+                    lists.push(*layout);
                 }
             }
         }
-        lists.sort_by_key(|list| list.df);
-        // The rarest are cheap to read, but the word that was meant is more
-        // often a common one ("bircks" for "bricks") with dozens of rarer
-        // spellings in front of it: take from both ends.
+        // Of the rest, the rarest are cheap to read, but the word that was
+        // meant is more often a common one ("bircks" for "bricks") with
+        // dozens of rarer spellings in front of it: take from both ends.
         // A long list is read only near the place the query names, or its
         // most prominent entries, like any other long list.
-        let common = lists.split_off(lists.len().saturating_sub(FUZZY_COMMON_LISTS));
-        lists.retain(|list| list.df <= SMALL_LIST);
-        lists.truncate(FUZZY_LISTS);
+        let mut rest: Vec<TermLayout> = near
+            .iter()
+            .map(|neighbour| TermLayout {
+                df: neighbour.df,
+                offset: neighbour.offset,
+            })
+            .collect();
+        let common = rest.split_off(rest.len().saturating_sub(FUZZY_COMMON_LISTS));
+        rest.retain(|list| list.df <= SMALL_LIST);
+        rest.truncate(FUZZY_LISTS);
+        lists.extend(rest);
         lists.extend(common);
         lists
     }
@@ -2036,6 +2126,27 @@ impl<S: Storage> Index<S> {
             None => Vec::new(),
         };
 
+        // A word allowed to be wrong must still be near some real word the
+        // record has: the signatures of the terms one edit from it, where
+        // the typo file holds them. (word, its signature, those of its
+        // neighbours)
+        let mut near: Vec<(&String, u64, Vec<u64>)> = Vec::new();
+        if mode == Mode::OneTypo {
+            let checked: Vec<&String> = exact
+                .iter()
+                .filter(|token| {
+                    (4..TWO_EDIT_LENGTH).contains(&token.chars().count()) && !is_gram(token)
+                })
+                .collect();
+            let found =
+                join_all(checked.iter().map(|token| self.neighbour_signatures(token))).await;
+            for (token, signatures) in checked.into_iter().zip(found) {
+                if let Some(signatures) = signatures {
+                    near.push((token, signature_bits(token), signatures));
+                }
+            }
+        }
+        let near = &near;
         // The drivers are independent: read their lists together.
         let (known, points) = (&known, &points);
         let (region_codes, country_codes, city_hashes) =
@@ -2098,7 +2209,17 @@ impl<S: Storage> Index<S> {
                             .iter()
                             .filter(|bits| entry.name_sig & **bits != **bits)
                             .count();
-                        misses <= *budget
+                        if misses > *budget {
+                            return false;
+                        }
+                        // Every word the record lacks (a known one it may
+                        // miss, or one not in the index at all) must be one
+                        // edit from a word it has.
+                        near.iter().all(|(token, own, signatures)| {
+                            *stands_for == Driver::Token(token)
+                                || entry.name_sig & own == *own
+                                || signatures.iter().any(|bits| entry.name_sig & bits == *bits)
+                        })
                     };
                     let max_radius = if *stands_for == Driver::Prefix {
                         PREFIX_WINDOW_RADIUS

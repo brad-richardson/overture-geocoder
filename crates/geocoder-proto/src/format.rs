@@ -152,6 +152,10 @@ pub const PAIR_MIN_DF: usize = 4096;
 pub const DIRECTORY_PAGE_ROWS: usize = 256;
 /// Bytes per fuzzy row: key hash, list length, list offset.
 pub const FUZZY_ROW_BYTES: usize = 20;
+/// The wider row of later indexes: the same, then the number of the
+/// dictionary block that holds the term (u32) and the term's name signature
+/// (u64). `meta.json` says which width an index has (`fuzzy_row_bytes`).
+pub const FUZZY_WIDE_ROW_BYTES: usize = 32;
 /// Bytes per locality row: key hash, quantized centre, record count.
 pub const LOCALITY_ROW_BYTES: usize = 20;
 /// Bytes per area row: one name of one division, with all that is needed to
