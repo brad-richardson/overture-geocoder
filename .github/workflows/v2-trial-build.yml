@@ -20,6 +20,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash  # with pipefail: a failed build must fail its step
+
 concurrency:
   group: v2-trial-build
   cancel-in-progress: true

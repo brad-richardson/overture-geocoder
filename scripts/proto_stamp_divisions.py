@@ -96,7 +96,7 @@ def main() -> int:
             COPY (
                 SELECT id, names."primary" AS name, country, region,
                        array_to_string(
-                           list_transform(hierarchies[1], a -> a.division_id[1:8]), ' ') AS chain
+                           list_transform(hierarchies[1], lambda a: a.division_id[1:8]), ' ') AS chain
                 FROM read_parquet('{base}/type=division/*.parquet')
             ) TO '{args.cache}/division.parquet' (FORMAT PARQUET)
         """)

@@ -66,9 +66,9 @@ def main() -> int:
                         list_slice(list_filter(list_distinct(
                         list_transform(
                             list_concat(map_values(coalesce(d.names.common, MAP {})),
-                                        list_transform(coalesce(d.names.rules, []), r -> r."value")),
-                            v -> replace(v, '|', ' '))),
-                        v -> v IS NOT NULL AND v <> d.names."primary"
+                                        list_transform(coalesce(d.names.rules, []), lambda r: r."value")),
+                            lambda v: replace(v, '|', ' '))),
+                        lambda v: v IS NOT NULL AND v <> d.names."primary"
                              AND v IS DISTINCT FROM d.names.common['en']), 1, 80),
                         -- A region answers to its full code ("US-CA") and a
                         -- country to its code and aliases ("US", "USA"). The
