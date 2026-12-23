@@ -52,6 +52,63 @@ Two of the 166 moved to another lake or peak of the same name. Still
 wrong after: mostly a street named after a lake before the lake
 ("Drontermeer"), which the prominence rule above is too weak for.
 
+## Trial of the open points (same day, later)
+
+Pass marks, written before each run: no set lower than v9 (520 in-area
+cases: 466 first whole, 301 typed, 483 and 361 in five), the 166 features
+first by whole name at least 136, index at most 2% larger than 5,394 MB.
+
+**Other names onto a place** (`scripts/proto_join_base_names.py`). A place
+or named building takes the other names of a base row with the same primary
+name at the same spot. First rule (any base row, box widened by 300 m):
+1,301 places took names, and the list showed the wrong kind at once: every
+business called "Long Island" or "Lake Ontario" lies inside that feature's
+box. Two limits removed them: the base row is no wider than about 1 km (a
+lake or an island gets a record of its own instead), and a transit row
+names only a place that is transport itself ("Grand Central" the bank).
+After: 534 places took names. The 27 business-like joins left, read one by
+one, are a business that carries the landmark's name at the landmark
+(a restaurant "Jean de Nivelles" at the statue, a hotel "Amerikaans
+College" in the college): the name taken is a translation of the name the
+business already has. Searches by the other name now find the thing:
+"Zeeland Bridge", "Tour CN", "Zollverein Coal Mine Industrial Complex",
+"Red Cliff", "American College" (none found by v9).
+
+**Prominence**, four runs, all with the name join:
+
+| run | base rows | index | 520 whole / typed | 166 features whole / typed | the feature itself first |
+|---|---|---|---|---|---|
+| v9 | 0 | 5,394 MB | 466 / 301 | 114 / 84 | |
+| A: floor 120 + size + Wikidata (the first trial) | 61,982 | +0.42% | 465 / 300 | 136 / 90 | 102 |
+| B: 20 + size + Wikidata + 15 per other name | 61,982 | +0.42% | 465 / 300 | 134 / 101 | 102 |
+| C: no floor; parks, reserves and reservoirs only with a Wikidata id or another name | 30,356 | +0.20% | 466 / 301 | 128 / 88 | 43 |
+| **D: C, plus 130 for a Wikidata row at least 2 km across** | 30,356 | +0.20% | **466 / 301** | **137 / 94** | 81 |
+
+A and B fail the first mark (one case each way: "Lonesome Bay" the bay
+before the place; "Fordon Avenue P" taken by "Gordon Avenue Park"). C
+passes the sets and fails the features. D passes all three and is the rule
+in `scripts/proto_project_base.py`.
+
+False matches of D, one by one. Among the 520 cases: none. Among the 166
+features, two moved off the right answer: "Rice Lake" (another Rice Lake,
+in the Adirondacks, before the one in Ontario) and "New York Bay" (a bay
+of that name in the St Lawrence; v9 was right only by a business in
+Manhattan). Still wrong, 29 of 166: a street, a neighbourhood or a
+business of the same name before a feature that has no Wikidata id or is
+under 2 km (Drontermeer, Zuidlaardermeer, Drachenfels, Kahler Asten,
+Griend, Pampus ...), and names base does not carry (New York Harbor, Upper
+New York Bay). D moves the known features over the streets; it does not
+solve the street named after a small lake, and no rule tried here does
+that without losing a case in the sets.
+
+**"santa cr"** needed no index change: a record matched only in its one
+form now gives way twice as far when its whole name is that one word
+("STA" the company is not "Santa"). World v9, all sets with and without:
+nothing moved except fair typeahead v2, 91 to 92.
+
+Not measured in the trial area: the Mausoleum at Halicarnassus itself
+(outside it), the world row count, and memory.
+
 ## Plan
 
 1. Fetch the admitted classes for the world (names only; the trial area

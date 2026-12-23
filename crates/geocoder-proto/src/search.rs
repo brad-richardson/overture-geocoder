@@ -3481,7 +3481,11 @@ impl<S: Storage> Index<S> {
                             && written.iter().any(|name| name.starts_with(word.as_str())))
                 });
                 if other_form {
-                    score -= OTHER_FORM_PENALTY;
+                    // A name of one word has nothing to abbreviate: "STA"
+                    // the company is not "Santa". It stays findable, well
+                    // behind names that are written as typed.
+                    let lone = if written.len() == 1 { 2.0 } else { 1.0 };
+                    score -= OTHER_FORM_PENALTY * lone;
                 }
             }
             if interpretation.respelled {
