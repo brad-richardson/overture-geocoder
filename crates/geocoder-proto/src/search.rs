@@ -139,10 +139,9 @@ const TWO_EDIT_LENGTH: usize = 9;
 const EARTH_RADIUS_KM: f64 = 6371.0088;
 /// Tie-break for a name written exactly as typed, accents and punctuation
 /// included. Small: it only orders names that are otherwise the same.
-/// What a name written exactly as typed has over one that is the same only
-/// in its one stored form (index v9): a tie-break, less than any real
-/// difference.
-const WRITTEN_FORM_BONUS: f64 = 0.03;
+/// Taken from a name that matches a typed word only in its one stored form
+/// (index v9), not as it is written. The same as `RESPELLED_PENALTY`.
+const OTHER_FORM_PENALTY: f64 = 0.05;
 const EXACT_FORM_BONUS: f64 = 0.03;
 /// Typeahead: a division's importance bonus is multiplied by (the share of
 /// the word typed so far) to this power. It was 2: "paki" put Pakil, a town
@@ -3466,20 +3465,23 @@ impl<S: Storage> Index<S> {
             {
                 score += EXACT_FORM_BONUS;
             }
-            // Index v9 keeps "straat" and "straße", "5th" and "fifth" as one
-            // word: of the records that are then the same name, the one
-            // whose every word was typed as it is written.
-            if crate::text::one_form()
-                && !interpretation.sequence.is_empty()
-                // While a word is still being typed, only for streets and
-                // addresses, whose words are what the one form joins:
-                // "dushan" is not yet the county Dushan before Dushanbe.
-                && (!interpretation.prefix_last
-                    || matches!(fields[FIELD_KIND], "street" | "address"))
-            {
+            // Index v9 keeps "straat" and "straße", "5th" and "fifth", "Sta"
+            // and "Santa" as one word. A record that matches a typed word
+            // only in that one form, not as it is written, gives way to one
+            // written as typed: as much as a respelled reading does in v8.
+            if crate::text::one_form() && !interpretation.sequence.is_empty() {
                 let written = crate::text::tokens_as_written(name_matched);
-                if !written.is_empty() && written.iter().all(|word| typed_words.contains(word)) {
-                    score += WRITTEN_FORM_BONUS;
+                let unfinished = typed_words.last().filter(|_| interpretation.prefix_last);
+                let other_form = typed_words.iter().any(|word| {
+                    let folded = crate::text::in_one_form(std::slice::from_ref(word));
+                    folded.len() == 1
+                        && interpretation.sequence.contains(&folded[0])
+                        && !written.contains(word)
+                        && !(unfinished == Some(word)
+                            && written.iter().any(|name| name.starts_with(word.as_str())))
+                });
+                if other_form {
+                    score -= OTHER_FORM_PENALTY;
                 }
             }
             if interpretation.respelled {
