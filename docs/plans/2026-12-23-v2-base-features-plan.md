@@ -1,5 +1,65 @@
 # Natural features from the base theme — plan and trial, 2026-12-23
 
+## The decision on one page (2026-12-23, evening)
+
+Candidate: **world v10 with both query-time settings** (on disk only, not
+uploaded). v11 was not built: both ways of changing the first other name
+lost typed local names in the trial area.
+
+| first place | world v9 (serving) | world v10 + both settings |
+|---|---|---|
+| 207 well-known natural features, whole name | 98 | **167** |
+| the same, in the first five | 137 | 191 |
+| the same, typed 60% | 39 | 48 |
+| written addresses (397) | 376 | 376 |
+| missing house number (100) | 94 | 94 |
+| numbered streets, by address (293) | 290 | 290 |
+| addresses (900) | 871 | 871 |
+| feature in place (1,250) | 1,188 | 1,188 |
+| divisions (900) | 871 | **870** |
+| places (2,000) | 1,788 | 1,788 |
+| fair typeahead v1 (298), first / in five | 155 / 212 | **154** / 212 |
+| fair typeahead v2 (199), first / in five | 91 / 125 | 92 / 125 |
+| Romance street types, saint towns | | every row equal |
+| index size | 82.97 GB | 83.62 GB (+0.79%) |
+| storage reads per query (600 queries) | 44.1 | 44.0 |
+| build, index stage | 2,459 s, 39.6 GiB | 2,606 s, 43.0 GiB |
+
+The mark written beforehand was "no set lower than v9". It is missed by
+one case in two sets: divisions ("فیصل " while typing: a station in Egypt
+that took the Persian spelling from base now comes before Faisalabad) and
+fair typeahead v1 (one held-out case from first to second, not read). One
+case in 900 and one in 298 are within what chance does between two builds,
+but the mark stands as written, so the choice is Brad's:
+
+- **take v10 with both settings**: 69 more of 207 famous lakes, seas,
+  capes, mountains and islands answer the thing itself; "Mausoleum at
+  Halicarnassus", "Terracotta Warriors", "Lake Victoria", "Lake Baikal",
+  "Matterhorn", "Lake Titicaca" become right; two cases one place lower.
+- **stay on v9**.
+
+Still open either way: "Cape Horn" (a street first) and "Mount Everest"
+(first by 0.001, luck). Not tuned.
+
+What was tried to remove the divisions loss and why it is out, trial area,
+first place whole / typed, same draw for all:
+
+| | D (as in v10) | E: English or empty everywhere | M: only where the name join brought the name |
+|---|---|---|---|
+| 520 in-area cases | 466 / 301 | 466 / 301 | 466 / 301 |
+| 166 features | 137 / 94 | 137 / 94 | 137 / 94 |
+| held-out 209 features | 146 / 58 | 146 / 58 | 146 / 58 |
+| held-out 200 ordinary | 192 / 113 | 192 / 114 | 192 / 113 |
+| local names of base features (150) | 138 / 89 | 140 / 85 | 138 / 89 |
+| local names taken by places (100) | 84 / 49 | 82 / 45 | 82 / 45 |
+
+A second trial area (a Romance region, Japan) was not made: with M falling
+in the first one, nothing is built, and the candidate is unchanged by it.
+
+The two settings are `PROTO_OTHER_NAME` and `PROTO_TYPO_COMMON_FIRST`, off
+unless set; serving v10 would mean making them the default. The sections
+below are the record, oldest first.
+
 PROTOTYPE, not built for the world. The index reads places, streets, named
 buildings, addresses and divisions. Lakes, seas, capes, peaks and islands
 as such are in Overture's base theme, which it does not read: "Lake Baikal"

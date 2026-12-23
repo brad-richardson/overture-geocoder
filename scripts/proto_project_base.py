@@ -77,17 +77,12 @@ def main() -> int:
     for kind, count in db.sql("SELECT class, count(*) FROM kept GROUP BY 1 ORDER BY 2 DESC").fetchall():
         print(f"  {kind}: {count:,}", file=sys.stderr)
     clean = "regexp_replace({}, '[\\t\\n\\r|]+', ' ', 'g')"
-    # The first other name counts like the own name when the index scores a
-    # match, so it is the English one or stays empty; the rest follow.
-    english = "coalesce(nullif(common['en'], name), '')"
-    others = (
-        "list_distinct(list_filter(map_values(common), "
-        f"lambda v: v <> name AND v <> {english}))"
-    )
+    # Other names in the order base gives them. Putting the English one first
+    # (or leaving the first, free slot empty) was measured and lost typed
+    # local names: docs/plans/2026-12-23-v2-base-features-plan.md.
     alternates = (
-        "regexp_replace(CASE WHEN coalesce(len(map_keys(common)), 0) = 0 THEN '' ELSE "
-        f"rtrim(concat_ws('|', replace({english}, '|', ' '), array_to_string({others}, '|')), '|') END, "
-        "'[\\t\\n\\r]+', ' ', 'g')"
+        "regexp_replace(coalesce(array_to_string(list_distinct(list_filter("
+        "map_values(common), lambda v: v <> name)), '|'), ''), '[\\t\\n\\r]+', ' ', 'g')"
     )
     db.execute(f"""
         COPY (

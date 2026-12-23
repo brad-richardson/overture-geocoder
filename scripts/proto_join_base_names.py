@@ -12,6 +12,10 @@ A place or named building takes those names as alternates when
 - the place's point lies inside the base row's box widened by 300 m, and
 - a transit row (a station, a stop) names only a place that is transport.
 
+The names are appended in base's order, English first. Leaving the first
+(free) slot empty unless the name is English was measured and lost typed
+local names: docs/plans/2026-12-23-v2-base-features-plan.md.
+
 Only names are taken; no record is added. Every join is written to
 --report (place id, place name, base type/class, names taken) so that wrong
 joins can be read one by one.
@@ -83,28 +87,17 @@ def main() -> int:
     with args.report.open("w", newline="") as handle:
         report = csv.writer(handle, delimiter="\t")
         for place_id, name, alternates, classes, pairs in joins:
-            slots = (alternates or "").split("|")
-            have = {name.lower()} | {value.strip().lower() for value in slots}
-            # The first other name counts like the own name when the index
-            # scores a match: it is the English one or stays empty.
-            first = slots[0].strip()
-            english = ""
+            have = {name.lower()} | {value.strip().lower() for value in (alternates or "").split("|")}
             taken: list[str] = []
-            for language, value in sorted(pairs, key=lambda pair: (pair[0] != "en", pair[0], pair[1])):
+            # English first, then the rest in a stable order.
+            for _, value in sorted(pairs, key=lambda pair: (pair[0] != "en", pair[0], pair[1])):
                 value = " ".join(value.replace("|", " ").split())
-                if not value or value.lower() in have or len(taken) >= MOST_NAMES:
-                    continue
-                have.add(value.lower())
-                if language == "en" and not first and not english:
-                    english = value
-                else:
+                if value and value.lower() not in have and len(taken) < MOST_NAMES:
+                    have.add(value.lower())
                     taken.append(value)
-            if english or taken:
-                rest = [slot for slot in slots[1:] if slot.strip()] + taken
-                extra[place_id] = "|".join([english or first] + rest).rstrip("|")
-                report.writerow(
-                    [place_id, name, ",".join(sorted(classes)), "|".join(([english] if english else []) + taken)]
-                )
+            if taken:
+                extra[place_id] = "|".join(taken)
+                report.writerow([place_id, name, ",".join(sorted(classes)), extra[place_id]])
     changed = 0
     with args.rows.open(encoding="utf-8") as source, args.output.open("w", encoding="utf-8") as out:
         for line in source:
@@ -114,7 +107,7 @@ def main() -> int:
                 out.write(line)
                 continue
             fields = line.rstrip("\n").split("\t")
-            fields[11] = names
+            fields[11] = f"{fields[11]}|{names}" if fields[11] else names
             out.write("\t".join(fields) + "\n")
             changed += 1
     print(f"{len(joins):,} places share a name and a spot with a base row; "
