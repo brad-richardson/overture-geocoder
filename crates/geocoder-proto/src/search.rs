@@ -2065,33 +2065,39 @@ impl<S: Storage> Index<S> {
         // tried with its compass words written the other way.
         let mut with_compass = Vec::with_capacity(interpretations.len());
         for interpretation in interpretations {
-            let swapped = join_single_letters(
-                interpretation
-                    .sequence
-                    .iter()
-                    .map(|token| {
-                        compass_other_form(token).map_or_else(|| token.clone(), str::to_string)
-                    })
-                    .collect(),
-            );
-            let variant = (interpretation.sequence.len() >= 2
-                && swapped != interpretation.sequence)
-                .then(|| {
+            let apart: Vec<String> = interpretation
+                .sequence
+                .iter()
+                .map(|token| {
+                    compass_other_form(token).map_or_else(|| token.clone(), str::to_string)
+                })
+                .collect();
+            let swapped = join_single_letters(apart.clone());
+            // In one form "7th" is already "7" here, and "n 7" would be
+            // joined as "N 7 ST" is stored; "N 7TH ST" is stored apart. Both.
+            let also_apart = crate::text::one_form() && apart != swapped;
+            let varied = interpretation.sequence.len() >= 2 && swapped != interpretation.sequence;
+            let variants: Vec<Interpretation> = [Some(swapped), also_apart.then_some(apart)]
+                .into_iter()
+                .flatten()
+                .filter(|_| varied)
+                .map(|sequence| {
                     let mut name: Vec<String> = Vec::new();
-                    for token in &swapped {
+                    for token in &sequence {
                         if !name.contains(token) {
                             name.push(token.clone());
                         }
                     }
                     Interpretation {
                         name,
-                        sequence: swapped,
+                        sequence,
                         typed: String::new(),
                         ..interpretation.clone()
                     }
-                });
+                })
+                .collect();
             with_compass.push(interpretation);
-            with_compass.extend(variant);
+            with_compass.extend(variants);
         }
         // "350 Fifth Avenue" is "350 5 AVE" in New York's own addresses,
         // "5th Ave" in most cities' and "01ST ST" in San Francisco's: a
@@ -2254,6 +2260,38 @@ impl<S: Storage> Index<S> {
                 };
                 if !kept.iter().any(same) {
                     kept.push(interpretation);
+                }
+            }
+            // "shah al" while typing: "al" is "alameda" in its one form,
+            // which "Shah Alam" does not begin with. A last word still
+            // being typed is also tried as it was written.
+            let written_last = crate::text::tokens_as_written(query.text).pop();
+            if let Some(written_last) = written_last.filter(|_| ends_mid_word(query.text)) {
+                let mut as_typed: Vec<Interpretation> = Vec::new();
+                for interpretation in &kept {
+                    let folded = crate::text::in_one_form(std::slice::from_ref(&written_last));
+                    if interpretation.prefix_last
+                        && folded.len() == 1
+                        && folded[0] != written_last
+                        && interpretation.sequence.last() == folded.first()
+                    {
+                        let mut other = interpretation.clone();
+                        *other.sequence.last_mut().unwrap() = written_last.clone();
+                        if let Some(last) = other.name.last_mut().filter(|last| **last == folded[0])
+                        {
+                            *last = written_last.clone();
+                        }
+                        as_typed.push(other);
+                    }
+                }
+                for other in as_typed {
+                    if !kept.iter().any(|kept| {
+                        kept.sequence == other.sequence
+                            && kept.locality == other.locality
+                            && kept.number == other.number
+                    }) {
+                        kept.push(other);
+                    }
                 }
             }
             interpretations = kept;
@@ -3431,7 +3469,14 @@ impl<S: Storage> Index<S> {
             // Index v9 keeps "straat" and "straße", "5th" and "fifth" as one
             // word: of the records that are then the same name, the one
             // whose every word was typed as it is written.
-            if crate::text::one_form() && !interpretation.sequence.is_empty() {
+            if crate::text::one_form()
+                && !interpretation.sequence.is_empty()
+                // While a word is still being typed, only for streets and
+                // addresses, whose words are what the one form joins:
+                // "dushan" is not yet the county Dushan before Dushanbe.
+                && (!interpretation.prefix_last
+                    || matches!(fields[FIELD_KIND], "street" | "address"))
+            {
                 let written = crate::text::tokens_as_written(name_matched);
                 if !written.is_empty() && written.iter().all(|word| typed_words.contains(word)) {
                     score += WRITTEN_FORM_BONUS;

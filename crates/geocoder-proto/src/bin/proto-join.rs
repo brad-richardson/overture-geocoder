@@ -43,7 +43,8 @@ fn name_key(country: &str, name: &str) -> u64 {
 /// addresses are summed in), so the stamped row is looked for in the cell
 /// and the eight around it.
 fn street_key(name: &str, country: &str, lat: i64, lon: i64) -> u64 {
-    hash64(&format!("{name}\t{country}\t{lat}\t{lon}"))
+    // Lowercase: one export writes "East 93Rd Street", the next "East 93rd Street".
+    hash64(&format!("{}\t{country}\t{lat}\t{lon}", name.to_lowercase()))
 }
 
 fn cell(fields: &[&str]) -> Option<(i64, i64)> {
