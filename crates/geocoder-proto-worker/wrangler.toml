@@ -42,10 +42,10 @@ namespace_id = "2001"
 simple = { limit = 120, period = 60 }
 
 [vars]
-# The index version served. To go back to v8: INDEX_PREFIX =
-# "index-v8-2026-12-16.0/", then `wrangler deploy`. v8's files and lookup
+# The index version served. To go back to v9: INDEX_PREFIX =
+# "index-v9-2026-12-16.0/", then `wrangler deploy`. v9's files and lookup
 # objects are untouched.
-INDEX_PREFIX = "index-v9-2026-12-16.0/"
+INDEX_PREFIX = "index-v10-2026-12-16.0/"
 # "1": the typo file is in a lookup object of its own (v8 on); "0": in the
 # one object (v7).
 LOOKUP_TYPOS_OBJECT = "1"
