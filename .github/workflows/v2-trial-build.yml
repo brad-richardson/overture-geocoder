@@ -1,0 +1,73 @@
+# PROTOTYPE (v2 index v9): builds the index of a small box (the Randstad)
+# from the public Overture release on a standard hosted runner and runs the
+# checks. It uploads nothing, keeps no artifact, uses no secret and no R2;
+# it has nothing to do with v1's release workflows.
+#
+# It runs only when this file or the scripts it drives change on the v2
+# branch. (A manual trigger needs the file on the default branch, where it
+# is not.)
+name: v2 trial build (no upload)
+
+on:
+  push:
+    branches: [v2/local-iteration]
+    paths:
+      - .github/workflows/v2-trial-build.yml
+      - scripts/proto_build_from_release.sh
+      - scripts/proto_fetch_area.py
+      - scripts/proto_trial_checks.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v2-trial-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      RELEASE: "2026-12-16.0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Runner
+        run: |
+          nproc; free -g | sed -n 2p; df -h / /mnt 2>/dev/null | tail -2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: DuckDB
+        run: python -m pip install --quiet "duckdb>=1.5"
+      - name: Build the tools
+        working-directory: crates
+        run: |
+          /usr/bin/time -f "tools: %e s, peak memory %M KB" \
+            cargo build --release --locked -p geocoder-proto -p geocoder-local
+      - name: Unit tests
+        working-directory: crates
+        run: cargo test --release --locked -p geocoder-proto --lib
+      - name: Build the index from the public release
+        run: |
+          THREADS=4 MEMORY=6GB scripts/proto_build_from_release.sh \
+            "$RELEASE" 4.2 51.8 5.4 52.6 "$RUNNER_TEMP/v9" 2>&1 | tee "$RUNNER_TEMP/build.log"
+      - name: Checks
+        run: |
+          crates/target/release/geocoder-local --index "$RUNNER_TEMP/v9/index" \
+            --listen 127.0.0.1:8790 > "$RUNNER_TEMP/serve.log" 2>&1 &
+          sleep 5
+          grep -a "tables in memory" "$RUNNER_TEMP/serve.log" || true
+          python scripts/proto_trial_checks.py http://127.0.0.1:8790
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### v9 trial build, release $RELEASE, box 4.2 51.8 5.4 52.6"
+            echo '```'
+            grep -E "STAGE|rows,|index:|done:" "$RUNNER_TEMP/build.log" || true
+            df -h / | tail -1
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
