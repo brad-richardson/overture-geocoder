@@ -58,8 +58,11 @@ jobs:
         run: |
           crates/target/release/geocoder-local --index "$RUNNER_TEMP/v9/index" \
             --listen 127.0.0.1:8790 > "$RUNNER_TEMP/serve.log" 2>&1 &
-          sleep 5
-          grep -a "tables in memory" "$RUNNER_TEMP/serve.log" || true
+          for _ in $(seq 60); do
+            curl -sf -o /dev/null "http://127.0.0.1:8790/v2/forward?q=amsterdam" && break
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/serve.log"
           python scripts/proto_trial_checks.py http://127.0.0.1:8790
       - name: Summary
         if: always()
