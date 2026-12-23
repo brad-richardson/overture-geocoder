@@ -85,8 +85,47 @@ thread_local! {
     static BLOCKS: RefCell<BlockCache> = RefCell::new(BlockCache::default());
     /// When the load of the tables now under way began (0: none is).
     static LOADING: Cell<u64> = const { Cell::new(0) };
+    /// Why the last load of the tables failed, for the requests waiting on it.
+    static LOAD_ERROR: RefCell<Option<String>> = const { RefCell::new(None) };
+    /// `rid=`: what became of the requests that named themselves, for
+    /// measuring cancellation (`/diag?trace=1`). Nothing of the query.
+    static TRACE: RefCell<Vec<(String, Trace)>> = const { RefCell::new(Vec::new()) };
+    /// When this isolate served its first request: tells isolates apart.
+    static ISOLATE: Cell<u64> = const { Cell::new(0) };
     /// Table-file reads that had to be tried again, in this isolate.
     static LOAD_RETRIES: Cell<u32> = const { Cell::new(0) };
+}
+
+/// One request that named itself with `rid=`.
+#[derive(Clone, Copy, Default)]
+struct Trace {
+    /// Times the search asked whether to go on (before each read, pass and
+    /// batch of scoring) and was told yes.
+    asked: u64,
+    /// Milliseconds into the request at which it was first told the client
+    /// had gone (0: never).
+    gone_ms: u64,
+    /// Set when the handler ran to its end: status, reads, milliseconds.
+    status: u16,
+    reads: u64,
+    ms: u64,
+}
+
+const TRACE_KEPT: usize = 4000;
+
+fn trace(rid: &str, change: impl FnOnce(&mut Trace)) {
+    TRACE.with(|kept| {
+        let mut kept = kept.borrow_mut();
+        if let Some((_, entry)) = kept.iter_mut().rev().find(|(name, _)| name == rid) {
+            return change(entry);
+        }
+        if kept.len() >= TRACE_KEPT {
+            kept.drain(..TRACE_KEPT / 2);
+        }
+        let mut entry = Trace::default();
+        change(&mut entry);
+        kept.push((rid.to_string(), entry));
+    });
 }
 
 /// Requests to R2 that may be open at once when `gate=1`. The platform
@@ -1057,8 +1096,47 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
         lookup,
         lookup_typos,
     );
+    if ISOLATE.with(Cell::get) == 0 {
+        ISOLATE.with(|first| first.set(started));
+    }
+    if url.path() == "/diag" && params.get("trace").map(String::as_str) == Some("1") {
+        let rows: Vec<serde_json::Value> = TRACE.with(|kept| {
+            kept.borrow()
+                .iter()
+                .map(|(rid, entry)| {
+                    serde_json::json!([
+                        rid,
+                        entry.asked,
+                        entry.gone_ms,
+                        entry.status,
+                        entry.reads,
+                        entry.ms
+                    ])
+                })
+                .collect()
+        });
+        return json(
+            200,
+            &serde_json::json!({"isolate": ISOLATE.with(Cell::get), "memory_mb": memory_mb(),
+                "columns": ["rid", "asked", "gone_ms", "status", "reads", "ms"], "requests": rows}),
+        );
+    }
     if url.path() == "/diag" {
         return json(200, &diag(&storage, &params).await);
+    }
+    // The client's own name for this request (letters, digits, "-"), kept
+    // only to say afterwards what became of it.
+    let rid = params
+        .get("rid")
+        .filter(|rid| {
+            (1..=40).contains(&rid.len())
+                && rid
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+        })
+        .cloned();
+    if let Some(rid) = &rid {
+        trace(rid, |_| ());
     }
     // `fresh=1`: load the tables again as a new isolate would (a test of
     // the load itself; the memory already taken is not given back).
@@ -1071,11 +1149,15 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
             .filter(|(loaded, _)| *loaded == prefix)
             .map(|(_, tables)| Rc::clone(tables))
     });
-    // One load at a time in an isolate. Requests that arrive while the
-    // first one loads wait for its tables: each load of their own would
-    // hold another 80 MB, and two are over the Worker's memory limit.
+    // One load at a time in an isolate, and it belongs to the isolate, not
+    // to the request that happened to begin it: it runs under `waitUntil`,
+    // so the client that began it may leave (a typed query is cancelled at
+    // the next keystroke) and the requests waiting for the tables, which a
+    // load of their own each would put over the memory limit, still get
+    // them. Every request, the first included, waits here.
     let mut held = held;
     let mut waited = 0;
+    let mut cold = false;
     if held.is_none() {
         let hold = |slot: &RefCell<Option<(String, Rc<Tables>)>>| {
             slot.borrow()
@@ -1083,59 +1165,118 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
                 .filter(|(loaded, _)| *loaded == prefix)
                 .map(|(_, tables)| Rc::clone(tables))
         };
+        let mut began_here = false;
         while held.is_none() {
             let since = LOADING.with(Cell::get);
             let now = Date::now().as_millis();
-            // A load that has not finished in this time is taken for lost
-            // (its request was given up); this one loads.
+            // No load under way, or one that has not finished in this time
+            // and is taken for lost: begin one (once per request).
             if since == 0 || now.saturating_sub(since) > LOAD_WAIT_MS {
-                break;
+                if began_here {
+                    break;
+                }
+                began_here = true;
+                cold = true;
+                LOADING.with(|since| since.set(now));
+                LOAD_ERROR.with(|error| error.borrow_mut().take());
+                let loader = R2Storage::new(
+                    env.bucket("INDEX_BUCKET")?,
+                    prefix.clone(),
+                    &params,
+                    host.as_deref(),
+                    None,
+                    None,
+                );
+                let name = prefix.clone();
+                ctx.wait_until(async move {
+                    match Tables::load(&loader).await {
+                        Ok(tables) => {
+                            TABLES.with(|slot| *slot.borrow_mut() = Some((name, Rc::new(tables))));
+                        }
+                        Err(message) => {
+                            LOAD_ERROR.with(|error| *error.borrow_mut() = Some(message));
+                        }
+                    }
+                    LOADING.with(|since| since.set(0));
+                });
             }
             Delay::from(Duration::from_millis(20)).await;
             held = TABLES.with(hold);
         }
         waited = Date::now().as_millis().saturating_sub(started);
     }
-    let cold = held.is_none();
-    if cold {
-        LOADING.with(|since| since.set(Date::now().as_millis()));
-    }
-    let loaded_tables = match held {
-        Some(tables) => Ok(tables),
+    let tables = match held {
+        Some(tables) => tables,
         None => {
-            let outcome = Tables::load(&storage).await;
-            LOADING.with(|since| since.set(0));
-            outcome.map(Rc::new)
-        }
-    };
-    let tables = match loaded_tables {
-        Ok(tables) => {
-            if cold {
-                TABLES.with(|slot| *slot.borrow_mut() = Some((prefix, Rc::clone(&tables))));
-            }
-            tables
-        }
-        Err(message) => {
-            {
-                // The reason, for `wrangler tail` and for the caller. It
-                // names a file and a step; it holds nothing of the query.
-                worker::console_log!("index tables did not load: {message}");
-                let mut response = json(
-                    503,
-                    &serde_json::json!({"error": "index_unavailable", "message": message}),
-                )?;
-                let headers = response.headers_mut();
-                headers.set("X-Unavailable", "index-tables")?;
-                headers.set("X-Memory-Mb", &memory_mb().to_string())?;
-                headers.set("Retry-After", "1")?;
-                headers.set("Cache-Control", "no-store")?;
-                return Ok(response);
-            }
+            let message = LOAD_ERROR
+                .with(|error| error.borrow().clone())
+                .unwrap_or_else(|| "the tables did not load in time".to_string());
+            // The reason, for `wrangler tail` and for the caller. It
+            // names a file and a step; it holds nothing of the query.
+            worker::console_log!("index tables did not load: {message}");
+            let mut response = json(
+                503,
+                &serde_json::json!({"error": "index_unavailable", "message": message}),
+            )?;
+            let headers = response.headers_mut();
+            headers.set("X-Unavailable", "index-tables")?;
+            headers.set("X-Memory-Mb", &memory_mb().to_string())?;
+            headers.set("Retry-After", "1")?;
+            headers.set("Cache-Control", "no-store")?;
+            return Ok(response);
         }
     };
     let loaded = Date::now().as_millis();
     let index = Index::new(storage, tables);
-    let (status, body, reads, bytes) = forward(&index, &params).await;
+    // When the client goes away (a newer keystroke aborted this request)
+    // the search starts nothing more: no storage read, no pass, no scoring.
+    // `cancel=0` leaves it running to its end, to measure the difference.
+    if params.get("cancel").map(String::as_str) != Some("0") {
+        let signal = req.inner().signal();
+        let rid = rid.clone();
+        index.set_stop(move || {
+            let gone = signal.aborted();
+            if let Some(rid) = &rid {
+                let now = Date::now().as_millis().saturating_sub(started).max(1);
+                trace(rid, |entry| {
+                    if !gone {
+                        entry.asked += 1;
+                    } else if entry.gone_ms == 0 {
+                        entry.gone_ms = now;
+                    }
+                });
+            }
+            gone
+        });
+    } else if let Some(rid) = rid.clone() {
+        index.set_stop(move || {
+            trace(&rid, |entry| entry.asked += 1);
+            false
+        });
+    }
+    // The search runs under `waitUntil`. Without that, the platform simply
+    // stops running this request the moment the client goes away (measured
+    // on the prototype, 2026-12-22): nothing is told, nothing is dropped,
+    // and what the search held stays allocated in the isolate. Under
+    // `waitUntil` it is told (the signal above), starts nothing more, ends
+    // and gives its memory back.
+    let search = {
+        let rid = rid.clone();
+        async move {
+            let outcome = forward(&index, &params).await;
+            if let Some(rid) = &rid {
+                trace(rid, |entry| {
+                    entry.status = outcome.0;
+                    entry.reads = outcome.2;
+                    entry.ms = Date::now().as_millis().saturating_sub(started);
+                });
+            }
+            (outcome, index)
+        }
+    };
+    let (search, answer) = search.remote_handle();
+    ctx.wait_until(search);
+    let ((status, body, reads, bytes), index) = answer.await;
     let finished = Date::now().as_millis();
     let wire = &index.storage().net.wire;
     // Requests sent while the tables loaded are not the query's.

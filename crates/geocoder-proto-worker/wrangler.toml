@@ -4,6 +4,9 @@
 name = "geocoder-v2-proto"
 main = "build/worker/shim.mjs"
 compatibility_date = "2026-05-01"
+# The search stops when the client goes away (request.signal). On by default
+# from compatibility date 2026-11-17; this date is older.
+compatibility_flags = ["enable_request_signal"]
 workers_dev = true
 # A hostname of its own (approved 2026-12-22, for prototyping) so the Worker
 # can keep index blocks in the data centre's cache, which workers.dev cannot.

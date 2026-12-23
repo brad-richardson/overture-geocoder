@@ -109,6 +109,15 @@ pub async fn forward<S: Storage>(
         .collect();
     let hits = match result {
         Ok(hits) => hits,
+        // The client went away: 499 as nginx names it; nobody reads it.
+        Err(message) if index.was_stopped() => {
+            return (
+                499,
+                json!({"error": "client_closed_request", "message": message}),
+                reads,
+                bytes,
+            )
+        }
         Err(message) => {
             return (
                 503,

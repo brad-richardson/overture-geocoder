@@ -73,7 +73,7 @@
     <button class="go" type="submit">Search</button>
   </form>
 
-  <label class="switch"><input type="checkbox" id="typeahead"> Finish the last word for me in v2 (typeahead). Not covered by the accuracy tests.</label>
+  <label class="switch"><input type="checkbox" id="typeahead" checked> Finish the last word for me in v2 (typeahead), and ask as I type.</label>
 
   <h2>v2 finds what v1 cannot</h2>
   <div class="chips" id="more"></div>
@@ -155,13 +155,28 @@
     }
   }
 
-  async function ask(side, url, pick, mine) {
+  // As you type: a keystroke waits a moment (DEBOUNCE_MS) before it asks, and
+  // asking aborts the question before it, so the server stops working on text
+  // nobody is waiting for. An answer that comes late never replaces a newer
+  // one ("mine !== turn"). "?cancel=0" on the page's address sends every
+  // keystroke and aborts nothing, to measure the difference; "?trace=name"
+  // names each request (rid) so the server can say what became of it.
+  const page = new URLSearchParams(location.search);
+  const CANCEL = page.get("cancel") !== "0";
+  const DEBOUNCE_MS = CANCEL ? Math.min(Number(page.get("debounce") || 120) || 0, 1000) : 0;
+  const LABEL = (page.get("trace") || "").replace(/[^a-z0-9]/gi, "").slice(0, 16);
+  const sent = [];
+  window.__sent = sent;
+  let waiting = null, asking = null, count = 0;
+
+  async function ask(side, url, pick, mine, signal, record) {
     show(side, null, null, "Asking…");
     const started = performance.now();
     try {
-      const response = await fetch(url, { headers: { Accept: "application/json" } });
+      const response = await fetch(url, { headers: { Accept: "application/json" }, signal });
       const body = response.ok ? await response.json() : null;
       const ms = performance.now() - started;
+      if (record) Object.assign(record, { ms, status: response.status, reads: Number(response.headers.get("X-Storage-Reads")), memory: Number(response.headers.get("X-Memory-Mb")), shown: mine === turn });
       if (mine !== turn) return;
       if (response.status === 429) return show(side, null, ms, "Too many questions in a minute. Wait a little and try again.");
       if (!body) return show(side, null, ms, "It answered with an error (" + response.status + ").");
@@ -171,9 +186,34 @@
       if (note && waking) note += " and " + waking + " ms waking up after a pause";
       show(side, pick(body), ms, note ? note + "." : "");
     } catch (error) {
+      if (record) Object.assign(record, { ms: performance.now() - started, status: error.name === "AbortError" ? "aborted" : "failed", shown: false });
       if (mine === turn) show(side, null, null, "Could not reach it.");
     }
   }
+
+  function askV2(text, mine) {
+    if (CANCEL && asking) asking.abort();
+    asking = new AbortController();
+    const typeahead = document.getElementById("typeahead").checked;
+    const note = { text: text.length, at: performance.now() };
+    let more = CANCEL ? "" : "&cancel=0";
+    if (LABEL) { note.rid = LABEL + "-" + (++count); more += "&rid=" + note.rid; }
+    sent.push(note);
+    ask("v2", "/v2/forward?limit=5&autocomplete=" + typeahead + more + "&q=" + encodeURIComponent(text), (body) => (body.features || []).map((f) => ({
+      name: f.properties.name, kind: f.properties.feature_type,
+      where: [f.properties.locality, f.properties.region, f.properties.country].filter(Boolean).join(" · "),
+      lat: f.geometry && f.geometry.coordinates[1], lon: f.geometry && f.geometry.coordinates[0],
+    })), mine, asking.signal, note);
+  }
+
+  // Typing asks v2 only (v1 is asked when the form is sent: it allows 60
+  // questions a minute).
+  input.addEventListener("input", () => {
+    clearTimeout(waiting);
+    const text = input.value.trim();
+    if (text.length < 2) return;
+    waiting = setTimeout(() => askV2(text, ++turn), DEBOUNCE_MS);
+  });
 
   function run() {
     const text = input.value.trim();
@@ -185,12 +225,8 @@
     ask("v1", "https://geocoder.bradr.dev/search?limit=5&q=" + q, (body) => (body.results || []).map((r) => ({
       name: r.name, kind: r.type, where: [r.region, r.country].filter(Boolean).join(" · "), lat: r.lat, lon: r.lon,
     })), mine);
-    const typeahead = document.getElementById("typeahead").checked;
-    ask("v2", "/v2/forward?limit=5&autocomplete=" + typeahead + "&q=" + q, (body) => (body.features || []).map((f) => ({
-      name: f.properties.name, kind: f.properties.feature_type,
-      where: [f.properties.locality, f.properties.region, f.properties.country].filter(Boolean).join(" · "),
-      lat: f.geometry && f.geometry.coordinates[1], lon: f.geometry && f.geometry.coordinates[0],
-    })), mine);
+    clearTimeout(waiting);
+    askV2(text, mine);
   }
 
   document.getElementById("typeahead").addEventListener("change", run);

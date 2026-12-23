@@ -284,6 +284,9 @@ struct Scope<'a> {
 
 /// Where the index files are read from: local files, or an object store
 /// read by byte range. Reads are asynchronous because a Worker's are.
+/// What `search` answers when the query was stopped (see `set_stop`).
+pub const STOPPED: &str = "stopped: nobody waits for this answer";
+
 pub trait Storage {
     /// `length` bytes of `file` from `offset`.
     fn read(
@@ -510,6 +513,10 @@ pub struct Index<S> {
     typing_cover: Cell<f64>,
     /// Reads after which no further pass is started (`give_up=`; 0: never).
     give_up: Cell<u64>,
+    /// Asked before every storage read, pass and batch of scoring: true once
+    /// nobody waits for the answer any more (the client went away).
+    stop: RefCell<Option<Box<dyn Fn() -> bool>>>,
+    stopped: Cell<bool>,
     /// Reads made when each pass began, and when the last one ended.
     pass_reads: RefCell<Vec<u64>>,
     /// Whether the last query was answered from the name table.
@@ -777,6 +784,8 @@ impl<S: Storage> Index<S> {
             typing_power: Cell::new(TYPING_POWER),
             typing_cover: Cell::new(0.0),
             give_up: Cell::new(0),
+            stop: RefCell::new(None),
+            stopped: Cell::new(false),
             pass_reads: RefCell::new(Vec::new()),
             name_answer: Cell::new(false),
             given_lines: RefCell::new(HashMap::new()),
@@ -802,6 +811,26 @@ impl<S: Storage> Index<S> {
     /// Whether the query just run was answered from the name table.
     pub fn name_answer(&self) -> bool {
         self.name_answer.get()
+    }
+
+    /// `gone` is asked before every storage read, pass and batch of
+    /// scoring. Once it says true the query starts nothing more: reads
+    /// already under way finish (another request may be waiting for the
+    /// same one), new ones come back empty, and `search` says `STOPPED`.
+    pub fn set_stop(&self, gone: impl Fn() -> bool + 'static) {
+        *self.stop.borrow_mut() = Some(Box::new(gone));
+    }
+
+    /// Whether the query was stopped because nobody waited for it.
+    pub fn was_stopped(&self) -> bool {
+        self.stopped.get()
+    }
+
+    fn stopping(&self) -> bool {
+        if !self.stopped.get() && self.stop.borrow().as_ref().is_some_and(|gone| gone()) {
+            self.stopped.set(true);
+        }
+        self.stopped.get()
     }
 
     pub fn set_give_up(&self, reads: u64) {
@@ -928,6 +957,9 @@ impl<S: Storage> Index<S> {
     /// which every parser here reads as "nothing there"; `search` then
     /// reports the failure instead of the results.
     async fn read_at(&self, what: &str, file: &str, offset: u64, length: usize) -> Vec<u8> {
+        if self.stopping() {
+            return Vec::new();
+        }
         self.charge(what, length);
         if self.in_flight.get() == 0 {
             self.rounds.set(self.rounds.get() + 1);
@@ -1775,7 +1807,12 @@ impl<S: Storage> Index<S> {
         self.record_reads.set(0);
         self.record_blocks.borrow_mut().clear();
         self.failure.borrow_mut().take();
+        self.stopped.set(false);
         let hits = self.run(query).await;
+        if self.stopping() {
+            // Whatever was found was found from reads that came back empty.
+            return Err(STOPPED.to_string());
+        }
         match self.failure.borrow_mut().take() {
             Some(message) => Err(message),
             None => Ok(hits),
@@ -2419,6 +2456,9 @@ impl<S: Storage> Index<S> {
             // not worth the wider passes.
             let spent = self.reads.get();
             if mode != Mode::Strict && self.give_up.get() != 0 && spent > self.give_up.get() {
+                break;
+            }
+            if self.stopping() {
                 break;
             }
             self.pass_reads.borrow_mut().push(spent);
@@ -3224,6 +3264,9 @@ impl<S: Storage> Index<S> {
         hits: &mut Vec<Hit>,
         seen: &mut HashSet<String>,
     ) {
+        if self.stopping() {
+            return;
+        }
         let typed_words = crate::text::tokens_as_written(query.text);
         let docs: Vec<u32> = candidates
             .iter()
