@@ -138,6 +138,62 @@ elsewhere ("Fox Island", "Mud Lake"). By kind, whole: islands 16 to 47,
 peaks 15 to 37, lakes 35 to 45, bays 2 to 10, reservoirs 6 to 6 (an
 unnamed-in-Wikidata reservoir is not admitted).
 
+## World build of v10 (on disk only)
+
+Rows of world v9, plus other names from base (89,324 places took names, of
+120,535 that share a name and a spot with a small base row), plus
+1,450,358 base features by rule D (of 25.5 million named base rows).
+
+| | world v9 | world v10 |
+|---|---|---|
+| records | 154,294,569 | 155,744,927 (+0.94%) |
+| index | 82.97 GB | 83.62 GB (+0.79%) |
+| build stage | 2,459 s, peak 39.6 GiB | 2,606 s, peak 43.0 GiB |
+| other stages | | name join 171 s, stamping 212 s, names 41 s, pointers 24 s |
+
+The build stage's memory went over the 40 GiB the v9 build was held to.
+
+Marks written before the run: no set lower than v9; the 207 natural
+features above v9's 98; index at most 2% larger.
+
+| set (first place) | world v9 | world v10 |
+|---|---|---|
+| written addresses (397) | 376 | 376 |
+| missing house number (100) | 94 | 94 |
+| numbered streets, by address (293) | 290 | 290 |
+| addresses (900) | 871 | 871 |
+| feature in place (1,250) | 1,188 | 1,188 |
+| divisions (900) | 871 | **870** |
+| places (2,000) | 1,788 | **1,787** |
+| fair typeahead v1 (298), first / in five | 155 / 212 | **154** / 212 |
+| fair typeahead v2 (199), first / in five | 91 / 125 | 92 / 125 |
+| Romance street types, saint towns | | every row equal |
+| 207 natural features, whole name, first / in five | 98 / 137 | 148 / 180 |
+| the same, typed 60%, first / in five | 39 / 62 | 48 / 83 |
+
+**The first mark is not met**: three sets are one case lower each. The
+cases that are not held out, one by one:
+
+- divisions, typeahead "فیصل ": a transport place in Egypt named "فيصل"
+  took the Persian spelling from a base row and now matches the typed word
+  exactly, ahead of Faisalabad.
+- places, typo "Kuka Denpasar": the store "Kyuka" is no longer among the
+  answers; "Kuta" hotel first. The index holds more words one letter from
+  "kuka"; which one pushed it out was not traced.
+- places, typeahead "Punta" (2 to 3, not a first-place loss): the island
+  Vir, which has another name starting "Punta".
+- fair typeahead v1: one held-out case from 1 to 2, not read.
+- fair typeahead v2 gains "santa cr" (the one-word rule), as measured before.
+
+Landmarks outside the trial area, whole name: "Mausoleum at Halicarnassus"
+(Bodrum), "Terracotta Warriors" (Xi'an) and "Lake Victoria" now answer the
+thing itself. "Lake Baikal" and "Cape Horn" do not: the lake and the cape
+are in the index under their local names with the English one as another
+name, and a match through another name scores under a business whose own
+name is the typed one (the lake is fifth, 0.70 against 0.79). "Mount
+Everest" the same. That is a scoring question for names in other
+languages, not measured here.
+
 ## Plan
 
 1. Fetch the admitted classes for the world (names only; the trial area
