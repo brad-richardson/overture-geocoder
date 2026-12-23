@@ -1,0 +1,1865 @@
+[
+{
+"kind": "lake",
+"qid": "Q5484",
+"name": "Caspian Sea",
+"links": 207,
+"lon": 50.5,
+"lat": 42.0,
+"area_km2": 386400.0
+},
+{
+"kind": "lake",
+"qid": "Q5513",
+"name": "Lake Baikal",
+"links": 187,
+"lon": 108.00472222,
+"lat": 53.30277778,
+"area_km2": 31722.0
+},
+{
+"kind": "lake",
+"qid": "Q5505",
+"name": "Lake Victoria",
+"links": 164,
+"lon": 33.0,
+"lat": -1.0,
+"area_km2": 68100.0
+},
+{
+"kind": "lake",
+"qid": "Q5511",
+"name": "Lake Tanganyika",
+"links": 151,
+"lon": 29.5,
+"lat": -6.1,
+"area_km2": 32900.0
+},
+{
+"kind": "lake",
+"qid": "Q35342",
+"name": "Titicaca",
+"links": 133,
+"lon": -69.325,
+"lat": -15.825,
+"area_km2": 8372.0
+},
+{
+"kind": "lake",
+"qid": "Q1066",
+"name": "Lake Superior",
+"links": 114,
+"lon": -87.760021944,
+"lat": 47.528816111,
+"area_km2": 82350.0
+},
+{
+"kind": "lake",
+"qid": "Q1062",
+"name": "Lake Ontario",
+"links": 109,
+"lon": -78.106388888,
+"lat": 43.728888888,
+"area_km2": 18529.0
+},
+{
+"kind": "lake",
+"qid": "Q1169",
+"name": "Lake Michigan",
+"links": 107,
+"lon": -86.756451,
+"lat": 44.007874,
+"area_km2": 57750.0
+},
+{
+"kind": "lake",
+"qid": "Q5532",
+"name": "Lake Malawi",
+"links": 107,
+"lon": 34.366666666,
+"lat": -12.183333333,
+"area_km2": 29600.0
+},
+{
+"kind": "lake",
+"qid": "Q125309",
+"name": "Lake Chad",
+"links": 105,
+"lon": 14.533807443,
+"lat": 13.097886246,
+"area_km2": 1540.0
+},
+{
+"kind": "lake",
+"qid": "Q5492",
+"name": "Lake Erie",
+"links": 102,
+"lon": -80.999722222,
+"lat": 42.25,
+"area_km2": 25744.0
+},
+{
+"kind": "lake",
+"qid": "Q1383",
+"name": "Lake Huron",
+"links": 100,
+"lon": -82.756293,
+"lat": 44.592584,
+"area_km2": 59600.0
+},
+{
+"kind": "lake",
+"qid": "Q15288",
+"name": "Lake Ladoga",
+"links": 99,
+"lon": 31.459722222,
+"lat": 60.842777777,
+"area_km2": 17700.0
+},
+{
+"kind": "lake",
+"qid": "Q6383",
+"name": "Lake Balaton",
+"links": 97,
+"lon": 17.72,
+"lat": 46.85,
+"area_km2": 592.0
+},
+{
+"kind": "lake",
+"qid": "Q125888",
+"name": "Lake Albert",
+"links": 89,
+"lon": 30.916666666,
+"lat": 1.683333333,
+"area_km2": 5270.0
+},
+{
+"kind": "lake",
+"qid": "Q134485",
+"name": "Lake Balkhash",
+"links": 89,
+"lon": 74.878888888,
+"lat": 46.540833333,
+"area_km2": 18200.0
+},
+{
+"kind": "lake",
+"qid": "Q6414",
+"name": "Lake Garda",
+"links": 88,
+"lon": 10.666666666,
+"lat": 45.633333333,
+"area_km2": 369.98
+},
+{
+"kind": "lake",
+"qid": "Q42191",
+"name": "Issyk-Kul",
+"links": 88,
+"lon": 77.25,
+"lat": 42.416666666,
+"area_km2": 6236.0
+},
+{
+"kind": "lake",
+"qid": "Q166162",
+"name": "Lake Onega",
+"links": 84,
+"lon": 35.655555555,
+"lat": 61.690555555,
+"area_km2": 9700.0
+},
+{
+"kind": "lake",
+"qid": "Q125912",
+"name": "Lake Kivu",
+"links": 82,
+"lon": 29.135277777,
+"lat": -1.853055555,
+"area_km2": 2700.0
+},
+{
+"kind": "lake",
+"qid": "Q14379",
+"name": "Lake Maggiore",
+"links": 81,
+"lon": 8.714722222,
+"lat": 46.098055555,
+"area_km2": 212.5
+},
+{
+"kind": "lake",
+"qid": "Q49650",
+"name": "Loch Ness",
+"links": 80,
+"lon": -4.45,
+"lat": 57.3,
+"area_km2": 56.4
+},
+{
+"kind": "lake",
+"qid": "Q173596",
+"name": "Vänern",
+"links": 79,
+"lon": 13.5,
+"lat": 58.916666666,
+"area_km2": 5650.0
+},
+{
+"kind": "lake",
+"qid": "Q173862",
+"name": "Lake Nicaragua",
+"links": 78,
+"lon": -85.3563,
+"lat": 11.5742,
+"area_km2": 7766.8
+},
+{
+"kind": "lake",
+"qid": "Q116685",
+"name": "Lake Tana",
+"links": 77,
+"lon": 37.25,
+"lat": 12.0,
+"area_km2": 2156.0
+},
+{
+"kind": "lake",
+"qid": "Q192770",
+"name": "Saimaa",
+"links": 77,
+"lon": 28.25,
+"lat": 61.25,
+"area_km2": 4400.0
+},
+{
+"kind": "lake",
+"qid": "Q181932",
+"name": "Lake Sevan",
+"links": 76,
+"lon": 45.349166666,
+"lat": 40.310555555,
+"area_km2": 1270.7
+},
+{
+"kind": "lake",
+"qid": "Q125211",
+"name": "Lake Edward",
+"links": 75,
+"lon": 29.6,
+"lat": -0.333333333,
+"area_km2": 2150.0
+},
+{
+"kind": "lake",
+"qid": "Q3272",
+"name": "Lake Winnipeg",
+"links": 75,
+"lon": -97.25,
+"lat": 52.116666666,
+"area_km2": 24400.0
+},
+{
+"kind": "lake",
+"qid": "Q5525",
+"name": "Great Bear Lake",
+"links": 74,
+"lon": -121.0,
+"lat": 66.0,
+"area_km2": 31153.0
+},
+{
+"kind": "lake",
+"qid": "Q182137",
+"name": "Lake Maracaibo",
+"links": 72,
+"lon": -71.556666666,
+"lat": 9.815833333,
+"area_km2": 13210.0
+},
+{
+"kind": "lake",
+"qid": "Q201294",
+"name": "Qinghai Lake",
+"links": 72,
+"lon": 100.0,
+"lat": 37.0,
+"area_km2": 4400.0
+},
+{
+"kind": "lake",
+"qid": "Q179970",
+"name": "Kati Thanda–Lake Eyre",
+"links": 71,
+"lon": 137.166666666,
+"lat": -28.666666666,
+"area_km2": 9300.0
+},
+{
+"kind": "sea",
+"qid": "Q1239",
+"name": "Indian Ocean",
+"links": 252,
+"lon": 80.0,
+"lat": -20.0,
+"area_km2": 70560000.0
+},
+{
+"kind": "sea",
+"qid": "Q5484",
+"name": "Caspian Sea",
+"links": 207,
+"lon": 50.5,
+"lat": 42.0,
+"area_km2": 386400.0
+},
+{
+"kind": "sea",
+"qid": "Q1693",
+"name": "North Sea",
+"links": 195,
+"lon": 3.0,
+"lat": 55.0,
+"area_km2": 570000.0
+},
+{
+"kind": "sea",
+"qid": "Q23406",
+"name": "Red Sea",
+"links": 192,
+"lon": 38.0,
+"lat": 22.0,
+"area_km2": 445816.0
+},
+{
+"kind": "sea",
+"qid": "Q1247",
+"name": "Caribbean Sea",
+"links": 184,
+"lon": -75.0,
+"lat": 15.0,
+"area_km2": 2754000.0
+},
+{
+"kind": "sea",
+"qid": "Q34675",
+"name": "Persian Gulf",
+"links": 162,
+"lon": 52.0,
+"lat": 26.0,
+"area_km2": 251000.0
+},
+{
+"kind": "sea",
+"qid": "Q13924",
+"name": "Adriatic Sea",
+"links": 156,
+"lon": 15.426111,
+"lat": 42.775833,
+"area_km2": 138595.0
+},
+{
+"kind": "sea",
+"qid": "Q34575",
+"name": "Aegean Sea",
+"links": 154,
+"lon": 25.3,
+"lat": 38.5,
+"area_km2": 214000.0
+},
+{
+"kind": "sea",
+"qid": "Q37660",
+"name": "South China Sea",
+"links": 147,
+"lon": 113.0,
+"lat": 12.0,
+"area_km2": 3500000.0
+},
+{
+"kind": "sea",
+"qid": "Q58705",
+"name": "Arabian Sea",
+"links": 140,
+"lon": 64.0,
+"lat": 16.0,
+"area_km2": 3862000.0
+},
+{
+"kind": "sea",
+"qid": "Q35000",
+"name": "Sea of Azov",
+"links": 134,
+"lon": 37.0,
+"lat": 46.0,
+"area_km2": 37600.0
+},
+{
+"kind": "sea",
+"qid": "Q34640",
+"name": "English Channel",
+"links": 130,
+"lon": -2.0,
+"lat": 50.0,
+"area_km2": 75000.0
+},
+{
+"kind": "sea",
+"qid": "Q44725",
+"name": "Bering Sea",
+"links": 114,
+"lon": -178.0,
+"lat": 58.0,
+"area_km2": 2300000.0
+},
+{
+"kind": "sea",
+"qid": "Q38882",
+"name": "Tyrrhenian Sea",
+"links": 112,
+"lon": 12.0,
+"lat": 40.0,
+"area_km2": 275000.0
+},
+{
+"kind": "sea",
+"qid": "Q41735",
+"name": "Irish Sea",
+"links": 112,
+"lon": -5.0,
+"lat": 53.5,
+"area_km2": 100000.0
+},
+{
+"kind": "sea",
+"qid": "Q14686",
+"name": "Gulf of Finland",
+"links": 109,
+"lon": 26.0,
+"lat": 59.833333333,
+"area_km2": 29500.0
+},
+{
+"kind": "sea",
+"qid": "Q37960",
+"name": "Yellow Sea",
+"links": 108,
+"lon": 123.0,
+"lat": 35.0,
+"area_km2": 380000.0
+},
+{
+"kind": "sea",
+"qid": "Q49364",
+"name": "Java Sea",
+"links": 106,
+"lon": 110.0,
+"lat": -5.0,
+"area_km2": 320000.0
+},
+{
+"kind": "sea",
+"qid": "Q33629",
+"name": "Kara Sea",
+"links": 103,
+"lon": 77.0,
+"lat": 77.0,
+"area_km2": 880000.0
+},
+{
+"kind": "sea",
+"qid": "Q37040",
+"name": "Baffin Bay",
+"links": 95,
+"lon": -67.996419444,
+"lat": 74.00135,
+"area_km2": 689000.0
+},
+{
+"kind": "sea",
+"qid": "Q159252",
+"name": "Chukchi Sea",
+"links": 95,
+"lon": -171.29,
+"lat": 69.51,
+"area_km2": 582000.0
+},
+{
+"kind": "sea",
+"qid": "Q163434",
+"name": "East Siberian Sea",
+"links": 95,
+"lon": 163.0,
+"lat": 72.0,
+"area_km2": 987000.0
+},
+{
+"kind": "sea",
+"qid": "Q33254",
+"name": "Tasman Sea",
+"links": 94,
+"lon": 161.0,
+"lat": -37.0,
+"area_km2": 2300000.0
+},
+{
+"kind": "sea",
+"qid": "Q131274",
+"name": "Beaufort Sea",
+"links": 94,
+"lon": -137.0,
+"lat": 72.0,
+"area_km2": 178000.0
+},
+{
+"kind": "sea",
+"qid": "Q132868",
+"name": "Greenland Sea",
+"links": 94,
+"lon": -8.170555555,
+"lat": 76.668888888,
+"area_km2": 1205000.0
+},
+{
+"kind": "sea",
+"qid": "Q81499",
+"name": "Celtic Sea",
+"links": 92,
+"lon": -7.914444444,
+"lat": 50.502222222,
+"area_km2": null
+},
+{
+"kind": "sea",
+"qid": "Q131418",
+"name": "Timor Sea",
+"links": 91,
+"lon": 126.0,
+"lat": -11.0,
+"area_km2": 610000.0
+},
+{
+"kind": "sea",
+"qid": "Q159183",
+"name": "Philippine Sea",
+"links": 91,
+"lon": 134.0,
+"lat": 18.0,
+"area_km2": 5000000.0
+},
+{
+"kind": "sea",
+"qid": "Q164466",
+"name": "Ross Sea",
+"links": 89,
+"lon": -175.0,
+"lat": -75.0,
+"area_km2": 637000.0
+},
+{
+"kind": "sea",
+"qid": "Q160194",
+"name": "Sulu Sea",
+"links": 85,
+"lon": 120.0,
+"lat": 8.0,
+"area_km2": 348000.0
+},
+{
+"kind": "sea",
+"qid": "Q169274",
+"name": "Sargasso Sea",
+"links": 85,
+"lon": -50.0,
+"lat": 27.5,
+"area_km2": 2000000.0
+},
+{
+"kind": "sea",
+"qid": "Q184189",
+"name": "Labrador Sea",
+"links": 84,
+"lon": -56.612777777,
+"lat": 60.683888888,
+"area_km2": 841000.0
+},
+{
+"kind": "sea",
+"qid": "Q150370",
+"name": "Flores Sea",
+"links": 81,
+"lon": 119.666666666,
+"lat": -7.0,
+"area_km2": 240000.0
+},
+{
+"kind": "sea",
+"qid": "Q171510",
+"name": "Banda Sea",
+"links": 77,
+"lon": 127.211527777,
+"lat": -5.364088888,
+"area_km2": 470000.0
+},
+{
+"kind": "sea",
+"qid": "Q185291",
+"name": "Molucca Sea",
+"links": 74,
+"lon": 125.416666666,
+"lat": -0.416666666,
+"area_km2": 200000.0
+},
+{
+"kind": "sea",
+"qid": "Q204703",
+"name": "Scotia Sea",
+"links": 73,
+"lon": -40.0,
+"lat": -57.5,
+"area_km2": 900000.0
+},
+{
+"kind": "sea",
+"qid": "Q199479",
+"name": "Solomon Sea",
+"links": 72,
+"lon": 152.666666666,
+"lat": -7.5,
+"area_km2": 720000.0
+},
+{
+"kind": "sea",
+"qid": "Q544914",
+"name": "Laccadive Sea",
+"links": 72,
+"lon": 75.0,
+"lat": 8.0,
+"area_km2": null
+},
+{
+"kind": "sea",
+"qid": "Q200712",
+"name": "Balearic Sea",
+"links": 70,
+"lon": 1.5,
+"lat": 40.0,
+"area_km2": null
+},
+{
+"kind": "sea",
+"qid": "Q277014",
+"name": "Bali Sea",
+"links": 67,
+"lon": 116.070555555,
+"lat": -7.661944444,
+"area_km2": 45000.0
+},
+{
+"kind": "sea",
+"qid": "Q193149",
+"name": "Sea of Crete",
+"links": 64,
+"lon": 25.07083334,
+"lat": 36.00027779,
+"area_km2": null
+},
+{
+"kind": "sea",
+"qid": "Q243125",
+"name": "Lincoln Sea",
+"links": 64,
+"lon": -57.133888888,
+"lat": 83.293611111,
+"area_km2": null
+},
+{
+"kind": "sea",
+"qid": "Q199436",
+"name": "Bismarck Sea",
+"links": 62,
+"lon": 148.0,
+"lat": -3.766666666,
+"area_km2": 361000.0
+},
+{
+"kind": "sea",
+"qid": "Q193465",
+"name": "Savu Sea",
+"links": 61,
+"lon": 122.003333333,
+"lat": -9.539722222,
+"area_km2": 105000.0
+},
+{
+"kind": "cape",
+"qid": "Q4092",
+"name": "Cape of Good Hope",
+"links": 105,
+"lon": 18.471944444,
+"lat": -34.358055555,
+"area_km2": null
+},
+{
+"kind": "cape",
+"qid": "Q4078",
+"name": "Cape Horn",
+"links": 83,
+"lon": -67.289166666,
+"lat": -55.98,
+"area_km2": null
+},
+{
+"kind": "cape",
+"qid": "Q4069",
+"name": "North Cape",
+"links": 62,
+"lon": 25.784444444,
+"lat": 71.1725,
+"area_km2": null
+},
+{
+"kind": "cape",
+"qid": "Q193401",
+"name": "Cape Canaveral",
+"links": 61,
+"lon": -80.527777777,
+"lat": 28.455555555,
+"area_km2": null
+},
+{
+"kind": "cape",
+"qid": "Q4085",
+"name": "Cape Agulhas",
+"links": 59,
+"lon": 20.002541666,
+"lat": -34.833333333,
+"area_km2": null
+},
+{
+"kind": "cape",
+"qid": "Q169175",
+"name": "Cabo da Roca",
+"links": 55,
+"lon": -9.500555555,
+"lat": 38.780833333,
+"area_km2": null
+},
+{
+"kind": "cape",
+"qid": "Q49152",
+"name": "Cape Cod",
+"links": 53,
+"lon": -70.032794444,
+"lat": 41.700111111,
+"area_km2": 880.0
+},
+{
+"kind": "cape",
+"qid": "Q216889",
+"name": "Cap-Vert",
+"links": 51,
+"lon": -17.520277777,
+"lat": 14.744722222,
+"area_km2": null
+},
+{
+"kind": "cape",
+"qid": "Q650495",
+"name": "Cape Dezhnev",
+"links": 51,
+"lon": -169.651944444,
+"lat": 66.079166666,
+"area_km2": null
+},
+{
+"kind": "cape",
+"qid": "Q837325",
+"name": "Cape Chelyuskin",
+"links": 49,
+"lon": 104.3,
+"lat": 77.716666666,
+"area_km2": null
+},
+{
+"kind": "cape",
+"qid": "Q169532",
+"name": "Land's End",
+"links": 47,
+"lon": -5.715222,
+"lat": 50.067704,
+"area_km2": null
+},
+{
+"kind": "cape",
+"qid": "Q203950",
+"name": "Cape Trafalgar",
+"links": 47,
+"lon": -6.033333333,
+"lat": 36.183333333,
+"area_km2": null
+},
+{
+"kind": "cape",
+"qid": "Q735025",
+"name": "Cabo Frio",
+"links": 46,
+"lon": -42.018888888,
+"lat": -22.878888888,
+"area_km2": 400.693
+},
+{
+"kind": "cape",
+"qid": "Q128097",
+"name": "Cape Farewell",
+"links": 41,
+"lon": -43.9225,
+"lat": 59.773055555,
+"area_km2": null
+},
+{
+"kind": "cape",
+"qid": "Q850202",
+"name": "Punta de Tarifa",
+"links": 40,
+"lon": -5.610277777,
+"lat": 36.004166666,
+"area_km2": null
+},
+{
+"kind": "cape",
+"qid": "Q4110",
+"name": "Cape Arkona",
+"links": 39,
+"lon": 13.437777777,
+"lat": 54.676388888,
+"area_km2": null
+},
+{
+"kind": "cape",
+"qid": "Q216551",
+"name": "Akri",
+"links": 39,
+"lon": 20.768,
+"lat": 38.953,
+"area_km2": null
+},
+{
+"kind": "cape",
+"qid": "Q849911",
+"name": "Cape Matapan",
+"links": 38,
+"lon": 22.482777777,
+"lat": 36.385,
+"area_km2": null
+},
+{
+"kind": "cape",
+"qid": "Q169998",
+"name": "Cape Nordkinn",
+"links": 38,
+"lon": 27.64972,
+"lat": 71.13066,
+"area_km2": null
+},
+{
+"kind": "cape",
+"qid": "Q619297",
+"name": "Cape Adare",
+"links": 38,
+"lon": 170.233,
+"lat": -71.2833,
+"area_km2": null
+},
+{
+"kind": "cape",
+"qid": "Q849879",
+"name": "Cap Bon",
+"links": 37,
+"lon": 11.043056,
+"lat": 37.068889,
+"area_km2": null
+},
+{
+"kind": "cape",
+"qid": "Q1343019",
+"name": "Point Barrow",
+"links": 37,
+"lon": -156.361111111,
+"lat": 71.391944444,
+"area_km2": null
+},
+{
+"kind": "cape",
+"qid": "Q835328",
+"name": "Cape Fligely",
+"links": 37,
+"lon": 59.239444,
+"lat": 81.843056,
+"area_km2": null
+},
+{
+"kind": "cape",
+"qid": "Q1145030",
+"name": "Cape Guardafui",
+"links": 36,
+"lon": 51.283333333,
+"lat": 11.816666666,
+"area_km2": null
+},
+{
+"kind": "cape",
+"qid": "Q3237966",
+"name": "Ras Hafun",
+"links": 36,
+"lon": 51.274904655,
+"lat": 10.419294052,
+"area_km2": null
+},
+{
+"kind": "cape",
+"qid": "Q169141",
+"name": "Cape Froward",
+"links": 36,
+"lon": -71.306416666,
+"lat": -53.892944444,
+"area_km2": null
+},
+{
+"kind": "cape",
+"qid": "Q369193",
+"name": "Cape Prince of Wales",
+"links": 34,
+"lon": -168.12,
+"lat": 65.64,
+"area_km2": null
+},
+{
+"kind": "cape",
+"qid": "Q1136637",
+"name": "Sounion",
+"links": 33,
+"lon": 24.0301,
+"lat": 37.64897,
+"area_km2": null
+},
+{
+"kind": "cape",
+"qid": "Q1253855",
+"name": "King Edward VII Land",
+"links": 32,
+"lon": -155.0,
+"lat": -77.6667,
+"area_km2": null
+},
+{
+"kind": "cape",
+"qid": "Q4103",
+"name": "Cape St. Vincent",
+"links": 32,
+"lon": -8.994444444,
+"lat": 37.025,
+"area_km2": null
+},
+{
+"kind": "cape",
+"qid": "Q686248",
+"name": "Knivskjellodden",
+"links": 32,
+"lon": 25.67395,
+"lat": 71.18298,
+"area_km2": null
+},
+{
+"kind": "cape",
+"qid": "Q812895",
+"name": "Beachy Head",
+"links": 32,
+"lon": 0.2475,
+"lat": 50.7375,
+"area_km2": null
+},
+{
+"kind": "cape",
+"qid": "Q123271",
+"name": "Tanjung Piai",
+"links": 31,
+"lon": 103.510833333,
+"lat": 1.266111111,
+"area_km2": null
+},
+{
+"kind": "cape",
+"qid": "Q185222",
+"name": "Cape Bojador",
+"links": 31,
+"lon": -14.499166666,
+"lat": 26.126944444,
+"area_km2": null
+},
+{
+"kind": "cape",
+"qid": "Q917353",
+"name": "Cape Morris Jesup",
+"links": 30,
+"lon": -32.6644,
+"lat": 83.6275,
+"area_km2": null
+},
+{
+"kind": "cape",
+"qid": "Q284649",
+"name": "Pointe du Hoc",
+"links": 30,
+"lon": -0.989394,
+"lat": 49.397857,
+"area_km2": null
+},
+{
+"kind": "cape",
+"qid": "Q1728331",
+"name": "Cape Kolka",
+"links": 29,
+"lon": 22.604166666,
+"lat": 57.758611111,
+"area_km2": null
+},
+{
+"kind": "cape",
+"qid": "Q1034193",
+"name": "Cape of Creus",
+"links": 28,
+"lon": 3.321944444,
+"lat": 42.319166666,
+"area_km2": null
+},
+{
+"kind": "cape",
+"qid": "Q527902",
+"name": "Cape Baba",
+"links": 28,
+"lon": 26.063333333,
+"lat": 39.479722222,
+"area_km2": null
+},
+{
+"kind": "cape",
+"qid": "Q1672526",
+"name": "Cape Greco",
+"links": 27,
+"lon": 34.016666666,
+"lat": 35.0,
+"area_km2": 385.0
+},
+{
+"kind": "cape",
+"qid": "Q2470386",
+"name": "Ayu-Dag",
+"links": 27,
+"lon": 34.3267832,
+"lat": 44.5607202,
+"area_km2": null
+},
+{
+"kind": "cape",
+"qid": "Q48454",
+"name": "Punta Gallinas",
+"links": 27,
+"lon": -71.667777777,
+"lat": 12.457777777,
+"area_km2": null
+},
+{
+"kind": "cape",
+"qid": "Q1136198",
+"name": "Cape Finisterre",
+"links": 26,
+"lon": -9.272222222,
+"lat": 42.8825,
+"area_km2": null
+},
+{
+"kind": "cape",
+"qid": "Q1199044",
+"name": "Cape Lopatka",
+"links": 26,
+"lon": 156.664166666,
+"lat": 50.870277777,
+"area_km2": null
+},
+{
+"kind": "mountain",
+"qid": "Q513",
+"name": "Mount Everest",
+"links": 238,
+"lon": 86.925,
+"lat": 27.988055555,
+"area_km2": null
+},
+{
+"kind": "mountain",
+"qid": "Q39231",
+"name": "Mount Fuji",
+"links": 148,
+"lon": 138.7275,
+"lat": 35.360555555,
+"area_km2": 19311.9
+},
+{
+"kind": "mountain",
+"qid": "Q524",
+"name": "Mount Vesuvius",
+"links": 136,
+"lon": 14.42919,
+"lat": 40.82261,
+"area_km2": null
+},
+{
+"kind": "mountain",
+"qid": "Q583",
+"name": "Mont Blanc",
+"links": 128,
+"lon": 6.865,
+"lat": 45.832777777,
+"area_km2": null
+},
+{
+"kind": "mountain",
+"qid": "Q39739",
+"name": "Aconcagua",
+"links": 113,
+"lon": -70.011666666,
+"lat": -32.653055555,
+"area_km2": null
+},
+{
+"kind": "mountain",
+"qid": "Q43105",
+"name": "Mount Elbrus",
+"links": 113,
+"lon": 42.437875,
+"lat": 43.35254,
+"area_km2": null
+},
+{
+"kind": "mountain",
+"qid": "Q72303",
+"name": "Mount Ararat",
+"links": 112,
+"lon": 44.298333333,
+"lat": 39.701944444,
+"area_km2": null
+},
+{
+"kind": "mountain",
+"qid": "Q43512",
+"name": "K2",
+"links": 111,
+"lon": 76.513333333,
+"lat": 35.881111111,
+"area_km2": null
+},
+{
+"kind": "mountain",
+"qid": "Q80344",
+"name": "Mount Olympus",
+"links": 111,
+"lon": 22.35,
+"lat": 40.083333333,
+"area_km2": 19139.59
+},
+{
+"kind": "mountain",
+"qid": "Q725591",
+"name": "Mount Bazardüzü",
+"links": 107,
+"lon": 47.83674,
+"lat": 41.23429,
+"area_km2": null
+},
+{
+"kind": "mountain",
+"qid": "Q82019",
+"name": "Kanchenjunga",
+"links": 104,
+"lon": 88.147353055,
+"lat": 27.703003055,
+"area_km2": null
+},
+{
+"kind": "mountain",
+"qid": "Q130018",
+"name": "Denali",
+"links": 100,
+"lon": -151.006261111,
+"lat": 63.069102777,
+"area_km2": null
+},
+{
+"kind": "mountain",
+"qid": "Q83497",
+"name": "Mount Rushmore",
+"links": 96,
+"lon": -103.459166666,
+"lat": 43.878888888,
+"area_km2": null
+},
+{
+"kind": "mountain",
+"qid": "Q1374",
+"name": "Matterhorn",
+"links": 93,
+"lon": 7.658611111,
+"lat": 45.976388888,
+"area_km2": null
+},
+{
+"kind": "mountain",
+"qid": "Q229107",
+"name": "Mount Kailash",
+"links": 92,
+"lon": 81.312777777,
+"lat": 31.066944444,
+"area_km2": null
+},
+{
+"kind": "mountain",
+"qid": "Q130736",
+"name": "Nanga Parbat",
+"links": 91,
+"lon": 74.59,
+"lat": 35.239166666,
+"area_km2": null
+},
+{
+"kind": "mountain",
+"qid": "Q165440",
+"name": "Dhaulagiri",
+"links": 91,
+"lon": 83.49,
+"lat": 28.696666666,
+"area_km2": null
+},
+{
+"kind": "mountain",
+"qid": "Q377485",
+"name": "Mount Sinai",
+"links": 90,
+"lon": 33.9752,
+"lat": 28.5384,
+"area_km2": null
+},
+{
+"kind": "mountain",
+"qid": "Q169986",
+"name": "Makalu",
+"links": 89,
+"lon": 87.088611111,
+"lat": 27.889166666,
+"area_km2": null
+},
+{
+"kind": "mountain",
+"qid": "Q172070",
+"name": "Mount Kenya",
+"links": 89,
+"lon": 37.2,
+"lat": -0.1,
+"area_km2": null
+},
+{
+"kind": "mountain",
+"qid": "Q130321",
+"name": "Mount Athos",
+"links": 87,
+"lon": 24.327222222,
+"lat": 40.158333333,
+"area_km2": 33042.0
+},
+{
+"kind": "mountain",
+"qid": "Q131230",
+"name": "Mauna Kea",
+"links": 87,
+"lon": -155.468055555,
+"lat": 19.820555555,
+"area_km2": null
+},
+{
+"kind": "mountain",
+"qid": "Q168702",
+"name": "Lhotse",
+"links": 87,
+"lon": 86.933333333,
+"lat": 27.961666666,
+"area_km2": null
+},
+{
+"kind": "mountain",
+"qid": "Q178167",
+"name": "Mount Kosciuszko",
+"links": 86,
+"lon": 148.2635105,
+"lat": -36.4558303,
+"area_km2": null
+},
+{
+"kind": "mountain",
+"qid": "Q14081",
+"name": "Chimborazo",
+"links": 84,
+"lon": -78.8175,
+"lat": -1.469166666,
+"area_km2": null
+},
+{
+"kind": "mountain",
+"qid": "Q170089",
+"name": "Cho Oyu",
+"links": 84,
+"lon": 86.660833333,
+"lat": 28.094166666,
+"area_km2": null
+},
+{
+"kind": "mountain",
+"qid": "Q4675",
+"name": "Mount St. Helens",
+"links": 82,
+"lon": -122.189444444,
+"lat": 46.200277777,
+"area_km2": null
+},
+{
+"kind": "mountain",
+"qid": "Q170070",
+"name": "Manaslu",
+"links": 82,
+"lon": 84.559722222,
+"lat": 28.55,
+"area_km2": null
+},
+{
+"kind": "mountain",
+"qid": "Q40758",
+"name": "Mount Damavand",
+"links": 80,
+"lon": 52.109166666,
+"lat": 35.955277777,
+"area_km2": 1193.0
+},
+{
+"kind": "mountain",
+"qid": "Q104674",
+"name": "Ben Nevis",
+"links": 78,
+"lon": -5.003675,
+"lat": 56.796891,
+"area_km2": null
+},
+{
+"kind": "mountain",
+"qid": "Q105124",
+"name": "Shishapangma",
+"links": 78,
+"lon": 85.779722222,
+"lat": 28.352222222,
+"area_km2": null
+},
+{
+"kind": "mountain",
+"qid": "Q107635",
+"name": "Mount Paektu",
+"links": 77,
+"lon": 126.83,
+"lat": 40.94,
+"area_km2": null
+},
+{
+"kind": "mountain",
+"qid": "Q180996",
+"name": "Broad Peak",
+"links": 77,
+"lon": 76.568055555,
+"lat": 35.810555555,
+"area_km2": null
+},
+{
+"kind": "mountain",
+"qid": "Q1045888",
+"name": "Puncak Jaya",
+"links": 77,
+"lon": 137.183333333,
+"lat": -4.083333333,
+"area_km2": null
+},
+{
+"kind": "mountain",
+"qid": "Q3375",
+"name": "Zugspitze",
+"links": 76,
+"lon": 10.985365,
+"lat": 47.421066111,
+"area_km2": null
+},
+{
+"kind": "mountain",
+"qid": "Q120306",
+"name": "Mount Logan",
+"links": 76,
+"lon": -140.405277777,
+"lat": 60.567222222,
+"area_km2": null
+},
+{
+"kind": "mountain",
+"qid": "Q168714",
+"name": "Mount Tambora",
+"links": 73,
+"lon": 117.992777777,
+"lat": -8.245277777,
+"area_km2": null
+},
+{
+"kind": "mountain",
+"qid": "Q233836",
+"name": "Ojos del Salado",
+"links": 73,
+"lon": -68.541388888,
+"lat": -27.109722222,
+"area_km2": null
+},
+{
+"kind": "mountain",
+"qid": "Q213360",
+"name": "Table Mountain",
+"links": 72,
+"lon": 18.41352,
+"lat": -33.96216,
+"area_km2": null
+},
+{
+"kind": "mountain",
+"qid": "Q216059",
+"name": "Mount Tai",
+"links": 72,
+"lon": 117.1,
+"lat": 36.266666666,
+"area_km2": 426.0
+},
+{
+"kind": "mountain",
+"qid": "Q1484",
+"name": "Mayon",
+"links": 71,
+"lon": 123.685,
+"lat": 13.256666666,
+"area_km2": null
+},
+{
+"kind": "mountain",
+"qid": "Q60967",
+"name": "Mount Kinabalu",
+"links": 71,
+"lon": 116.558611111,
+"lat": 6.075,
+"area_km2": null
+},
+{
+"kind": "mountain",
+"qid": "Q187138",
+"name": "Gasherbrum I",
+"links": 71,
+"lon": 76.696388888,
+"lat": 35.724444444,
+"area_km2": null
+},
+{
+"kind": "island",
+"qid": "Q16635",
+"name": "Guam",
+"links": 196,
+"lon": 144.8,
+"lat": 13.5,
+"area_km2": 544.0
+},
+{
+"kind": "island",
+"qid": "Q17070",
+"name": "Réunion",
+"links": 183,
+"lon": 55.5325,
+"lat": -21.114444444,
+"area_km2": 2512.0
+},
+{
+"kind": "island",
+"qid": "Q23666",
+"name": "Great Britain",
+"links": 173,
+"lon": -2.416666666,
+"lat": 53.833333333,
+"area_km2": 228938.0
+},
+{
+"kind": "island",
+"qid": "Q3757",
+"name": "Java",
+"links": 171,
+"lon": 109.418333333,
+"lat": -7.311666666,
+"area_km2": 128297.0
+},
+{
+"kind": "island",
+"qid": "Q22890",
+"name": "Ireland",
+"links": 171,
+"lon": -7.921,
+"lat": 53.351,
+"area_km2": 84421.0
+},
+{
+"kind": "island",
+"qid": "Q14452",
+"name": "Easter Island",
+"links": 164,
+"lon": -109.35,
+"lat": -27.12,
+"area_km2": 164.0
+},
+{
+"kind": "island",
+"qid": "Q3492",
+"name": "Sumatra",
+"links": 161,
+"lon": 101.270830555,
+"lat": -0.298888888,
+"area_km2": 473481.0
+},
+{
+"kind": "island",
+"qid": "Q34374",
+"name": "Crete",
+"links": 158,
+"lon": 24.893333333,
+"lat": 35.309722222,
+"area_km2": 8335.88
+},
+{
+"kind": "island",
+"qid": "Q13353",
+"name": "Montserrat",
+"links": 158,
+"lon": -62.2,
+"lat": 16.75,
+"area_km2": 102.0
+},
+{
+"kind": "island",
+"qid": "Q31063",
+"name": "Christmas Island",
+"links": 154,
+"lon": 105.6275,
+"lat": -10.49,
+"area_km2": 135.0
+},
+{
+"kind": "island",
+"qid": "Q34497",
+"name": "Saint Helena",
+"links": 153,
+"lon": -5.715,
+"lat": -15.965,
+"area_km2": 121.0
+},
+{
+"kind": "island",
+"qid": "Q36117",
+"name": "Borneo",
+"links": 148,
+"lon": 114.0,
+"lat": -1.0,
+"area_km2": 748168.0
+},
+{
+"kind": "island",
+"qid": "Q40285",
+"name": "New Guinea",
+"links": 147,
+"lon": 140.0,
+"lat": -5.0,
+"area_km2": 785753.0
+},
+{
+"kind": "island",
+"qid": "Q13987",
+"name": "Kyushu",
+"links": 139,
+"lon": 131.0,
+"lat": 33.0,
+"area_km2": 36782.11
+},
+{
+"kind": "island",
+"qid": "Q13991",
+"name": "Shikoku",
+"links": 131,
+"lon": 133.5,
+"lat": 33.75,
+"area_km2": 18297.32
+},
+{
+"kind": "island",
+"qid": "Q3812",
+"name": "Sulawesi",
+"links": 128,
+"lon": 121.0,
+"lat": -2.0,
+"area_km2": 174600.0
+},
+{
+"kind": "island",
+"qid": "Q8828",
+"name": "Mallorca",
+"links": 125,
+"lon": 2.983333333,
+"lat": 39.616666666,
+"area_km2": 3620.0
+},
+{
+"kind": "island",
+"qid": "Q25277",
+"name": "Hispaniola",
+"links": 124,
+"lon": -71.0,
+"lat": 19.0,
+"area_km2": 76420.0
+},
+{
+"kind": "island",
+"qid": "Q42000",
+"name": "Tahiti",
+"links": 123,
+"lon": -149.466666666,
+"lat": -17.666666666,
+"area_km2": 1042.0
+},
+{
+"kind": "island",
+"qid": "Q125384",
+"name": "Luzon",
+"links": 120,
+"lon": 121.0,
+"lat": 16.0,
+"area_km2": 109965.0
+},
+{
+"kind": "island",
+"qid": "Q7792",
+"name": "Sakhalin",
+"links": 118,
+"lon": 143.0,
+"lat": 50.5,
+"area_km2": 74718.26
+},
+{
+"kind": "island",
+"qid": "Q43048",
+"name": "Rhodes",
+"links": 117,
+"lon": 27.92,
+"lat": 36.17,
+"area_km2": 1400.459
+},
+{
+"kind": "island",
+"qid": "Q14056",
+"name": "Jan Mayen",
+"links": 115,
+"lon": -8.5336,
+"lat": 70.983,
+"area_km2": 377.0
+},
+{
+"kind": "island",
+"qid": "Q124873",
+"name": "Mindanao",
+"links": 113,
+"lon": 125.0,
+"lat": 7.5,
+"area_km2": 97530.0
+},
+{
+"kind": "island",
+"qid": "Q52631",
+"name": "Ibiza",
+"links": 105,
+"lon": 1.43,
+"lat": 38.98,
+"area_km2": 577.0
+},
+{
+"kind": "island",
+"qid": "Q4648",
+"name": "Bali Island",
+"links": 105,
+"lon": 115.071944444,
+"lat": -8.356388888,
+"area_km2": 5632.86
+},
+{
+"kind": "island",
+"qid": "Q26180",
+"name": "Sint Eustatius",
+"links": 105,
+"lon": -62.975,
+"lat": 17.495,
+"area_km2": 21.0
+},
+{
+"kind": "island",
+"qid": "Q1027830",
+"name": "Gotland",
+"links": 105,
+"lon": 18.55,
+"lat": 57.5,
+"area_km2": 2967.77
+},
+{
+"kind": "island",
+"qid": "Q25528",
+"name": "Saba",
+"links": 104,
+"lon": -63.2375,
+"lat": 17.6325,
+"area_km2": 13.0
+},
+{
+"kind": "island",
+"qid": "Q83067",
+"name": "Timor",
+"links": 104,
+"lon": 124.354636111,
+"lat": -9.712225,
+"area_km2": 30777.0
+},
+{
+"kind": "island",
+"qid": "Q46197",
+"name": "Ascension Island",
+"links": 102,
+"lon": -14.35,
+"lat": -7.95,
+"area_km2": 88.0
+},
+{
+"kind": "island",
+"qid": "Q48335",
+"name": "Newfoundland",
+"links": 102,
+"lon": -56.1249997,
+"lat": 48.5416666,
+"area_km2": 108860.0
+},
+{
+"kind": "island",
+"qid": "Q23408",
+"name": "Bouvet Island",
+"links": 102,
+"lon": 3.36,
+"lat": -54.42,
+"area_km2": 49.0
+},
+{
+"kind": "island",
+"qid": "Q25359",
+"name": "Navassa Island",
+"links": 102,
+"lon": -75.0126,
+"lat": 18.4027,
+"area_km2": 5.2
+},
+{
+"kind": "island",
+"qid": "Q118863",
+"name": "North Island",
+"links": 102,
+"lon": 176.0,
+"lat": -39.0,
+"area_km2": 113729.0
+},
+{
+"kind": "island",
+"qid": "Q9679",
+"name": "Isle of Wight",
+"links": 101,
+"lon": -1.3,
+"lat": 50.7,
+"area_km2": 380.1644
+},
+{
+"kind": "island",
+"qid": "Q121378",
+"name": "Corfu",
+"links": 101,
+"lon": 19.87,
+"lat": 39.6,
+"area_km2": 626.0
+},
+{
+"kind": "island",
+"qid": "Q45328",
+"name": "Elba",
+"links": 100,
+"lon": 10.275,
+"lat": 42.78,
+"area_km2": 223.0
+},
+{
+"kind": "island",
+"qid": "Q120755",
+"name": "South Island",
+"links": 99,
+"lon": 170.4,
+"lat": -43.6,
+"area_km2": 150437.0
+},
+{
+"kind": "island",
+"qid": "Q22502",
+"name": "Taiwan Island",
+"links": 97,
+"lon": 121.0,
+"lat": 23.766666666,
+"area_km2": 35883.0
+},
+{
+"kind": "island",
+"qid": "Q25596",
+"name": "Saint Martin",
+"links": 97,
+"lon": -63.05,
+"lat": 18.06,
+"area_km2": 87.2
+},
+{
+"kind": "island",
+"qid": "Q25535",
+"name": "Zealand",
+"links": 96,
+"lon": 11.89,
+"lat": 55.57,
+"area_km2": 7031.3
+},
+{
+"kind": "island",
+"qid": "Q81178",
+"name": "Baffin Island",
+"links": 96,
+"lon": -70.0,
+"lat": 68.0,
+"area_km2": 507451.0
+}
+]
