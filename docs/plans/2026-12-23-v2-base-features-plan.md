@@ -194,6 +194,89 @@ name is the typed one (the lake is fifth, 0.70 against 0.79). "Mount
 Everest" the same. That is a scoring question for names in other
 languages, not measured here.
 
+## After the world build: what the misses were, and two query-time settings
+
+A correction first. The probe that said "Lake Baikal" was still wrong on
+v10 asked for three answers. The lake is first when ten are asked for, as
+the sets and the explore page do. The cause is below.
+
+**Why a famous feature matched through another name was missed.** Two
+separate things:
+
+1. Before records are read, candidates are ordered on what the index entry
+   holds; one whose name has exactly as many words as were typed is read
+   first. For a record with many names the entry keeps the shortest length
+   among the names holding the word, so "озеро Байкал" (with a one-word
+   name somewhere among its 31) is not read with the exact ones, and with
+   few answers asked for it is never read.
+2. In scoring, the first other name counts like the own name (it is meant
+   to be the English one); any further one costs 0.08, and 0.20 while
+   typing. The base projection and the name join do not put English first,
+   so which name is free is chance.
+
+**Mount Everest**: admitted by rule D, class peak, prominence 165 (a point
+has no size, so no 130 for "at least 2 km"; 87 other names give the 135).
+It is 29th of 40: 0.847 = 0.83 for an exact name + 0.097 prominence - 0.08
+for "another name", under streets and parks named Mount Everest (0.86 to
+0.93). **Cape Horn**: "Cabo de Hornos", prominence 105 (a point, 5 other
+names), 0.812, 38th.
+
+**"Kuka Denpasar"**: 237 words in v9 are one letter from "kuka"; v10 adds
+about 80 new ones from base names (kukja, kjuka, kukca, kōka ...). The
+rare ones (in at most 24 names) are fetched by dictionary block, rarest
+first, at most 96 blocks. "Kyuka" (18 names) was inside the 96 in v9 and
+is outside in v10.
+
+**"فیصل "**: the name join gave a station in Egypt the Persian spelling as
+its first other name, the slot that counts like an own name.
+
+Two settings, both at query time on the world v10 index, expected numbers
+written before each run:
+
+- `PROTO_OTHER_NAME=1`: a base feature of prominence 150 or more, typeahead
+  off, matched in full by one of its other names, pays no penalty, and is
+  read with the exact-length candidates.
+- `PROTO_TYPO_COMMON_FIRST=1`: of the rare words one edit away, the commoner
+  first when they fill more than 96 blocks.
+
+| first place | world v9 | v10 | + other name | + typo order |
+|---|---|---|---|---|
+| written addresses (397) | 376 | 376 | 376 | 376 |
+| missing house number (100) | 94 | 94 | 94 | 94 |
+| numbered streets, by address (293) | 290 | 290 | 290 | 290 |
+| addresses (900) | 871 | 871 | 871 | 871 |
+| feature in place (1,250) | 1,188 | 1,188 | 1,188 | 1,188 |
+| divisions (900) | 871 | 870 | 870 | **870** |
+| places (2,000) | 1,788 | 1,787 | 1,787 | 1,788 |
+| fair typeahead v1 (298) | 155 | 154 | 154 | **154** |
+| fair typeahead v2 (199) | 91 | 92 | 92 | 92 |
+| Romance, saint towns | | equal | equal | equal |
+| 207 natural features, whole | 98 | 148 | 167 | 167 |
+| the same, in five | 137 | 180 | 191 | 191 |
+| the same, typed 60% | 39 | 48 | 48 | 48 |
+
+Both ran as expected, except that the features gained more than the 150
+to 156 written down. Landmarks with three answers asked for: Lake Baikal
+first; Mount Everest first by 0.001; Cape Horn still a street.
+
+Latency, 600 queries of five sets, three rounds in alternating pairs,
+load average about 3 to 7 (a France import with 8 cores was running): v10
+p50 0.80 ms, p95 3.48; with both settings p50 0.80, p95 3.43; paired
+difference +0.02 ms mean. Storage reads per query 44.0 and 44.0. On the
+Worker, time follows reads.
+
+Still under v9 after both: divisions by one ("فیصل ") and fair typeahead
+v1 by one (a held-out case, not read). Neither can be reached at query
+time. What an index change would be, not built:
+
+- The first other name is the English one or stays empty, in the base
+  projection and in the name join. That removes the "فیصل" loss at its
+  cause and makes the English name of a base feature count without the
+  query rule's guess.
+- Weight for a famous point: Everest wins by 0.001 and Cape Horn does
+  not. Base carries no measure of fame for a cape with five names; no
+  rule proposed.
+
 ## Plan
 
 1. Fetch the admitted classes for the world (names only; the trial area
