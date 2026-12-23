@@ -101,18 +101,25 @@ const IGNORABLE_LOCALITY_WORDS: usize = 3;
 const RESPELLED_PENALTY: f64 = 0.05;
 /// House-number blocks read per query.
 const NUMBER_BLOCKS: usize = 8;
-/// Smallest first verification batch, and smallest later one.
-/// TRIAL (PROTO_OTHER_NAME=1): a weighty natural feature matched in full by
-/// one of its other names counts as if by its own. From this prominence up.
+/// A weighty natural feature matched in full by one of its other names
+/// counts as if by its own. From this prominence up. On since index v10;
+/// PROTO_OTHER_NAME=0 switches it off for a comparison.
 const OTHER_NAME_WEIGHT: u8 = 150;
+fn switch_on(name: &str) -> bool {
+    std::env::var_os(name).is_none_or(|value| value != "0")
+}
 fn other_name_trial() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("PROTO_OTHER_NAME").is_some())
+    *ON.get_or_init(|| switch_on("PROTO_OTHER_NAME"))
 }
+/// Rare typo neighbours commoner first when they fill more dictionary
+/// blocks than are read. On since index v10; PROTO_TYPO_COMMON_FIRST=0
+/// switches it off for a comparison.
 fn typo_common_first_trial() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("PROTO_TYPO_COMMON_FIRST").is_some())
+    *ON.get_or_init(|| switch_on("PROTO_TYPO_COMMON_FIRST"))
 }
+/// Smallest first verification batch, and smallest later one.
 const VERIFY_BATCH_MIN: usize = 5;
 const VERIFY_BATCH_SPARE: usize = 3;
 const MAX_LOCALITY_WORDS: usize = 5;
@@ -1236,7 +1243,7 @@ impl<S: Storage> Index<S> {
         // cost one call to the lookup object rather than a read each.
         let inline_df = self.tables.inline_df;
         let mut blocks: Vec<usize> = Vec::new();
-        // TRIAL (PROTO_TYPO_COMMON_FIRST=1): when the rare words one edit
+        // When the rare words one edit
         // away fill more dictionary blocks than are read, the commoner of
         // them first: a word in eighteen names is likelier meant than one
         // in a single name.
