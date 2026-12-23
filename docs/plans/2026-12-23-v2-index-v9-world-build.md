@@ -61,9 +61,9 @@ First place, all cases (held-out ones included in counts, never read):
 | numbered streets, by name as v8 showed it | 293 | 292 | 260 |
 | numbered streets, by address | 293 | 292 | 290 |
 | addresses | 900 | 883 | 871 |
-| feature in place | 1,250 | 1,188 | 1,188 |
+| feature in place | 1,250 | 1,188 | 1,187 |
 | divisions | 900 | 871 | 871 |
-| places | 2,000 | 1,786 | 1,786 |
+| places | 2,000 | 1,787 | 1,787 |
 | fair typeahead v1, first / in five | 298 | 155 / 212 | 155 / 212 |
 | fair typeahead v2, first / in five | 199 | 92 / 125 | 91 / 125 |
 
@@ -78,6 +78,8 @@ What stands behind the sets where v9 is lower:
 - Written addresses: 21 gained; 7 no longer the expected record but
   another address written the same 2 m to 240 m away (five in Japan). Both
   indexes hold one answer for such a pair; which one changed.
+- Feature in place, 1: "27th Side Rd Halton Hills ON" answers "27 Side Road",
+  a part of the same road 1.1 km on, before "27th Side Road". Not fixed.
 - Fair typeahead v2, 1: "santa cr" answers a place named "STA" in Costa
   Rica before Santa Cruz de la Sierra ("Sta" is "Santa" in v9, "cr" reads
   as the country). Second place; not fixed.
