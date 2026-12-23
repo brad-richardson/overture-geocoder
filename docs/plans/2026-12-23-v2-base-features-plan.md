@@ -109,6 +109,35 @@ nothing moved except fair typeahead v2, 91 to 92.
 Not measured in the trial area: the Mausoleum at Halicarnassus itself
 (outside it), the world row count, and memory.
 
+## Rule D on cases it had not seen
+
+D passed the marks above by one feature, as the fourth rule tried on the
+same 166 and 520. So it was frozen and run once on a new draw. Seed, rule
+and marks were written before drawing (seed `v10-holdout-2026-12-23`, order
+by sha256 of seed and row id):
+
+- 209 features from every named base row in the trial area, before D's
+  admission, in the mix of kinds of the 166 (60 islands, 59 lakes, 58 peaks,
+  17 reservoirs, 14 bays, 1 national park), no name of the 166, no name
+  twice. Same judging as the 166.
+- 200 ordinary cases: 70 places, 65 streets, 65 house-number addresses with
+  their locality, none named like an expected answer of the 520.
+- Marks: features first by whole name at least 12 points above v9;
+  ordinary cases not lower than v9 by more than one, whole and typed.
+
+| | v9 | D |
+|---|---|---|
+| 209 features, whole name, first | 75 (35.9%) | 146 (69.9%) |
+| the same, typed 60% | 44 | 59 |
+| 200 ordinary cases, whole, first | 192 | 192 |
+| the same, typed 60% | 113 | 113 |
+
+Both marks met; no ordinary case changed its answer's standing either way.
+Two features moved off the right answer, both to a same-named feature
+elsewhere ("Fox Island", "Mud Lake"). By kind, whole: islands 16 to 47,
+peaks 15 to 37, lakes 35 to 45, bays 2 to 10, reservoirs 6 to 6 (an
+unnamed-in-Wikidata reservoir is not admitted).
+
 ## Plan
 
 1. Fetch the admitted classes for the world (names only; the trial area
