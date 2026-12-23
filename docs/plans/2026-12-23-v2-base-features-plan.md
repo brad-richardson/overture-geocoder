@@ -277,6 +277,34 @@ time. What an index change would be, not built:
   not. Base carries no measure of fame for a cape with five names; no
   rule proposed.
 
+## "English or empty" in the trial area (index E), before any world build
+
+Both scripts now put the English name in the first other-name slot or leave
+it empty. Trial-area index E against rule D's index, same binary, both
+query settings on. Expected numbers were written first: old sets equal;
+a new local-name set lower by 0 to 6 whole and 0 to 10 typed, of 250.
+
+The local-name set (seed `v11-local-names-2026-12-23`): 150 base features
+asked by one of their other names that is not English, and 100 places
+asked by a non-English name they took from base.
+
+| first place, whole / typed 60% | v9 | D | E |
+|---|---|---|---|
+| 520 in-area cases | 466 / 301 | 466 / 301 | 466 / 301 |
+| 166 features | 116 / 84 | 137 / 94 | 137 / 94 |
+| held-out 209 features | 75 / 44 | 146 / 58 | 146 / 58 |
+| held-out 200 ordinary | 192 / 113 | 192 / 113 | 192 / 114 |
+| local names of base features (150) | 59 / 46 | 138 / 89 | 140 / 85 |
+| local names taken by places (100) | 15 / 4 | 84 / 49 | 82 / 45 |
+
+As expected in size, and it is a fall: the local-name sets lose 4 typed
+each and the places 2 whole (the features gain 2 whole). Typed losses are
+the 0.20 a non-first other name costs while typing ("Juliette He", "Göhl",
+"Rijste", "Dolto", "Sint-Fil", "Waterval van", "Gand-Saint"); three of the
+whole-name "losses" are another record that really has the typed name
+(a peak named Teufelsberg, a street named Lambertusplatz, the sea
+"Waddenzee / Wattenmeer"). The world build was not started.
+
 ## Plan
 
 1. Fetch the admitted classes for the world (names only; the trial area
