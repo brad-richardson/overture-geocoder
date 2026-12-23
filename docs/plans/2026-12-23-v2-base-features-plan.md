@@ -1,6 +1,6 @@
 # Natural features from the base theme — plan and trial, 2026-12-23
 
-## The decision on one page (2026-12-23, evening)
+## The decision on one page (2026-12-23)
 
 Candidate: **world v10 with both query-time settings** (on disk only, not
 uploaded). v11 was not built: both ways of changing the first other name
