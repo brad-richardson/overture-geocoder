@@ -869,8 +869,15 @@ impl R2Storage {
 
 /// Megabytes of memory the search code holds (it only ever grows): what a
 /// fresh start costs, and how near the Worker's limit it runs.
+#[cfg(target_arch = "wasm32")]
 fn memory_mb() -> usize {
     core::arch::wasm32::memory_size(0) * 64 / 1024
+}
+
+/// Off the Worker (the workspace's native checks) there is no such figure.
+#[cfg(not(target_arch = "wasm32"))]
+fn memory_mb() -> usize {
+    0
 }
 
 /// Time raw range reads, to tell what one read costs from what the search

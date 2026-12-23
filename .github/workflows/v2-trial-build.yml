@@ -45,7 +45,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: DuckDB
-        run: python -m pip install --quiet "duckdb>=1.5"
+        run: python -m pip install --quiet duckdb==2.0.1
       - name: Build the tools
         working-directory: crates
         run: |
