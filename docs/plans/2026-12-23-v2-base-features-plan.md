@@ -56,6 +56,47 @@ first place whole / typed, same draw for all:
 A second trial area (a Romance region, Japan) was not made: with M falling
 in the first one, nothing is built, and the candidate is unchanged by it.
 
+Check of the candidate where the trial area has nothing: Catalonia and
+Kansai, world v9 against world v10 with both settings; seed
+`v10-second-area-2026-12-23` and expected numbers written before; first
+place, whole / typed 60%:
+
+| 100 cases each | Catalonia v9 | Catalonia v10 | Kansai v9 | Kansai v10 |
+|---|---|---|---|---|
+| base features by an other, non-English name | 16 / 3 | 97 / 32 | 3 / 10 | 87 / 37 |
+| places by a non-English name the join brought | 16 / 6 | 83 / 22 | 7 / 6 | 79 / 38 |
+| ordinary places by own name and locality (control) | 98 / 69 | 98 / 69 | 96 / 63 | 96 / 63 |
+
+v10 is lower than v9 in none of the 1,200 questions.
+
+If Brad says yes, the steps (each needs his word; nothing here is done):
+
+1. Make the two settings the default in the code; unit tests and the sets
+   once more on world v10.
+2. v1 check (53 requests against the baseline).
+3. Upload `index-v10` (23 files, 83.62 GB) beside v9 as
+   `index-v10-2026-12-16.0/`; compare every object's size. About 8 minutes.
+4. Deploy the prototype Worker with `INDEX_PREFIX` on v10. Way back: set it
+   to `index-v9-2026-12-16.0/` and deploy; v9's files and lookup objects
+   stay.
+5. Live checks against the local server (known answers, 160 cases, records
+   past 4 GiB, memory), then load v10's two lookup objects (about 12
+   minutes).
+6. v1 check again, and hourly for a while.
+
+Cost per month for all of v2 at list prices (R2 $0.015 per GB, lookup
+objects $0.20 per GB beyond 5 GB; in brackets with R2 at $0.0185 from
+2027; v10's lookup objects estimated at v9's 9.5 GB):
+
+| state | bucket | lookup objects | per month |
+|---|---|---|---|
+| today (v7, diag, v8, v9) | 255.8 GB | 25.7 GB | $7.97 ($8.86) |
+| v10 added, nothing removed | 339.4 GB | 35.2 GB | $11.13 ($12.32) |
+| v10 added, v7 + diag + test file removed | 246.4 GB | 35.2 GB | $9.74 ($10.60) |
+| v10 and v9 only (v8 and v7's lookup objects gone too) | 166.6 GB | 19.1 GB | $5.32 ($5.90) |
+
+All under the $20 limit. The account's Workers Paid base fee is not counted.
+
 The two settings are `PROTO_OTHER_NAME` and `PROTO_TYPO_COMMON_FIRST`, off
 unless set; serving v10 would mean making them the default. The sections
 below are the record, oldest first.
