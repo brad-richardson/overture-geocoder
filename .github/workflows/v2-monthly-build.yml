@@ -1,0 +1,233 @@
+# PROTOTYPE: the v2 index build as it is meant to run each month, on a
+# standard hosted runner. Started by hand only: no schedule, no push trigger.
+# (A manual start needs this file on the default branch, where it is not, so
+# from the v2 branch it cannot be started at all.)
+#
+# Order: (1) the storage secrets are there, (2) one Overture release for
+# v1's id index and every part of v2's index, (3) build, (4) checks,
+# (5) upload beside what serves, as a candidate, (6) a person says yes,
+# (7) the candidate is named current. Nothing is removed anywhere, and
+# nothing of v1's is written: v1's /health is read, that is all.
+#
+# What it expects, and nothing more:
+#   secrets  V2_PROTO_R2_ACCESS_KEY_ID, V2_PROTO_R2_SECRET_ACCESS_KEY: an R2
+#            API token with "Object Read & Write" on the one bucket
+#            geocoder-v2-proto (no other bucket, no admin permission);
+#            V2_PROTO_R2_ENDPOINT: https://<account id>.r2.cloudflarestorage.com
+#   environment  v2-switch, with a required reviewer: the stop before (7).
+#
+# What it cannot do yet (docs/plans/2026-12-24-v2-monthly-workflow.md): the
+# whole world. The box is an input; the world's box is refused at the start
+# until the fetch reads the large themes in parts and the build's two large
+# files go to the bucket as they are written.
+name: v2 monthly build (manual start)
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Overture release (empty: the one v1 serves; any other stops the build)"
+        type: string
+        required: false
+        default: ""
+      box:
+        description: "xmin ymin xmax ymax"
+        type: string
+        required: true
+        default: "4.2 51.8 5.4 52.6"
+      switch:
+        description: "After the upload, ask a person and then name the candidate current"
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash  # with pipefail: a failed build must fail its step
+
+concurrency:
+  group: v2-monthly-build
+  cancel-in-progress: false
+
+env:
+  BUCKET: geocoder-v2-proto
+
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      release: ${{ steps.release.outputs.release }}
+    steps:
+      - name: Storage secrets are there
+        env:
+          KEY_ID: ${{ secrets.V2_PROTO_R2_ACCESS_KEY_ID }}
+          KEY: ${{ secrets.V2_PROTO_R2_SECRET_ACCESS_KEY }}
+          ENDPOINT: ${{ secrets.V2_PROTO_R2_ENDPOINT }}
+        run: |
+          missing=""
+          [ -n "$KEY_ID" ] || missing="$missing V2_PROTO_R2_ACCESS_KEY_ID"
+          [ -n "$KEY" ] || missing="$missing V2_PROTO_R2_SECRET_ACCESS_KEY"
+          [ -n "$ENDPOINT" ] || missing="$missing V2_PROTO_R2_ENDPOINT"
+          if [ -n "$missing" ]; then
+            echo "::error::Storage secret(s) not set:$missing. Nothing was fetched or built."
+            exit 1
+          fi
+          case "$ENDPOINT" in
+            https://*.r2.cloudflarestorage.com) ;;
+            *) echo "::error::V2_PROTO_R2_ENDPOINT is not an R2 endpoint (https://<account id>.r2.cloudflarestorage.com)."; exit 1 ;;
+          esac
+      - name: The box is one this workflow can build
+        env:
+          BOX: ${{ inputs.box }}
+        run: |
+          read -r xmin ymin xmax ymax extra <<< "$BOX"
+          if [ -n "$extra" ] || ! python3 - "$xmin" "$ymin" "$xmax" "$ymax" <<'PY'
+          import sys
+          xmin, ymin, xmax, ymax = map(float, sys.argv[1:5])
+          ok = -180 <= xmin < xmax <= 180 and -90 <= ymin < ymax <= 90
+          # A limit with a margin, not a measured one: the box built on a
+          # runner so far is 0.96 square degrees.
+          sys.exit(0 if ok and (xmax - xmin) * (ymax - ymin) <= 16 else 1)
+          PY
+          then
+            echo "::error::Box '$BOX' is not four numbers or is larger than this workflow can build yet (16 square degrees). The world needs the fetch in parts and the upload while building; see docs/plans/2026-12-24-v2-monthly-workflow.md."
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: One Overture release
+        id: release
+        env:
+          ASKED: ${{ inputs.release }}
+        run: |
+          release=$(python3 scripts/proto_release_check.py --release "$ASKED" \
+            --manifest "$RUNNER_TEMP/release-manifest.json")
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          cat "$RUNNER_TEMP/release-manifest.json"
+
+  build:
+    needs: preflight
+    runs-on: ubuntu-latest
+    # A job may run six hours; the build must end well inside that.
+    timeout-minutes: 330
+    env:
+      RELEASE: ${{ needs.preflight.outputs.release }}
+      BOX: ${{ inputs.box }}
+    outputs:
+      candidate: ${{ steps.upload.outputs.candidate }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Runner
+        run: |
+          nproc; free -g | sed -n 2p; df -h / /mnt 2>/dev/null | tail -2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: DuckDB
+        run: python -m pip install --quiet duckdb==2.0.1
+      - name: Build the tools
+        working-directory: crates
+        run: cargo build --release --locked -p geocoder-proto -p geocoder-local
+      - name: Unit tests
+        working-directory: crates
+        run: cargo test --release --locked -p geocoder-proto --lib
+      - name: The release again, for the index to carry
+        run: |
+          python3 scripts/proto_release_check.py --release "$RELEASE" \
+            --manifest "$RUNNER_TEMP/release-manifest.json"
+      - name: Build the index from the public release
+        run: |
+          read -r xmin ymin xmax ymax <<< "$BOX"
+          THREADS=4 MEMORY=6GB PROTO_BUILD_ARGS="--drop-input" scripts/proto_build_from_release.sh \
+            "$RELEASE" "$xmin" "$ymin" "$xmax" "$ymax" "$RUNNER_TEMP/v2" 2>&1 | tee "$RUNNER_TEMP/build.log"
+          cp "$RUNNER_TEMP/release-manifest.json" "$RUNNER_TEMP/v2/index/release-manifest.json"
+      - name: Checks
+        run: |
+          crates/target/release/geocoder-local --index "$RUNNER_TEMP/v2/index" \
+            --listen 127.0.0.1:8790 > "$RUNNER_TEMP/serve.log" 2>&1 &
+          for _ in $(seq 60); do
+            curl -sf -o /dev/null "http://127.0.0.1:8790/health" && break
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/serve.log"
+          # The named checks are of the default box; any box must answer.
+          if [ "$BOX" = "4.2 51.8 5.4 52.6" ]; then
+            python scripts/proto_trial_checks.py http://127.0.0.1:8790
+          fi
+          read -r xmin ymin xmax ymax <<< "$BOX"
+          lon=$(python3 -c "print(($xmin + $xmax) / 2)"); lat=$(python3 -c "print(($ymin + $ymax) / 2)")
+          curl -sf "http://127.0.0.1:8790/v2/reverse?lat=$lat&lon=$lon&radius=2" | python3 -c \
+            "import json,sys; body=json.load(sys.stdin); assert body['type']=='FeatureCollection'; print('reverse:', len(body['features']), 'answer(s)')"
+      - name: Upload as a candidate, beside what serves
+        id: upload
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.V2_PROTO_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.V2_PROTO_R2_SECRET_ACCESS_KEY }}
+          AWS_ENDPOINT_URL: ${{ secrets.V2_PROTO_R2_ENDPOINT }}
+          AWS_DEFAULT_REGION: auto
+        run: |
+          # A prefix of its own under candidates/: never a prefix that serves.
+          candidate="candidates/$RELEASE.$GITHUB_RUN_ID/"
+          aws s3 cp --recursive --only-show-errors "$RUNNER_TEMP/v2/index/" "s3://$BUCKET/$candidate"
+          # Every file is there with its size, or the job fails here.
+          (cd "$RUNNER_TEMP/v2/index" && find . -type f -printf '%s %P\n' | sort -k2) > "$RUNNER_TEMP/local.list"
+          aws s3 ls --recursive "s3://$BUCKET/$candidate" \
+            | awk -v prefix="$candidate" '{print $3, substr($4, length(prefix) + 1)}' | sort -k2 > "$RUNNER_TEMP/remote.list"
+          diff "$RUNNER_TEMP/local.list" "$RUNNER_TEMP/remote.list"
+          echo "candidate=$candidate" >> "$GITHUB_OUTPUT"
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### v2 build, release $RELEASE, box $BOX"
+            echo '```'
+            grep -E "STAGE|rows,|index:|done:|work files" "$RUNNER_TEMP/build.log" || true
+            df -h / | tail -1
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  switch:
+    needs: build
+    if: ${{ inputs.switch }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # The stop: with a required reviewer on this environment the job waits
+    # here until that person approves it.
+    environment: v2-switch
+    permissions:
+      contents: read
+      actions: read
+    env:
+      CANDIDATE: ${{ needs.build.outputs.candidate }}
+    steps:
+      - name: A person was asked
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Without a required reviewer the environment stops nobody, and
+          # this job must not switch anything.
+          reviewers=$(gh api "repos/$GITHUB_REPOSITORY/environments/v2-switch" \
+            --jq '[.protection_rules[]? | select(.type == "required_reviewers")] | length')
+          if [ "$reviewers" != "1" ]; then
+            echo "::error::Environment v2-switch has no required reviewer, so nobody was asked. Nothing was switched."
+            exit 1
+          fi
+      - name: Name the candidate current
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.V2_PROTO_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.V2_PROTO_R2_SECRET_ACCESS_KEY }}
+          AWS_ENDPOINT_URL: ${{ secrets.V2_PROTO_R2_ENDPOINT }}
+          AWS_DEFAULT_REGION: auto
+        run: |
+          # One small object that names the prefix. The Worker of today reads
+          # its prefix from its configuration, not from this object: until it
+          # does, this step changes nothing that is served.
+          printf '{"prefix": "%s", "run": "%s"}\n' "$CANDIDATE" "$GITHUB_RUN_ID" > current.json
+          aws s3 cp --only-show-errors current.json "s3://$BUCKET/candidates/current.json"

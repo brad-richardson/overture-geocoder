@@ -433,3 +433,26 @@ about 98.5% for address points in New York and Tokyo; it did not fall.
 Random points are as before (New York 315 KB at the 95th percentile, where
 the square is sparse on one side and dense on the other; no mark was set
 for them).
+
+## 7. The reverse route against brute force (2026-12-24)
+
+Trial index D with the reverse files (`proto-reverse`: 49 s; block table
+2.5 MB, address points 438 MB for 36.5 million). Marks written before the
+run; 1,200 points (400 near an address, 400 near a place, 400 random), each
+asked four ways with limit 1, and 200 with limit 5.
+
+| Mark | Result |
+|---|---|
+| First answer equals brute force's nearest, or both empty | 4,800 of 4,800 |
+| Limit 5 equals brute force's five nearest | 200 of 200 |
+| Reads, 95th percentile, default layers, at most 8 | **not met at addresses**: 9 (places 8, random 3) |
+| An address answer has number, street and id | 798 of 798 |
+
+Two things I had not expected. The first run returned a farther street for
+8 street-only queries in New York: a round over a dense square is not read
+past 128 blocks, and the route then answered from what it had. It now
+answers only from the distance it has read whole and reports
+`radius_searched` (14 queries of 4,800, all street-only). And the read
+count is higher than section 6's because the route reads the block table
+from storage (the measurement held it in memory) and an address answer
+costs the street's record and its number block.

@@ -6,7 +6,8 @@
 #
 # The index is <work-dir>/index. PYTHON selects the interpreter (needs
 # duckdb), BIN the directory of the release binaries, THREADS and MEMORY the
-# limits handed to DuckDB. Each stage prints its time and peak memory.
+# limits handed to DuckDB, PROTO_BUILD_ARGS options for proto-build. Each
+# stage prints its time and peak memory.
 set -euo pipefail
 release=$1 xmin=$2 ymin=$3 xmax=$4 ymax=$5 work=$6
 here=$(cd "$(dirname "$0")" && pwd)
@@ -52,10 +53,14 @@ cat "$work/stamped/places.named.tsv" "$work/stamped/streets.tsv" "$work/stamped/
     "$work/stamped/address-streets.tsv" "$work/divisions.tsv" > "$work/rows.tsv"
 stage join "$bin/proto-join" "$work/rows.tsv" "$work/address-streets.tsv" "$work/street-postcodes.tsv" \
     "$work/postcodes.tsv" "$work/rows-v9.tsv"
-stage build "$bin/proto-build" "$work/rows-v9.tsv" "$work/index"
+# PROTO_BUILD_ARGS: options for the build, e.g. "--drop-input" (the rows are
+# deleted as soon as they are read, to make room).
+# shellcheck disable=SC2086
+stage build "$bin/proto-build" "$work/rows-v9.tsv" "$work/index" ${PROTO_BUILD_ARGS:-}
 mv "$work/numbers.bin" "$work/index/numbers.bin"
 stage names "$bin/proto-names" "$work/index"
 stage pointers "$bin/proto-pointers" "$work/index"
+stage reverse "$bin/proto-reverse" "$work/index"
 echo "== index"
 du -sm "$work/index" | cut -f1 | xargs -I{} echo "index: {} MB"
 ls -la "$work/index"
