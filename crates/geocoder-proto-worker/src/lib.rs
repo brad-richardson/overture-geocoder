@@ -287,14 +287,22 @@ const TYPOS_OBJECT_SUFFIX: &str = "#typos";
 const LOOKUP_WAIT_MS: u64 = 400;
 /// The live v1, for the one-hostname rehearsal's `/v1/*` paths. Read only.
 const V1_ORIGIN: &str = "https://geocoder.bradr.dev";
-/// After it fails or is too slow, this isolate leaves it alone this long, so
-/// a broken object costs one wait, not one per call.
+/// After it has failed or been too slow twice in a row, this isolate leaves
+/// it alone this long (`geocoder_proto::patience`). One late answer only
+/// stops the asking for the rest of that query: an object that was asleep
+/// is awake for the next one.
 const LOOKUP_REST_MS: u64 = 30_000;
 
 thread_local! {
-    /// Until when (ms) this isolate does not ask the lookup object.
-    static LOOKUP_RESTS_UNTIL: Cell<u64> = const { Cell::new(0) };
+    /// What this isolate remembers of the lookup object between queries.
+    static LOOKUP_PATIENCE: Cell<geocoder_proto::patience::Patience> =
+        Cell::new(geocoder_proto::patience::Patience::default());
+    /// Calls to the lookup object that ran out of time, left to finish
+    /// after the answer has gone out: that is what wakes the object.
+    static LOOKUP_LATE: RefCell<Vec<LateCall>> = const { RefCell::new(Vec::new()) };
 }
+
+type LateCall = std::pin::Pin<Box<dyn std::future::Future<Output = ()>>>;
 
 /// How long the data centre may keep a block. Blocks never change: a new
 /// index has a new prefix, so new keys.
@@ -335,6 +343,8 @@ struct Net {
     lookup_reads: Cell<u64>,
     lookup_ms: Cell<u64>,
     lookup_fell_back: Cell<u64>,
+    /// A call of this query failed or was late: no more are made.
+    lookup_gave_up: Cell<bool>,
 }
 
 fn add(counter: &Cell<u64>, by: u64) {
@@ -390,6 +400,7 @@ impl R2Storage {
                 lookup_reads: Cell::new(0),
                 lookup_ms: Cell::new(0),
                 lookup_fell_back: Cell::new(0),
+                lookup_gave_up: Cell::new(false),
             }),
             cached: Cell::new(0),
             use_cache: number("cache") != Some(0) && number("mem") != Some(0),
@@ -535,28 +546,36 @@ fn cut(fetched: &Fetched, start: u64, want: &Want) -> Bytes {
 /// "ask R2": the object was slow, failed, or is not loaded for this index.
 async fn lookup(net: &Rc<Net>, wants: Vec<Want>, typos: bool) -> Vec<Option<Vec<u8>>> {
     let asked = Date::now().as_millis();
-    let resting = LOOKUP_RESTS_UNTIL.with(Cell::get) > asked;
-    let Some(stub) = (if typos {
-        &net.lookup_typos
+    let has_stub = if typos {
+        net.lookup_typos.is_some()
     } else {
-        &net.lookup
-    })
-    .as_ref()
-    .filter(|_| !wants.is_empty() && !resting) else {
-        return vec![None; wants.len()];
+        net.lookup.is_some()
     };
-    let call = async {
-        let ranges: Vec<serde_json::Value> = wants
-            .iter()
-            .map(|want| serde_json::json!([want.file, want.offset, want.length]))
-            .collect();
+    let may_ask = LOOKUP_PATIENCE
+        .with(Cell::get)
+        .may_ask(asked, net.lookup_gave_up.get());
+    if !has_stub || wants.is_empty() || !may_ask {
+        return vec![None; wants.len()];
+    }
+    let ranges: Vec<serde_json::Value> = wants
+        .iter()
+        .map(|want| serde_json::json!([want.file, want.offset, want.length]))
+        .collect();
+    let body = serde_json::Value::Array(ranges).to_string();
+    // Owns what it needs, so that it can outlive this query when late.
+    let owner = Rc::clone(net);
+    let call = async move {
+        let stub = if typos {
+            owner.lookup_typos.as_ref()
+        } else {
+            owner.lookup.as_ref()
+        }
+        .ok_or_else(|| worker::Error::RustError("no lookup object".into()))?;
         let mut init = RequestInit::new();
         init.with_method(Method::Post)
-            .with_body(Some(JsValue::from_str(
-                &serde_json::Value::Array(ranges).to_string(),
-            )));
+            .with_body(Some(JsValue::from_str(&body)));
         let request =
-            Request::new_with_init(&format!("https://lookup/get?v={}", net.prefix), &init)?;
+            Request::new_with_init(&format!("https://lookup/get?v={}", owner.prefix), &init)?;
         let mut response = stub.fetch_with_request(request).await?;
         if response.status_code() != 200 {
             return Err(worker::Error::RustError(format!(
@@ -565,12 +584,21 @@ async fn lookup(net: &Rc<Net>, wants: Vec<Want>, typos: bool) -> Vec<Option<Vec<
             )));
         }
         let lengths = response.headers().get("X-Lengths")?.unwrap_or_default();
-        Ok((lengths, response.bytes().await?))
+        Ok::<_, worker::Error>((lengths, response.bytes().await?))
     };
     let wait = Box::pin(Delay::from(Duration::from_millis(net.lookup_wait)));
     let answered = match select(Box::pin(call), wait).await {
         Either::Left((answered, _)) => answered.ok(),
-        Either::Right(_) => None,
+        Either::Right((_, late)) => {
+            // Let it finish after the answer has gone out (the handler
+            // hands these to `wait_until`): the object wakes meanwhile.
+            LOOKUP_LATE.with(|calls| {
+                calls.borrow_mut().push(Box::pin(async move {
+                    let _ = late.await;
+                }));
+            });
+            None
+        }
     };
     let took = Date::now().as_millis().saturating_sub(asked);
     add(&net.lookup_calls, 1);
@@ -585,9 +613,20 @@ async fn lookup(net: &Rc<Net>, wants: Vec<Want>, typos: bool) -> Vec<Option<Vec<
         duplicated: false,
     });
     let Some((lengths, bytes)) = answered else {
-        LOOKUP_RESTS_UNTIL.with(|until| until.set(Date::now().as_millis() + LOOKUP_REST_MS));
+        // The first failure of this query counts; no more calls in it.
+        let counted = !net.lookup_gave_up.replace(true);
+        LOOKUP_PATIENCE.with(|patience| {
+            let mut held = patience.get();
+            held.failed(Date::now().as_millis(), LOOKUP_REST_MS, counted);
+            patience.set(held);
+        });
         return vec![None; wants.len()];
     };
+    LOOKUP_PATIENCE.with(|patience| {
+        let mut held = patience.get();
+        held.answered();
+        patience.set(held);
+    });
     let lengths: Vec<usize> = lengths
         .split(',')
         .filter_map(|length| length.parse().ok())
@@ -1461,6 +1500,12 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
     if !writes.is_empty() {
         ctx.wait_until(async move {
             geocoder_proto::search::join_all(writes).await;
+        });
+    }
+    let late: Vec<LateCall> = LOOKUP_LATE.with(|calls| std::mem::take(&mut *calls.borrow_mut()));
+    if !late.is_empty() {
+        ctx.wait_until(async move {
+            geocoder_proto::search::join_all(late).await;
         });
     }
     headers.set("X-Cache-Hits", &index.storage().cached.get().to_string())?;

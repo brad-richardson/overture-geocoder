@@ -67,9 +67,23 @@ reads that fell back to R2 (up to 215 a query) and all counts of 77 to 169
 rounds are in the first seven queries asked. The first two waited about
 470 ms for the object, over its 400 ms allowance, and their reads went to
 R2; the Worker then leaves the object alone for a while, so the next five
-went to R2 too. After that: no fallback, at most 29 rounds. Mending it
-would mean waking the object some other way than by a user's query; not
-looked at further.
+went to R2 too. After that: no fallback, at most 29 rounds.
+
+*Mended on the branch, not deployed* (`geocoder_proto::patience`, used by
+the Worker's lookup call): a late answer now only stops the asking for the
+rest of that query; the late call is left to finish after the answer has
+gone out (`wait_until`), which is what wakes the object; the next query
+asks again. The 30 s pause comes after two failures in a row. A broken
+object costs a query one wait at most, as before; in each pause period two
+queries wait where one did. No timer wakes the object.
+Proof so far: unit tests of the rule (a slow first answer, a broken
+object, calls in flight together), and the Worker builds for wasm and
+answers every route in wrangler's local mode. **Not done: the test in
+wrangler's local mode with a simulated slow first answer.** The lookup
+object is another script, and a search only reaches it with an index in
+the simulated bucket and the object loaded; that set-up does not exist
+yet. Until it does, or until a deploy, the Worker's side of this change
+is compiled but not exercised.
 
 **The joined reading already takes most split names out of this group.**
 With it on (the default since today), the same 128 queries:
