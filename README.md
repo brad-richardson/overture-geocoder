@@ -150,6 +150,9 @@ serving are paused pending a concrete downstream owner and migration plan. See t
 [Places search spike decision](docs/places-search-spike.md) for the experiments,
 measured tradeoffs, rejected designs, and next implementation gate.
 
+On 2026-12-21 search work was reopened as an experiment with a different index
+layout, on branch `v2/local-iteration`. It is not part of the production API.
+
 ## Performance
 
 Measured 2026-06-12 against production from a single US-East client
