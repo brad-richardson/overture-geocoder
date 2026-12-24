@@ -204,3 +204,15 @@ next world build.
 
 A country whose one region held more than the limit would still be sorted as
 one run: the script does not cut inside a region. None does today.
+
+## First run (2026-12-24)
+
+Started by hand from main by the coordinating session on Brad's word, with
+the default box (4.2 51.8 5.4 52.6) and the switch off: run 51663826190,
+20:43 to 20:57 UTC, 13 minutes. Preflight, build, the five after-build
+steps and checks passed; the switch job was skipped. As the coordinator
+reported: 9 of 9 trial checks right, reverse gave 1 answer, v1's `/health`
+unchanged. The candidate is `candidates/2026-11-18.0.51663826190/` in
+`geocoder-v2-proto`. My estimate before the run was 30 to 40 minutes.
+
+Still not run: the switch job, any other box, the world.

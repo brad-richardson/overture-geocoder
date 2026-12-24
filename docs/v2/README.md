@@ -102,7 +102,7 @@ The same build and checks run on a standard GitHub runner in
 - **Prototype.** Routes, fields and ranking can change without notice.
 - **The world index has only been built on one private machine.** The box
   build above runs anywhere. A world build on hosted runners is planned
-  (`docs/plans/2026-12-24-v2-monthly-workflow.md`) and has not run.
+  (`docs/plans/2026-12-24-v2-monthly-workflow.md`) and has not run. The same workflow has run once for the trial box.
 - **Deploying needs your own Cloudflare account**, an R2 bucket and keys.
   Nothing in the repository holds keys.
 - **Slow queries.** A query that finds little takes seconds on the live

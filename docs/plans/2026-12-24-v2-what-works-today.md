@@ -11,7 +11,7 @@ reverse and id are on the branch, compiled into the Worker, not deployed.
 | `/v2/search?q=` | works locally: the same search in the contract's shape | same hits as `/v2/forward`, by construction |
 | `/v2/reverse?lat=&lon=` | works locally, contract shape | 4,800 queries against brute force: 0 wrong |
 | `/v2/id/:id` | works locally for ids v1 knows | 12 ids of four kinds; unit tests |
-| Monthly workflow | file only, never run | early stops tried locally |
+| Monthly workflow | ran once on a hosted runner, trial box only, switch off | run 51663826190, 2026-12-24 20:43 to 20:57 UTC: all jobs passed, switch skipped |
 
 ## Forward
 
