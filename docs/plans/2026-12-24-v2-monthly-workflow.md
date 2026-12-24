@@ -234,13 +234,40 @@ in the compact form.
 The outputs of accel, names and pointers are byte for byte v10's files.
 The world index itself was not changed.
 
-**This is not yet a clean proof for a runner.** Peak resident memory for
-pointers and reverse is above the limit. That is possible because the
-steps map their input files, and pages of a file already in the machine's
-cache from an earlier step are counted in the resident figure but not
-charged to the limited group. A runner with 16 GB has no such cache to
-lean on: there the mapped pages are read again from disk as needed. The
-steps should still finish, since mapped file pages can be given back, but
-how much memory of their own (not file pages) pointers and reverse hold,
-and how slow they get, is not measured. Next: sample each step's own
-memory apart from its mapped files.
+Peak resident memory for pointers and reverse is above the limit. That is
+possible because the steps map their input files: pages of a file already
+in the machine's cache are counted in the resident figure but not charged
+to the limited group. So a second pass sampled each step's own memory
+(what it holds apart from mapped files) twice a second:
+
+| Step | Own memory, peak | Mapped file pages, peak |
+|---|---|---|
+| accel | 5 MB | 10.0 GB |
+| names | 59 MB | 15.6 GB |
+| pointers | under 1 MB | 26.0 GB |
+| reverse | 410 MB | 17.3 GB |
+
+The steps hold almost nothing of their own; nearly all of their memory is
+mapped input, which the system can give back and read again. So memory is
+not what stops them on a 16 GB runner. **Not measured:** how long they
+take there, where the files are not already in the cache and a runner's
+disk is slower; and a peak shorter than half a second would be missed by
+the sampling.
+
+## World build with the tie rule (2026-12-24)
+
+The index builder alone, on v10's rows (155,744,927 records), with the
+rule that orders rows at the same point by their bytes: 1,295 s, peak
+memory 27.2 GB, work files at most 45.6 GB. Counts and file sizes equal
+v10's. Nine files differ in bytes from v10 (records, postings, the areas
+and locality tables, pointers, skips, the inline dictionary), as expected
+when rows at one point change order; the dictionary, the typo table and
+the names file are byte for byte the same.
+
+Seven sets against it, compared case by case with v10 (expectation written
+first: equal, or within one case per set): 5,840 queries, no case lost or
+gained, no rank changed, no failed answer.
+
+Not run at world size: the stage scripts with their tie rules (projection,
+stamping, the address export in 43 runs). Those need a build from the
+release files.
