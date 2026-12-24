@@ -407,3 +407,29 @@ reports. Today they differ (v1: 2026-11-18.0; v2: places, divisions and
 buildings 2026-12-16.0, streets 2026-11-18.0, addresses 2026-07-22), which
 is why v1 does not know 40 of 50 sampled address ids. The check is not
 written yet; it belongs to the workflow.
+
+## 6. A finer first round in dense places (2026-12-24)
+
+Rule, written before the run with the marks unchanged: the block-code file
+says, without reading a record, how many blocks the level-18 square spans.
+If more than 8, the first round is at level 20 (about 38 m), then 18, then
+16; otherwise 18, 16, 14 as before. Same seed, areas and queries.
+
+| Area | Kind | Within 2 rounds | Reads p50 / p95 / max | KB read, p95, before | after |
+|---|---|---|---|---|---|
+| Netherlands | A | 99.9% | 1 / 3 / 6 | 55 | 55 |
+| Netherlands | P | 100% | 1 / 3 / 4 | 77 | 66 |
+| New York | A | 100% | 2 / 4 / 7 | 121 | 85 |
+| New York | P | 100% | 2 / 4 / 5 | 582 | 97 |
+| Tokyo | A | 100% | 1 / 4 / 8 | 126 | 88 |
+| Tokyo | P | 100% | 1 / 4 / 4 | 289 | 89 |
+| São Paulo | A | 100% | 2 / 4 / 5 | 67 | 67 |
+| São Paulo | P | 100% | 2 / 4 / 6 | 190 | 90 |
+
+Both marks are now met for address and place points in every area: certain
+within two rounds in at least 99.9%, at most 4 reads and at most 97 KB at
+the 95th percentile. I had expected the share within two rounds to fall to
+about 98.5% for address points in New York and Tokyo; it did not fall.
+Random points are as before (New York 315 KB at the 95th percentile, where
+the square is sparse on one side and dense on the other; no mark was set
+for them).
