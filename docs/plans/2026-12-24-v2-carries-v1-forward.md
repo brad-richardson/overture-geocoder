@@ -10,20 +10,24 @@ This document lists what v1 does today, read from its code, sets the v2
 prototype beside it, and proposes what v2 should do with each piece. It ends
 with the decisions that are Brad's.
 
-## Decisions for Brad
+## Decisions, as answered by Brad on 2026-12-24
 
-Each has a recommendation; the reasons are in the sections below.
+The first version of this document asked eight questions. The answers, and
+what follows from each:
 
-| # | Decision | Recommendation |
-|---|---|---|
-| 1 | One feature shape for forward, reverse and id lookup in v2, breaking with v1's three shapes? | Yes: GeoJSON `Feature` everywhere, as `/v2/forward` returns today. |
-| 2 | Does v2 reverse answer with the nearest address, street or place, or with divisions only as v1 does? | Divisions hierarchy first (parity with v1, by containment), nearest address or place as a second step. You said reverse to places and addresses is not critical. |
-| 3 | Does v2 id lookup cover every Overture id as v1's does, or only what v2 indexes? | Only the 155.7 million records v2 indexes, answered with the full feature. For any other id, v2 passes the question to v1's `/id/`, which stays. |
-| 4 | Location bias from the caller's IP (v1 does it) in v2? | No. Explicit `proximity` only, as the prototype does. It matches "area named in the query, no viewport bias" and keeps answers cacheable. |
-| 5 | Keep the paused contract `docs/api-v2.md` as the v2 contract, or write a new one from the prototype? | New one from the prototype; take from the old one only what still fits (version identity, layer names). |
-| 6 | Where the monthly v2 world build runs: Actions or the local machine? | Local for now (peak 43 GiB, 50 minutes). Decide on Actions once the trial workflow has shown a world build fits a larger runner. |
-| 7 | When v2 goes under `geocoder.bradr.dev/v2/`? | Not yet. After 1 to 5 are settled and reverse, id lookup and health exist; by the route plan of 2026-12-22. |
-| 8 | Publish v2 in the JS and Python clients? | Later, as new methods beside the v1 ones in the same packages, once the v2 contract is fixed. |
+| # | Question | Brad's answer | What follows |
+|---|---|---|---|
+| 1 | One feature shape for forward, reverse and id lookup? | Match what Nominatim and other geocoders return where possible. | GeoJSON in the GeocodeJSON form that Nominatim, Photon and Pelias share; field-by-field comparison in `2026-12-24-v2-contract-draft.md`. |
+| 2 | Reverse to addresses and places, or divisions only? | Reverse to places and addresses is a core part of v2. | Reverse is no second step. Sized in `2026-12-24-v2-reverse-id-build-sizing.md`. |
+| 3 | Id lookup for every Overture id? | Use the same index as v1, a compatible shape, and only what is available today filled in; hydrating the rest can follow fast. | v2's `/id` reads v1's id index, read-only; no second index. Ids v2 indexes answer with the full feature, others with type, box, release and Overture path. |
+| 4 | Bias by the caller's IP? | Agreed: no. | Explicit coordinates only. |
+| 5 | Old `docs/api-v2.md` or a new contract? | A new one. | The contract draft named above. |
+| 6 | Where the monthly world build runs? | Not on a local machine; that is how things stop working. | The build must fit hosted runners. What that takes is sized in the same document. The recommendation below (local for now) is withdrawn. |
+| 7 | v2 under `geocoder.bradr.dev/v2/`? | Not yet. | |
+| 8 | v2 in the clients? | Later. | |
+
+Where the tables further down still say "second step" for reverse or "local"
+for the build, this section overrides them.
 
 ## v1 today, from the code
 
@@ -101,8 +105,8 @@ Source: `crates/geocoder-proto-worker/src/lib.rs`,
 | `format=json` | GeoJSON only | GeoJSON only. One shape is less to support. (Decision 1.) |
 | Query limits (200 characters, 10 words, 2 for typeahead) | None | Carry limits of this kind; they bound the work a request can cause. Ten words is too few for a full address with a place and a country; measure on the address sets before fixing the number. |
 | IP bias | None; `proximity` only | Do not carry. (Decision 4.) |
-| Reverse | Missing | Build. Divisions by containment, with the hierarchy v1 returns; the polygon-containment work on `feat/reverse-polygon-containment` shows the need. (Decision 2.) |
-| Id lookup | Missing; records carry their ids | Build for v2's own records, answering the full feature; pass other ids to v1. (Decision 3.) |
+| Reverse | Missing | Build, to the nearest address, street or place, with the division names the record carries. Core, not a second step. (Decision 2.) |
+| Id lookup | Missing; records carry their ids | The full feature for v2's own records; for any other id what v1's id index holds. (Decision 3.) |
 | `/health` with version and release | Index prefix only | Carry: `version`, `overture_release`, and the index prefix. |
 | `X-Data-Version`, `data_version` | Missing | Carry both; clients and caches key on them. |
 | `Server-Timing` | Many `X-` headers | Carry `Server-Timing`; put the serving details behind `debug=1` and drop the `X-` headers from ordinary answers. |
@@ -111,7 +115,7 @@ Source: `crates/geocoder-proto-worker/src/lib.rs`,
 | Rate limit 60 a minute | 120 a minute | Typeahead sends a request per keystroke, so 60 is tight; keep 120 and measure real use before production. |
 | Telemetry without request data | None | Carry the same scheme with v2's counters (reads, rounds, lookup calls). |
 | Edge caching of answers | `no-store` | Cacheable once bias by IP is ruled out: key on the index version and the normalised query. Measure the hit rate before promising a number. |
-| Monthly release, retention, smoke | Trial workflow only | Carry the pattern: build, verify against the sets, upload beside the serving index, switch, keep one predecessor. (Decision 6.) |
+| Monthly release, retention, smoke | Trial workflow only | Carry the pattern: build, verify against the sets, upload beside the serving index, switch, keep one predecessor; all on hosted runners. (Decision 6.) |
 | Clients | None | Later, in the same packages. (Decision 8.) |
 | `/` discovery document | A test page | Carry a small JSON document under `/v2/`; the test page moves to its own path. |
 
@@ -125,16 +129,15 @@ pass-through already does.
 
 ## Order of work proposed
 
-1. Write the v2 contract (decisions 1, 4, 5): shapes, parameters, errors,
-   headers. A document.
-2. Around the existing forward route: CORS and preflight, JSON errors, query
-   limits, `layers`, version in `/health` and headers, `debug=1`. No index
-   change.
-3. Id lookup for v2's records. One small file per index.
-4. Reverse for divisions with the hierarchy. Needs division shapes or a
-   containment index: the largest piece, to be sized before it is started.
-5. `bbox` in the next index version.
-6. Monthly build and switch as a workflow or a local script.
+1. The v2 contract (draft written: `2026-12-24-v2-contract-draft.md`).
+2. Around the existing forward route: the contract's shape and parameters,
+   CORS and preflight, JSON errors, query limits, version in `/health` and
+   headers. No index change.
+3. Reverse, after the measurement its sizing asks for.
+4. Id lookup.
+5. The build on hosted runners, beginning with a memory profile.
+6. `bbox` and the division names the contract cannot fill today, in the next
+   index version, built by 5.
 7. The route under `geocoder.bradr.dev/v2/`, then the clients.
 
 Each step from 2 on is measured against all sets before and after, as the
