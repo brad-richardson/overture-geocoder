@@ -171,7 +171,12 @@ async fn forward_as<S: Storage>(
     }
     index.take_stats();
     index.take_rounds();
+    // `read_trace=1`: list every read in the answer (a measurement).
+    if params.get("read_trace").is_some_and(|value| value == "1") {
+        index.trace_reads();
+    }
     let result = index.search(&query).await;
+    let read_trace = index.take_read_trace();
     let (reads, bytes) = index.take_stats();
     let rounds = index.take_rounds();
     let breakdown: serde_json::Map<String, Value> = index
@@ -274,14 +279,13 @@ async fn forward_as<S: Storage>(
             feature
         })
         .collect();
-    (
-        200,
-        json!({"type": "FeatureCollection", "features": features,
+    let mut body = json!({"type": "FeatureCollection", "features": features,
                "metadata": {"mode": "text", "engine": "proto", "storage": breakdown, "rounds": rounds, "pass_reads": index.pass_reads(),
-                            "answered_by": if index.name_answer() { "name table" } else { "search" }}}),
-        reads,
-        bytes,
-    )
+                            "answered_by": if index.name_answer() { "name table" } else { "search" }}});
+    if !read_trace.is_empty() {
+        body["metadata"]["read_trace"] = json!(read_trace);
+    }
+    (200, body, reads, bytes)
 }
 
 // ---------------------------------------------------------------------------

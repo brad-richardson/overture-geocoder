@@ -65,7 +65,66 @@ By file:
   is less than 260 single reads, but each round with 30 reads waits for
   its slowest.
 
-## Whether half can be avoided or bundled (not measured yet, no change)
+## Measured: what bundling would save (no change made)
+
+`read_trace=1` lists every read of a query with its round (a measurement
+switch, added for this). 597 queries (the split street names in towns
+without addresses, the split/joined set, the written addresses), of which
+128 read more than 100 times. Per heavy query, mean: 255 reads, 4.3 MB,
+10 rounds; dictionary 97.9, records 64.9, typo table 55.0, whole lists
+18.0, posting chunks 14.0, other 4.5.
+
+Reads asked for in the same round of the same file, merged into one when
+the gap between them is at most the size given:
+
+| Gap allowed | dictionary | typo table | records | chunks | whole lists | reads left | worst query | extra bytes |
+|---|---|---|---|---|---|---|---|---|
+| none (now) | 97.9 | 55.0 | 64.9 | 14.0 | 18.0 | 100 % | | |
+| 0 (touching) | 83.6 | 18.9 | 62.8 | 5.8 | 17.9 | 75 % | 89 % | none |
+| 16 KB | 77.9 | 18.9 | 61.7 | 5.8 | 16.7 | 72 % | 84 % | 83 KB |
+| 64 KB | 66.7 | 18.9 | 59.5 | 4.9 | 16.0 | 66 % | 79 % | 647 KB |
+| 256 KB | 52.9 | 18.9 | 56.5 | 4.0 | 15.0 | 59 % | 76 % | 3.3 MB |
+| 1 MB | 38.9 | 18.8 | 52.4 | 3.3 | 13.2 | 52 % | 73 % | 14.7 MB |
+
+Rounds stay as they are in every row: bundling joins reads of one round.
+
+- **My guess about the dictionary was wrong.** No dictionary block is read
+  twice, in a round or later, and the blocks are not neighbours: the terms
+  one edit away from a word are spread over the whole dictionary (an edit
+  early in the word changes where it sorts). Only at a gap of 1 MB, at
+  10 MB of extra bytes a query, do they come down to 39.
+- **What bundles for nothing is the typo table and the posting chunks**:
+  reads that touch each other, 55 to 19 and 14 to 6, with no extra byte.
+  That is a quarter of all reads of a heavy query.
+- **A third is reached only at a gap of 64 KB** (34 % fewer reads for 15 %
+  more bytes), and half is not reached at any size worth its bytes.
+
+Against the mark set for building it (the same answers on every set, and
+at least a third of the reads of the heavy queries): the free version saves
+25 %, under the mark. The 64 KB version meets it by one point, on a gap
+picked after seeing the table. So it is not built; the table stands.
+
+## Records read for candidates that fail (a count only)
+
+Per heavy query, mean: 64.9 record reads, of which about 5 in the areas
+and the strict pass, 26 in the one-typo pass, 16 in the fuzzy pass and 17
+in the pass that ignores the town; 4.2 answers come back. So about 55
+record reads a query are for candidates that do not become answers. That
+is the upper limit of what a check on the posting entry could save; how
+many of them the entry could really rule out (it holds a 16-bit town key,
+the position and a name signature) needs a counter in the code and is not
+counted here.
+
+## What would cut the dictionary reads
+
+Not bundling. The fuzzy pass reads the typo table to find the terms one
+edit away, then one dictionary block per term to find where its list is.
+If the typo table's row carried the list's place and length, the
+dictionary would not be read at all in that pass: about 60 to 90 reads of
+a heavy query. That is a change of the index format (a larger typo table)
+and belongs to a world build, with marks first.
+
+## Earlier candidates, for the record
 
 Three candidates, in the order I would measure them:
 
@@ -82,5 +141,6 @@ Three candidates, in the order I would measure them:
    reads of the typo passes are for candidates that fail; if the entry
    already shows the town cannot match, the record need not be read.
 
-Next step, when asked: the offsets per query for point 1 (a measurement
-only), then a proposal with marks before any change.
+Point 1 is measured above (the dictionary does not bundle). Point 2 is not
+wanted before a live test shows the cost is felt. Point 3 is counted above
+as an upper limit.

@@ -465,6 +465,8 @@ pub struct Index<S> {
     /// latency follows when each read costs tens of milliseconds.
     in_flight: Cell<u32>,
     rounds: Cell<u64>,
+    /// With `read_trace` on: every read as (round, what, offset, length).
+    read_trace: RefCell<Option<Vec<(u64, String, u64, usize)>>>,
     reads: Cell<u64>,
     bytes: Cell<u64>,
     /// Reads and bytes by what was read, for finding where a query's cost
@@ -784,6 +786,7 @@ impl<S: Storage> Index<S> {
             failure: RefCell::new(None),
             in_flight: Cell::new(0),
             rounds: Cell::new(0),
+            read_trace: RefCell::new(None),
             reads: Cell::new(0),
             bytes: Cell::new(0),
             breakdown: RefCell::new(BTreeMap::new()),
@@ -969,6 +972,16 @@ impl<S: Storage> Index<S> {
 
     /// Storage round trips since the last call: reads that started while
     /// no other was in flight.
+    /// Keep a list of every read from now on (a measurement, not for
+    /// serving).
+    pub fn trace_reads(&self) {
+        *self.read_trace.borrow_mut() = Some(Vec::new());
+    }
+
+    pub fn take_read_trace(&self) -> Vec<(u64, String, u64, usize)> {
+        self.read_trace.borrow_mut().take().unwrap_or_default()
+    }
+
     pub fn take_rounds(&self) -> u64 {
         self.rounds.replace(0)
     }
@@ -997,6 +1010,9 @@ impl<S: Storage> Index<S> {
         self.charge(what, length);
         if self.in_flight.get() == 0 {
             self.rounds.set(self.rounds.get() + 1);
+        }
+        if let Some(trace) = self.read_trace.borrow_mut().as_mut() {
+            trace.push((self.rounds.get(), what.to_string(), offset, length));
         }
         self.in_flight.set(self.in_flight.get() + 1);
         let result = self.storage.read(file, offset, length).await;
