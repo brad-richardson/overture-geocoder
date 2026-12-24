@@ -1,14 +1,17 @@
-//! Build the prototype index from the projected Places TSV.
+//! Build the prototype index from the projected rows.
 //!
-//! Everything is held in memory: this is a workstation prototype. Peak use at
-//! planet scale (about 99 million places) is roughly 17 GB.
+//! The build works from disk so that the world fits a small machine: what
+//! is known per record goes to work files in record order as it is found,
+//! the posting entries are written as sorted runs and merged, and every
+//! finished output goes straight to the staging place and is not read
+//! again. In memory stay the dictionary, the area rows and one run.
 
-use std::collections::HashMap;
+use std::collections::{BinaryHeap, HashMap};
 use std::fs::File;
-use std::io::{BufWriter, Write};
-use std::path::Path;
+use std::io::{BufReader, BufWriter, Read, Write};
+use std::path::{Path, PathBuf};
 
-use memmap2::{Mmap, MmapMut};
+use memmap2::Mmap;
 
 use crate::format::*;
 use crate::text::{
@@ -31,6 +34,38 @@ struct DocMeta {
     country: u8,
 }
 
+const META_BYTES: usize = 26;
+
+impl DocMeta {
+    fn encode(&self) -> [u8; META_BYTES] {
+        let mut out = [0u8; META_BYTES];
+        out[0..8].copy_from_slice(&self.name_sig.to_le_bytes());
+        out[8..12].copy_from_slice(&self.prefix_sig.to_le_bytes());
+        out[12..14].copy_from_slice(&self.locality.to_le_bytes());
+        out[14..18].copy_from_slice(&self.lat_q.to_le_bytes());
+        out[18..22].copy_from_slice(&self.lon_q.to_le_bytes());
+        out[22] = self.prominence;
+        out[23] = self.signals;
+        out[24] = self.name_tokens;
+        out[25] = self.country;
+        out
+    }
+
+    fn decode(raw: &[u8; META_BYTES]) -> Self {
+        Self {
+            name_sig: u64::from_le_bytes(raw[0..8].try_into().unwrap()),
+            prefix_sig: u32::from_le_bytes(raw[8..12].try_into().unwrap()),
+            locality: u16::from_le_bytes(raw[12..14].try_into().unwrap()),
+            lat_q: u32::from_le_bytes(raw[14..18].try_into().unwrap()),
+            lon_q: u32::from_le_bytes(raw[18..22].try_into().unwrap()),
+            prominence: raw[22],
+            signals: raw[23],
+            name_tokens: raw[24],
+            country: raw[25],
+        }
+    }
+}
+
 pub struct BuildStats {
     pub records: usize,
     pub terms: usize,
@@ -42,86 +77,318 @@ pub struct BuildStats {
     pub fuzzy_rows: usize,
     pub locality_rows: usize,
     pub area_rows: usize,
+    /// The most bytes the work files held at one time.
+    pub work_peak_bytes: u64,
 }
 
 fn io<T>(result: std::io::Result<T>, what: &str) -> Result<T, String> {
     result.map_err(|error| format!("{what}: {error}"))
 }
 
+/// Where finished index files go. Each is written once, front to back, and
+/// never read again by the build, so a place that only takes a stream (an
+/// object store's multipart upload) can stand behind this.
+pub trait Staging {
+    fn create(&self, name: &str) -> Result<Box<dyn Write>, String>;
+}
+
+/// Staging in a local folder: the index directory itself.
+pub struct LocalFolder(pub PathBuf);
+
+impl Staging for LocalFolder {
+    fn create(&self, name: &str) -> Result<Box<dyn Write>, String> {
+        let file = io(File::create(self.0.join(name)), "create output")?;
+        Ok(Box::new(BufWriter::with_capacity(1 << 20, file)))
+    }
+}
+
+/// Staging in an object store. Not written: the build has no storage keys
+/// and uploads nothing. It is here to show where that would go.
+pub struct ObjectStore;
+
+impl Staging for ObjectStore {
+    fn create(&self, _name: &str) -> Result<Box<dyn Write>, String> {
+        Err("staging to an object store is not implemented".into())
+    }
+}
+
+pub struct BuildOptions {
+    /// Folder for the build's work files; removed when the build ends.
+    pub work: PathBuf,
+    /// Posting entries per sorted run (32 bytes each in memory).
+    pub run_entries: usize,
+    /// Delete the input rows once the records are written. They are not
+    /// read after that, and they are the largest file on the disk.
+    pub drop_input: bool,
+}
+
+impl BuildOptions {
+    pub fn for_output(out: &Path) -> Self {
+        Self {
+            work: out.join("build-work"),
+            run_entries: 32 << 20,
+            drop_input: false,
+        }
+    }
+}
+
+/// The work files of one build, and the most they held at once.
+struct Work {
+    dir: PathBuf,
+    peak: u64,
+}
+
+impl Work {
+    fn path(&self, name: &str) -> PathBuf {
+        self.dir.join(name)
+    }
+
+    fn write(&self, name: &str) -> Result<BufWriter<File>, String> {
+        let file = io(File::create(self.path(name)), "create work file")?;
+        Ok(BufWriter::with_capacity(1 << 20, file))
+    }
+
+    fn read(&self, name: &str) -> Result<BufReader<File>, String> {
+        let file = io(File::open(self.path(name)), "open work file")?;
+        Ok(BufReader::with_capacity(1 << 20, file))
+    }
+
+    fn remove(&mut self, name: &str) -> Result<(), String> {
+        self.measure();
+        io(std::fs::remove_file(self.path(name)), "remove work file")
+    }
+
+    /// Bytes in the work folder now; remembers the most seen.
+    fn measure(&mut self) -> u64 {
+        let now: u64 = std::fs::read_dir(&self.dir)
+            .map(|entries| {
+                entries
+                    .filter_map(|entry| entry.ok()?.metadata().ok())
+                    .map(|meta| meta.len())
+                    .sum()
+            })
+            .unwrap_or(0);
+        self.peak = self.peak.max(now);
+        now
+    }
+}
+
+fn put(out: &mut impl Write, bytes: &[u8]) -> Result<(), String> {
+    io(out.write_all(bytes), "write")
+}
+
+/// Reads exactly `N` bytes; `None` at a clean end of the file.
+fn take<const N: usize>(from: &mut impl Read) -> Result<Option<[u8; N]>, String> {
+    let mut raw = [0u8; N];
+    match from.read_exact(&mut raw) {
+        Ok(()) => Ok(Some(raw)),
+        Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => Ok(None),
+        Err(error) => Err(format!("read work file: {error}")),
+    }
+}
+
+fn need<const N: usize>(from: &mut impl Read, what: &str) -> Result<[u8; N], String> {
+    take(from)?.ok_or_else(|| format!("work file ended early: {what}"))
+}
+
+fn take_u32(from: &mut impl Read, what: &str) -> Result<u32, String> {
+    Ok(u32::from_le_bytes(need::<4>(from, what)?))
+}
+
+const RUN_ROW_BYTES: usize = 4 + ENTRY_BYTES;
+
+/// One sorted run being merged: its next row, read ahead.
+struct Run {
+    file: BufReader<File>,
+    next: Option<(u32, [u8; ENTRY_BYTES])>,
+}
+
+impl Run {
+    fn advance(&mut self) -> Result<(), String> {
+        self.next = take::<RUN_ROW_BYTES>(&mut self.file)?.map(|raw| {
+            (
+                u32::from_le_bytes(raw[..4].try_into().unwrap()),
+                raw[4..].try_into().unwrap(),
+            )
+        });
+        Ok(())
+    }
+}
+
+/// (deletion key, list length, list offset, dictionary block, signature).
+type FuzzyRow = (u64, u32, u64, u32, u64);
+
+fn fuzzy_bytes(row: &FuzzyRow) -> [u8; FUZZY_WIDE_ROW_BYTES] {
+    let mut out = [0u8; FUZZY_WIDE_ROW_BYTES];
+    out[0..8].copy_from_slice(&row.0.to_le_bytes());
+    out[8..12].copy_from_slice(&row.1.to_le_bytes());
+    out[12..20].copy_from_slice(&row.2.to_le_bytes());
+    out[20..24].copy_from_slice(&row.3.to_le_bytes());
+    out[24..32].copy_from_slice(&row.4.to_le_bytes());
+    out
+}
+
+fn fuzzy_row(raw: &[u8; FUZZY_WIDE_ROW_BYTES]) -> FuzzyRow {
+    (
+        u64::from_le_bytes(raw[0..8].try_into().unwrap()),
+        u32::from_le_bytes(raw[8..12].try_into().unwrap()),
+        u64::from_le_bytes(raw[12..20].try_into().unwrap()),
+        u32::from_le_bytes(raw[20..24].try_into().unwrap()),
+        u64::from_le_bytes(raw[24..32].try_into().unwrap()),
+    )
+}
+
+/// Sorts the typo rows gathered so far and writes them as one run.
+fn write_fuzzy_run(
+    work: &mut Work,
+    runs: &mut Vec<String>,
+    buffer: &mut Vec<FuzzyRow>,
+) -> Result<(), String> {
+    if buffer.is_empty() {
+        return Ok(());
+    }
+    buffer.sort_unstable();
+    let name = format!("fuzzy-run-{:05}", runs.len());
+    let mut out = work.write(&name)?;
+    for row in buffer.iter() {
+        put(&mut out, &fuzzy_bytes(row))?;
+    }
+    io(out.flush(), "flush fuzzy run")?;
+    runs.push(name);
+    buffer.clear();
+    work.measure();
+    Ok(())
+}
+
+/// Sorts one run by term (records stay in order within a term) and writes it.
+fn write_run(
+    work: &mut Work,
+    runs: &mut Vec<String>,
+    buffer: &mut Vec<(u32, [u8; ENTRY_BYTES])>,
+) -> Result<(), String> {
+    if buffer.is_empty() {
+        return Ok(());
+    }
+    buffer.sort_by_key(|(rank, _)| *rank);
+    let name = format!("run-{:05}", runs.len());
+    let mut out = work.write(&name)?;
+    for (rank, entry) in buffer.iter() {
+        put(&mut out, &rank.to_le_bytes())?;
+        put(&mut out, entry)?;
+    }
+    io(out.flush(), "flush run")?;
+    runs.push(name);
+    buffer.clear();
+    work.measure();
+    Ok(())
+}
+
 pub fn build(tsv: &Path, out: &Path, log: &mut dyn FnMut(&str)) -> Result<BuildStats, String> {
     io(std::fs::create_dir_all(out), "create output directory")?;
+    build_with(
+        tsv,
+        &LocalFolder(out.to_path_buf()),
+        &BuildOptions::for_output(out),
+        log,
+    )
+}
+
+pub fn build_with(
+    tsv: &Path,
+    staging: &dyn Staging,
+    options: &BuildOptions,
+    log: &mut dyn FnMut(&str),
+) -> Result<BuildStats, String> {
+    io(std::fs::create_dir_all(&options.work), "create work folder")?;
+    let mut work = Work {
+        dir: options.work.clone(),
+        peak: 0,
+    };
     let file = io(File::open(tsv), "open input")?;
     // Safety: the input is not modified while the build runs.
     let data = unsafe { io(Mmap::map(&file), "map input")? };
-    if data.len() > u64::MAX as usize {
-        return Err("input too large".into());
-    }
 
-    // Pass 1: locate every row and order rows along the Z-curve.
-    let mut order: Vec<(u64, u64)> = Vec::new();
-    let mut start = 0usize;
-    let mut skipped = 0usize;
-    while start < data.len() {
-        let end = data[start..]
-            .iter()
-            .position(|byte| *byte == b'\n')
-            .map_or(data.len(), |offset| start + offset);
-        let row = std::str::from_utf8(&data[start..end])
-            .ok()
-            .and_then(split_row);
-        match row.and_then(|fields| {
-            Some((
-                fields[8].parse::<f64>().ok()?,
-                fields[9].parse::<f64>().ok()?,
-            ))
-        }) {
-            Some((lat, lon)) if lat.is_finite() && lon.is_finite() => {
-                order.push((morton(lat, lon), start as u64));
+    // Pass 1: locate every row and order rows along the Z-curve. The order
+    // then goes to a work file: pass 2 only walks it.
+    let records_total = {
+        let mut order: Vec<(u64, u64)> = Vec::new();
+        let mut start = 0usize;
+        let mut skipped = 0usize;
+        while start < data.len() {
+            let end = data[start..]
+                .iter()
+                .position(|byte| *byte == b'\n')
+                .map_or(data.len(), |offset| start + offset);
+            let row = std::str::from_utf8(&data[start..end])
+                .ok()
+                .and_then(split_row);
+            match row.and_then(|fields| {
+                Some((
+                    fields[8].parse::<f64>().ok()?,
+                    fields[9].parse::<f64>().ok()?,
+                ))
+            }) {
+                Some((lat, lon)) if lat.is_finite() && lon.is_finite() => {
+                    order.push((morton(lat, lon), start as u64));
+                }
+                _ => skipped += 1,
             }
-            _ => skipped += 1,
+            start = end + 1;
         }
-        start = end + 1;
-    }
-    order.sort_unstable();
-    if order.len() > u32::MAX as usize {
-        return Err("more records than a 32-bit record number can address".into());
-    }
-    log(&format!(
-        "{} rows located and ordered ({} skipped)",
-        order.len(),
-        skipped
-    ));
+        order.sort_unstable();
+        if order.len() > u32::MAX as usize {
+            return Err("more records than a 32-bit record number can address".into());
+        }
+        let mut spill = work.write("order")?;
+        for (code, offset) in &order {
+            put(&mut spill, &code.to_le_bytes())?;
+            put(&mut spill, &offset.to_le_bytes())?;
+        }
+        io(spill.flush(), "flush order")?;
+        log(&format!(
+            "{} rows located and ordered ({} skipped)",
+            order.len(),
+            skipped
+        ));
+        order.len()
+    };
 
     // Pass 2: number records in Z-order; write record blocks; collect each
     // record's terms and the per-record fields every posting entry repeats.
+    // What pass 3 walks in record order goes to work files.
     let mut term_ids: HashMap<u64, u32> = HashMap::new();
     let mut terms: Vec<Box<str>> = Vec::new();
     let mut df: Vec<u32> = Vec::new();
-    let mut metas: Vec<DocMeta> = Vec::with_capacity(order.len());
-    let mut doc_terms: Vec<u32> = Vec::new();
-    let mut pair_candidates: Vec<(u32, u32, u32)> = Vec::new();
+    let mut order = work.read("order")?;
+    let mut metas = work.write("metas")?;
+    // Per record: how many terms, then the term ids.
+    let mut doc_counts = work.write("doc-counts")?;
+    let mut doc_terms = work.write("doc-terms")?;
+    let mut own_total = 0usize;
+    let mut pair_candidates = work.write("pair-candidates")?;
     // For records with alternate names: per term, the signatures of only the
     // names that contain it, in the record's term order. A city named in 80
     // languages would otherwise carry a signature that matches any query.
-    let mut overrides: Vec<(u64, u32, u8)> = Vec::new();
+    let mut overrides = work.write("overrides")?;
     // For a record that is not a division but has other names: per term,
     // the word count of the shortest name that holds it, so that "Tokyo
     // Tower" counts as the whole of a name of 東京タワー. One bit per record
     // says whether it has such entries.
-    let mut alternate_lengths: Vec<u8> = Vec::new();
+    let mut alternate_lengths = work.write("alternate-lengths")?;
     let mut has_alternates: Vec<u8> = Vec::new();
-    let mut doc_term_end: Vec<u64> = Vec::with_capacity(order.len());
     let mut cells: Vec<(u32, u32)> = Vec::new();
     // locality key -> coarse cell -> (records, sum of lat, sum of lon)
     let mut localities: HashMap<u64, HashMap<u32, (u32, f64, f64)>> = HashMap::new();
     // One row per distinct name of every division, AREA_ROW_BYTES each.
     let mut area_rows: Vec<[u8; AREA_ROW_BYTES]> = Vec::new();
-    let mut records = BufWriter::new(io(File::create(out.join("records.bin")), "create records")?);
-    let mut record_offsets: Vec<u64> = Vec::with_capacity(order.len() / RECORD_BLOCK + 2);
+    let mut records = staging.create("records.bin")?;
+    let mut record_offsets: Vec<u64> = Vec::with_capacity(records_total / RECORD_BLOCK + 2);
     let mut records_bytes = 0u64;
 
-    for (doc, (code, offset)) in order.iter().enumerate() {
-        let begin = *offset as usize;
+    for doc in 0..records_total {
+        let raw = need::<16>(&mut order, "order")?;
+        let code = u64::from_le_bytes(raw[..8].try_into().unwrap());
+        let begin = u64::from_le_bytes(raw[8..].try_into().unwrap()) as usize;
         let end = data[begin..]
             .iter()
             .position(|byte| *byte == b'\n')
@@ -136,7 +403,7 @@ pub fn build(tsv: &Path, out: &Path, log: &mut dyn FnMut(&str)) -> Result<BuildS
         io(records.write_all(b"\n"), "write record")?;
         records_bytes += line.len() as u64 + 1;
 
-        let cell = cell_of_morton(*code);
+        let cell = cell_of_morton(code);
         if cells.last().map(|(last, _)| *last) != Some(cell) {
             cells.push((cell, doc as u32));
         }
@@ -199,11 +466,13 @@ pub fn build(tsv: &Path, out: &Path, log: &mut dyn FnMut(&str)) -> Result<BuildS
                 df[id as usize] += 1;
             }
         }
+        put(&mut doc_counts, &(seen.len() as u32).to_le_bytes())?;
         for (id, from_brand) in &seen {
             // The brand-only bit rides in the top bit of the stored term id.
-            doc_terms.push(id | if *from_brand { 1 << 31 } else { 0 });
+            let stored = id | if *from_brand { 1 << 31 } else { 0 };
+            put(&mut doc_terms, &stored.to_le_bytes())?;
         }
-        doc_term_end.push(doc_terms.len() as u64);
+        own_total += seen.len();
         if division {
             let names: Vec<(Vec<String>, u64, u32, u8)> = names_of(&fields)
                 .map(|name| {
@@ -234,7 +503,9 @@ pub fn build(tsv: &Path, out: &Path, log: &mut dyn FnMut(&str)) -> Result<BuildS
                         entry = (entry.0 | sig, entry.1 | prefixes, entry.2.min(*length));
                     }
                 }
-                overrides.push(entry);
+                put(&mut overrides, &entry.0.to_le_bytes())?;
+                put(&mut overrides, &entry.1.to_le_bytes())?;
+                put(&mut overrides, &[entry.2])?;
             }
         }
         if doc / 8 >= has_alternates.len() {
@@ -263,7 +534,7 @@ pub fn build(tsv: &Path, out: &Path, log: &mut dyn FnMut(&str)) -> Result<BuildS
                     })
                     .map(|(_, length)| *length)
                     .min();
-                alternate_lengths.push(shortest.unwrap_or(primary));
+                put(&mut alternate_lengths, &[shortest.unwrap_or(primary)])?;
             }
         }
         // Adjacent word pairs, kept as term ids until the word counts are
@@ -277,7 +548,9 @@ pub fn build(tsv: &Path, out: &Path, log: &mut dyn FnMut(&str)) -> Result<BuildS
                     term_ids.get(&hash64(&pair[0])),
                     term_ids.get(&hash64(&pair[1])),
                 ) {
-                    pair_candidates.push((doc as u32, *left, *right));
+                    put(&mut pair_candidates, &(doc as u32).to_le_bytes())?;
+                    put(&mut pair_candidates, &left.to_le_bytes())?;
+                    put(&mut pair_candidates, &right.to_le_bytes())?;
                 }
             }
         }
@@ -313,7 +586,7 @@ pub fn build(tsv: &Path, out: &Path, log: &mut dyn FnMut(&str)) -> Result<BuildS
             "street" => FLAG_STREET,
             _ => 0,
         };
-        metas.push(DocMeta {
+        let meta = DocMeta {
             name_sig,
             prefix_sig,
             // A division's entry carries its region code where a place's
@@ -338,8 +611,10 @@ pub fn build(tsv: &Path, out: &Path, log: &mut dyn FnMut(&str)) -> Result<BuildS
             // Counted the way a query for the full name would be tokenized,
             // so "same number of tokens" means "the query is the whole name".
             name_tokens: name_sequence.len().min(FLAG_NAME_TOKENS_MASK as usize) as u8 | kind_flag,
-        });
+        };
+        put(&mut metas, &meta.encode())?;
         if (doc + 1) % 10_000_000 == 0 {
+            work.measure();
             log(&format!(
                 "{} records tokenized, {} terms",
                 doc + 1,
@@ -350,206 +625,286 @@ pub fn build(tsv: &Path, out: &Path, log: &mut dyn FnMut(&str)) -> Result<BuildS
     record_offsets.push(records_bytes);
     io(records.flush(), "flush records")?;
     drop(records);
-    // Pair lists, only where both words are common. In record order.
-    let mut pair_postings: Vec<(u32, u32)> = Vec::new();
-    for (doc, left, right) in pair_candidates.drain(..) {
-        if (df[left as usize] as usize) <= PAIR_MIN_DF
-            || (df[right as usize] as usize) <= PAIR_MIN_DF
-        {
-            continue;
-        }
-        let term = pair_term(&terms[left as usize], &terms[right as usize]);
-        let key = hash64(&term);
-        let id = match term_ids.get(&key) {
-            Some(id) => *id,
-            None => {
-                let id = terms.len() as u32;
-                terms.push(term.as_str().into());
-                df.push(0);
-                term_ids.insert(key, id);
-                id
-            }
-        };
-        // The same pair twice in one name is one posting.
-        let repeated = pair_postings
-            .iter()
-            .rev()
-            .take_while(|(other, _)| *other == doc)
-            .any(|(_, other)| *other == id);
-        if !repeated {
-            pair_postings.push((doc, id));
-            df[id as usize] += 1;
-        }
+    for spill in [
+        &mut metas,
+        &mut doc_counts,
+        &mut doc_terms,
+        &mut pair_candidates,
+        &mut overrides,
+        &mut alternate_lengths,
+    ] {
+        io(spill.flush(), "flush work file")?;
     }
-    drop(pair_candidates);
+    drop((
+        metas,
+        doc_counts,
+        doc_terms,
+        pair_candidates,
+        overrides,
+        alternate_lengths,
+    ));
+    drop(order);
+    work.remove("order")?;
+    // The rows are not read again.
+    drop(data);
+    drop(file);
+    if options.drop_input {
+        io(std::fs::remove_file(tsv), "remove input")?;
+        log("input rows removed");
+    }
+
+    // Pair lists, only where both words are common. In record order.
+    let mut pair_total = 0usize;
+    {
+        let mut candidates = work.read("pair-candidates")?;
+        let mut pair_postings = work.write("pair-postings")?;
+        // The pair ids already written for the record being read.
+        let mut current: (u32, Vec<u32>) = (u32::MAX, Vec::new());
+        while let Some(raw) = take::<12>(&mut candidates)? {
+            let doc = u32::from_le_bytes(raw[0..4].try_into().unwrap());
+            let left = u32::from_le_bytes(raw[4..8].try_into().unwrap());
+            let right = u32::from_le_bytes(raw[8..12].try_into().unwrap());
+            if (df[left as usize] as usize) <= PAIR_MIN_DF
+                || (df[right as usize] as usize) <= PAIR_MIN_DF
+            {
+                continue;
+            }
+            let term = pair_term(&terms[left as usize], &terms[right as usize]);
+            let key = hash64(&term);
+            let id = match term_ids.get(&key) {
+                Some(id) => *id,
+                None => {
+                    let id = terms.len() as u32;
+                    terms.push(term.as_str().into());
+                    df.push(0);
+                    term_ids.insert(key, id);
+                    id
+                }
+            };
+            if current.0 != doc {
+                current = (doc, Vec::new());
+            }
+            // The same pair twice in one name is one posting.
+            if !current.1.contains(&id) {
+                current.1.push(id);
+                put(&mut pair_postings, &doc.to_le_bytes())?;
+                put(&mut pair_postings, &id.to_le_bytes())?;
+                df[id as usize] += 1;
+                pair_total += 1;
+            }
+        }
+        io(pair_postings.flush(), "flush pair postings")?;
+    }
+    work.remove("pair-candidates")?;
     drop(term_ids);
     if terms.len() >= (1 << 31) {
         return Err("too many terms for the prototype's 31-bit term ids".into());
     }
+    let total = own_total + pair_total;
     log(&format!(
         "{} records, {} terms, {} postings ({} in word-pair lists)",
-        metas.len(),
+        records_total,
         terms.len(),
-        doc_terms.len() + pair_postings.len(),
-        pair_postings.len()
+        total,
+        pair_total
     ));
 
     // Sorted term order decides where each list lives in postings.bin.
     let mut sorted: Vec<u32> = (0..terms.len() as u32).collect();
     sorted.sort_unstable_by(|left, right| terms[*left as usize].cmp(&terms[*right as usize]));
-    let mut cursor: Vec<u64> = vec![0; terms.len()];
-    let mut running = 0u64;
-    for id in &sorted {
-        cursor[*id as usize] = running;
-        running += u64::from(df[*id as usize]);
+    let mut rank: Vec<u32> = vec![0; terms.len()];
+    for (ordinal, id) in sorted.iter().enumerate() {
+        rank[*id as usize] = ordinal as u32;
     }
-    let list_start = cursor.clone();
 
-    // Pass 3: scatter entries into term-sorted, record-ordered lists.
-    let total = doc_terms.len() + pair_postings.len();
-    // The scatter target is the build's largest buffer (28 bytes x a billion
-    // postings), so it is a file-backed mapping: the kernel can write it out
-    // under pressure instead of the build being killed for memory.
-    let scratch_path = out.join("entries.scratch");
-    let scratch = io(
-        std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(&scratch_path),
-        "create scratch",
-    )?;
-    io(
-        scratch.set_len((total * ENTRY_BYTES) as u64),
-        "size scratch",
-    )?;
-    // Safety: the scratch file is private to this build.
-    let mut entries = unsafe { io(MmapMut::map_mut(&scratch), "map scratch")? };
-    let mut term_start = 0u64;
-    let mut pair_cursor = 0usize;
-    let mut override_cursor = 0usize;
-    let mut alternate_cursor = 0usize;
-    for (doc, meta) in metas.iter().enumerate() {
-        let term_end = doc_term_end[doc];
-        let pair_start = pair_cursor;
-        while pair_cursor < pair_postings.len() && pair_postings[pair_cursor].0 == doc as u32 {
-            pair_cursor += 1;
-        }
-        let own = doc_terms[term_start as usize..term_end as usize]
-            .iter()
-            .copied();
-        let pairs = pair_postings[pair_start..pair_cursor]
-            .iter()
-            .map(|(_, id)| *id);
-        let own_count = (term_end - term_start) as usize;
-        // How each of the record's name words goes on after its third
-        // letter, by three-letter prefix: what its prefix-list entries carry.
-        let mut continuations: Vec<(&str, u32)> = Vec::new();
-        for stored in &doc_terms[term_start as usize..term_end as usize] {
-            let word = &*terms[(stored & 0x7fff_ffff) as usize];
-            if stored >> 31 == 1 || !is_word_term(word) {
-                continue;
+    // Pass 3: every record's entries, in runs sorted by term. Within a term
+    // a run keeps record order, and a later run holds later records.
+    let mut runs: Vec<String> = Vec::new();
+    {
+        let mut metas = work.read("metas")?;
+        let mut doc_counts = work.read("doc-counts")?;
+        let mut doc_terms = work.read("doc-terms")?;
+        let mut pair_postings = work.read("pair-postings")?;
+        let mut overrides = work.read("overrides")?;
+        let mut alternate_lengths = work.read("alternate-lengths")?;
+        let mut next_pair = take::<8>(&mut pair_postings)?;
+        let mut buffer: Vec<(u32, [u8; ENTRY_BYTES])> =
+            Vec::with_capacity(options.run_entries.min(total) + 64);
+        let mut own_ids: Vec<u32> = Vec::new();
+        let mut pair_ids: Vec<u32> = Vec::new();
+        let mut lengths: Vec<u8> = Vec::new();
+        for doc in 0..records_total {
+            let meta = DocMeta::decode(&need::<META_BYTES>(&mut metas, "metas")?);
+            let own_count = take_u32(&mut doc_counts, "doc counts")? as usize;
+            own_ids.clear();
+            for _ in 0..own_count {
+                own_ids.push(take_u32(&mut doc_terms, "doc terms")?);
             }
-            let Some(prefix) = char_prefix(word, 3) else {
-                continue;
-            };
-            let bits = continuation_bits(word);
-            match continuations.iter_mut().find(|(known, _)| *known == prefix) {
-                Some((_, all)) => *all |= bits,
-                None => continuations.push((prefix, bits)),
+            pair_ids.clear();
+            while let Some(raw) = next_pair {
+                if u32::from_le_bytes(raw[..4].try_into().unwrap()) != doc as u32 {
+                    break;
+                }
+                pair_ids.push(u32::from_le_bytes(raw[4..].try_into().unwrap()));
+                next_pair = take::<8>(&mut pair_postings)?;
             }
-        }
-        // This record's per-term name lengths, if it has other names.
-        let lengths: &[u8] = if has_alternates[doc / 8] >> (doc % 8) & 1 == 1 {
-            alternate_cursor += own_count;
-            &alternate_lengths[alternate_cursor - own_count..alternate_cursor]
-        } else {
-            &[]
-        };
-        let own_ids = &doc_terms[term_start as usize..term_end as usize];
-        for (position, stored) in own.chain(pairs).enumerate() {
-            let id = (stored & 0x7fff_ffff) as usize;
-            let brand_only = stored >> 31 == 1;
-            let mut meta = *meta;
-            if meta.name_tokens & FLAG_DIVISION != 0 && position < own_count {
-                let (sig, prefixes, length) = overrides[override_cursor];
-                override_cursor += 1;
-                meta.name_sig = sig;
-                meta.prefix_sig = prefixes;
-                meta.name_tokens = length | FLAG_DIVISION;
-            } else if !lengths.is_empty() {
-                let length = if position < own_count {
-                    Some(lengths[position])
-                } else {
-                    // A word pair: a name that holds both words is at least
-                    // as long as the shortest name holding either.
-                    terms[id]
-                        .strip_prefix('\u{3}')
-                        .and_then(|pair| pair.split_once(' '))
-                        .and_then(|(left, right)| {
-                            let of = |word: &str| {
-                                own_ids
-                                    .iter()
-                                    .position(|own| &*terms[(own & 0x7fff_ffff) as usize] == word)
-                                    .map(|at| lengths[at])
-                            };
-                            Some(of(left)?.max(of(right)?))
-                        })
+            // How each of the record's name words goes on after its third
+            // letter, by three-letter prefix: what its prefix-list entries carry.
+            let mut continuations: Vec<(&str, u32)> = Vec::new();
+            for stored in &own_ids {
+                let word = &*terms[(stored & 0x7fff_ffff) as usize];
+                if stored >> 31 == 1 || !is_word_term(word) {
+                    continue;
+                }
+                let Some(prefix) = char_prefix(word, 3) else {
+                    continue;
                 };
-                if let Some(length) = length {
-                    meta.name_tokens = (meta.name_tokens & !FLAG_NAME_TOKENS_MASK) | length;
+                let bits = continuation_bits(word);
+                match continuations.iter_mut().find(|(known, _)| *known == prefix) {
+                    Some((_, all)) => *all |= bits,
+                    None => continuations.push((prefix, bits)),
                 }
             }
-            if let Some(prefix) = terms[id].strip_prefix('\u{1}') {
-                meta.prefix_sig = continuations
-                    .iter()
-                    .find(|(known, _)| *known == prefix)
-                    .map_or(0, |(_, bits)| *bits);
+            // This record's per-term name lengths, if it has other names.
+            lengths.clear();
+            if has_alternates[doc / 8] >> (doc % 8) & 1 == 1 {
+                lengths.resize(own_count, 0);
+                io(
+                    alternate_lengths.read_exact(&mut lengths),
+                    "read alternate lengths",
+                )?;
             }
-            let slot = cursor[id] as usize * ENTRY_BYTES;
-            cursor[id] += 1;
-            Entry {
-                doc: doc as u32,
-                name_sig: meta.name_sig,
-                prefix_sig: meta.prefix_sig,
-                locality: meta.locality,
-                lat_q: meta.lat_q,
-                lon_q: meta.lon_q,
-                prominence: meta.prominence,
-                signals: meta.signals,
-                flags: meta.name_tokens | if brand_only { FLAG_BRAND_ONLY } else { 0 },
-                country: meta.country,
+            for (position, stored) in own_ids.iter().chain(pair_ids.iter()).copied().enumerate() {
+                let id = (stored & 0x7fff_ffff) as usize;
+                let brand_only = stored >> 31 == 1;
+                let mut meta = meta;
+                if meta.name_tokens & FLAG_DIVISION != 0 && position < own_count {
+                    let raw = need::<13>(&mut overrides, "overrides")?;
+                    meta.name_sig = u64::from_le_bytes(raw[0..8].try_into().unwrap());
+                    meta.prefix_sig = u32::from_le_bytes(raw[8..12].try_into().unwrap());
+                    meta.name_tokens = raw[12] | FLAG_DIVISION;
+                } else if !lengths.is_empty() {
+                    let length = if position < own_count {
+                        Some(lengths[position])
+                    } else {
+                        // A word pair: a name that holds both words is at least
+                        // as long as the shortest name holding either.
+                        terms[id]
+                            .strip_prefix('\u{3}')
+                            .and_then(|pair| pair.split_once(' '))
+                            .and_then(|(left, right)| {
+                                let of = |word: &str| {
+                                    own_ids
+                                        .iter()
+                                        .position(|own| {
+                                            &*terms[(own & 0x7fff_ffff) as usize] == word
+                                        })
+                                        .map(|at| lengths[at])
+                                };
+                                Some(of(left)?.max(of(right)?))
+                            })
+                    };
+                    if let Some(length) = length {
+                        meta.name_tokens = (meta.name_tokens & !FLAG_NAME_TOKENS_MASK) | length;
+                    }
+                }
+                if let Some(prefix) = terms[id].strip_prefix('\u{1}') {
+                    meta.prefix_sig = continuations
+                        .iter()
+                        .find(|(known, _)| *known == prefix)
+                        .map_or(0, |(_, bits)| *bits);
+                }
+                let mut encoded = [0u8; ENTRY_BYTES];
+                Entry {
+                    doc: doc as u32,
+                    name_sig: meta.name_sig,
+                    prefix_sig: meta.prefix_sig,
+                    locality: meta.locality,
+                    lat_q: meta.lat_q,
+                    lon_q: meta.lon_q,
+                    prominence: meta.prominence,
+                    signals: meta.signals,
+                    flags: meta.name_tokens | if brand_only { FLAG_BRAND_ONLY } else { 0 },
+                    country: meta.country,
+                }
+                .encode(&mut encoded);
+                buffer.push((rank[id], encoded));
             }
-            .encode(&mut entries[slot..slot + ENTRY_BYTES]);
+            if buffer.len() >= options.run_entries {
+                write_run(&mut work, &mut runs, &mut buffer)?;
+            }
         }
-        term_start = term_end;
+        write_run(&mut work, &mut runs, &mut buffer)?;
     }
-    drop(doc_terms);
-    drop(doc_term_end);
-    drop(metas);
-    log("posting lists assembled");
+    drop(rank);
+    drop(has_alternates);
+    for name in [
+        "metas",
+        "doc-counts",
+        "doc-terms",
+        "pair-postings",
+        "overrides",
+        "alternate-lengths",
+    ] {
+        work.remove(name)?;
+    }
+    log(&format!("posting lists in {} sorted runs", runs.len()));
 
-    // Write postings (top list, skip table, entries) and the dictionary.
-    let mut postings = BufWriter::new(io(
-        File::create(out.join("postings.bin")),
-        "create postings",
-    )?);
-    let mut dict = BufWriter::new(io(
-        File::create(out.join("terms.dict")),
-        "create dictionary",
-    )?);
-    let mut dict_index = BufWriter::new(io(File::create(out.join("terms.idx")), "create index")?);
+    // Merge the runs: write postings (top list, skip table, entries) and the
+    // dictionary, term by term.
+    let mut postings = staging.create("postings.bin")?;
+    let mut dict = staging.create("terms.dict")?;
+    let mut dict_index = staging.create("terms.idx")?;
     let mut postings_bytes = 0u64;
     let mut dict_bytes = 0u64;
     // (deletion key, list length, list offset) for every real word term.
-    // Then the term's dictionary block and its name signature.
-    let mut fuzzy: Vec<(u64, u32, u64, u32, u64)> = Vec::new();
+    // Then the term's dictionary block and its name signature. They are
+    // wanted in key order, so they too go to sorted runs.
+    let mut fuzzy_buffer: Vec<FuzzyRow> = Vec::new();
+    let mut fuzzy_runs: Vec<String> = Vec::new();
+    let mut fuzzy_rows = 0usize;
+    let mut merging: Vec<Run> = Vec::with_capacity(runs.len());
+    // The smallest (term, run) first: a later run holds later records.
+    let mut heap: BinaryHeap<std::cmp::Reverse<(u32, usize)>> = BinaryHeap::new();
+    for (at, name) in runs.iter().enumerate() {
+        let mut run = Run {
+            file: work.read(name)?,
+            next: None,
+        };
+        run.advance()?;
+        if let Some((first, _)) = run.next {
+            heap.push(std::cmp::Reverse((first, at)));
+        }
+        merging.push(run);
+    }
+    let mut list: Vec<u8> = Vec::new();
     for (ordinal, id) in sorted.iter().enumerate() {
         let term = &terms[*id as usize];
         let count = df[*id as usize] as usize;
-        let first = list_start[*id as usize] as usize * ENTRY_BYTES;
-        let list = &entries[first..first + count * ENTRY_BYTES];
+        list.clear();
+        while let Some(std::cmp::Reverse((next, at))) = heap.peek().copied() {
+            if next as usize != ordinal {
+                break;
+            }
+            heap.pop();
+            let run = &mut merging[at];
+            while let Some((this, entry)) = run.next {
+                if this as usize != ordinal {
+                    break;
+                }
+                list.extend_from_slice(&entry);
+                run.advance()?;
+            }
+            if let Some((following, _)) = run.next {
+                heap.push(std::cmp::Reverse((following, at)));
+            }
+        }
+        if list.len() != count * ENTRY_BYTES {
+            return Err(format!(
+                "term {ordinal} has {} entries in the runs, {count} counted",
+                list.len() / ENTRY_BYTES
+            ));
+        }
         let layout = TermLayout {
             df: count,
             offset: postings_bytes,
@@ -581,17 +936,21 @@ pub fn build(tsv: &Path, out: &Path, log: &mut dyn FnMut(&str)) -> Result<BuildS
             let at = chunk * CHUNK_ENTRIES * ENTRY_BYTES;
             io(postings.write_all(&list[at..at + 4]), "write skip table")?;
         }
-        io(postings.write_all(list), "write entries")?;
+        io(postings.write_all(&list), "write entries")?;
         postings_bytes += layout.total_bytes();
         if is_word_term(term) && (4..=24).contains(&term.chars().count()) {
             for key in deletion_keys(term) {
-                fuzzy.push((
+                fuzzy_buffer.push((
                     key,
                     count as u32,
                     layout.offset,
                     (ordinal / DICT_BLOCK_TERMS) as u32,
                     signature_bits(term),
                 ));
+                fuzzy_rows += 1;
+            }
+            if fuzzy_buffer.len() >= options.run_entries {
+                write_fuzzy_run(&mut work, &mut fuzzy_runs, &mut fuzzy_buffer)?;
             }
         }
 
@@ -625,20 +984,28 @@ pub fn build(tsv: &Path, out: &Path, log: &mut dyn FnMut(&str)) -> Result<BuildS
         )?;
         dict_bytes += 2 + term.len() as u64 + 4 + 8;
     }
+    if !heap.is_empty() {
+        return Err("the runs hold entries for terms the dictionary does not have".into());
+    }
     io(postings.flush(), "flush postings")?;
     io(dict.flush(), "flush dictionary")?;
     io(dict_index.flush(), "flush index")?;
+    write_fuzzy_run(&mut work, &mut fuzzy_runs, &mut fuzzy_buffer)?;
+    drop((postings, dict, dict_index, fuzzy_buffer, merging, list));
+    work.measure();
+    for name in &runs {
+        io(std::fs::remove_file(work.path(name)), "remove run")?;
+    }
+    let terms_total = terms.len();
+    drop((terms, sorted, df));
 
-    let mut cell_file = BufWriter::new(io(File::create(out.join("cells.idx")), "create cells")?);
+    let mut cell_file = staging.create("cells.idx")?;
     for (cell, first_doc) in &cells {
         io(cell_file.write_all(&cell.to_le_bytes()), "write cells")?;
         io(cell_file.write_all(&first_doc.to_le_bytes()), "write cells")?;
     }
     io(cell_file.flush(), "flush cells")?;
-    let mut offsets_file = BufWriter::new(io(
-        File::create(out.join("records.idx")),
-        "create record index",
-    )?);
+    let mut offsets_file = staging.create("records.idx")?;
     for offset in &record_offsets {
         io(
             offsets_file.write_all(&offset.to_le_bytes()),
@@ -646,36 +1013,45 @@ pub fn build(tsv: &Path, out: &Path, log: &mut dyn FnMut(&str)) -> Result<BuildS
         )?;
     }
     io(offsets_file.flush(), "flush record index")?;
-
-    drop(entries);
-    drop(scratch);
-    io(std::fs::remove_file(&scratch_path), "remove scratch")?;
+    drop((cell_file, offsets_file));
     log(&format!(
-        "postings and dictionary written; {} fuzzy rows to sort",
-        fuzzy.len()
+        "postings and dictionary written; {fuzzy_rows} fuzzy rows to sort"
     ));
 
     // Directories: sorted fixed-width rows plus a sparse index of each page's
     // first key, so a lookup is one page read.
-    fuzzy.sort_unstable();
-    let mut rows = Vec::with_capacity(fuzzy.len() * FUZZY_WIDE_ROW_BYTES);
-    for (key, count, offset, block, signature) in &fuzzy {
-        rows.extend_from_slice(&key.to_le_bytes());
-        rows.extend_from_slice(&count.to_le_bytes());
-        rows.extend_from_slice(&offset.to_le_bytes());
-        rows.extend_from_slice(&block.to_le_bytes());
-        rows.extend_from_slice(&signature.to_le_bytes());
+    {
+        let mut merging: Vec<BufReader<File>> = Vec::with_capacity(fuzzy_runs.len());
+        let mut heap: BinaryHeap<std::cmp::Reverse<(FuzzyRow, usize)>> = BinaryHeap::new();
+        for (at, name) in fuzzy_runs.iter().enumerate() {
+            let mut run = work.read(name)?;
+            if let Some(raw) = take::<FUZZY_WIDE_ROW_BYTES>(&mut run)? {
+                heap.push(std::cmp::Reverse((fuzzy_row(&raw), at)));
+            }
+            merging.push(run);
+        }
+        let mut directory = Directory::create(staging, "fuzzy", FUZZY_WIDE_ROW_BYTES)?;
+        while let Some(std::cmp::Reverse((row, at))) = heap.pop() {
+            directory.row(&fuzzy_bytes(&row))?;
+            if let Some(raw) = take::<FUZZY_WIDE_ROW_BYTES>(&mut merging[at])? {
+                heap.push(std::cmp::Reverse((fuzzy_row(&raw), at)));
+            }
+        }
+        directory.finish()?;
+        drop(merging);
+        work.measure();
+        for name in &fuzzy_runs {
+            io(std::fs::remove_file(work.path(name)), "remove fuzzy run")?;
+        }
     }
-    write_directory(out, "fuzzy", &rows, FUZZY_WIDE_ROW_BYTES)?;
-    let fuzzy_rows = fuzzy.len();
-    drop(fuzzy);
-    drop(rows);
 
     let mut locality_rows: Vec<(u64, u32, u32, u32)> = Vec::new();
     for (key, clusters) in &localities {
-        let mut ranked: Vec<&(u32, f64, f64)> = clusters.values().collect();
-        ranked.sort_unstable_by_key(|left| std::cmp::Reverse(left.0));
-        for (count, lat_sum, lon_sum) in ranked.into_iter().take(LOCALITY_CLUSTERS) {
+        // Largest first; of two clusters of one size the one with the
+        // smaller cell, so that two builds of the same rows agree.
+        let mut ranked: Vec<(&u32, &(u32, f64, f64))> = clusters.iter().collect();
+        ranked.sort_unstable_by_key(|(cell, cluster)| (std::cmp::Reverse(cluster.0), **cell));
+        for (_, (count, lat_sum, lon_sum)) in ranked.into_iter().take(LOCALITY_CLUSTERS) {
             let (lat, lon) = (lat_sum / f64::from(*count), lon_sum / f64::from(*count));
             locality_rows.push((*key, u32::MAX - count, quantize_lat(lat), quantize_lon(lon)));
         }
@@ -683,14 +1059,16 @@ pub fn build(tsv: &Path, out: &Path, log: &mut dyn FnMut(&str)) -> Result<BuildS
     // Sorted by key, then largest cluster first (the count is stored inverted
     // for the sort and restored on write).
     locality_rows.sort_unstable();
-    let mut rows = Vec::with_capacity(locality_rows.len() * LOCALITY_ROW_BYTES);
+    let mut directory = Directory::create(staging, "locality", LOCALITY_ROW_BYTES)?;
     for (key, inverted, lat_q, lon_q) in &locality_rows {
-        rows.extend_from_slice(&key.to_le_bytes());
-        rows.extend_from_slice(&lat_q.to_le_bytes());
-        rows.extend_from_slice(&lon_q.to_le_bytes());
-        rows.extend_from_slice(&(u32::MAX - inverted).to_le_bytes());
+        let mut row = [0u8; LOCALITY_ROW_BYTES];
+        row[0..8].copy_from_slice(&key.to_le_bytes());
+        row[8..12].copy_from_slice(&lat_q.to_le_bytes());
+        row[12..16].copy_from_slice(&lon_q.to_le_bytes());
+        row[16..20].copy_from_slice(&(u32::MAX - inverted).to_le_bytes());
+        directory.row(&row)?;
     }
-    write_directory(out, "locality", &rows, LOCALITY_ROW_BYTES)?;
+    directory.finish()?;
 
     // By name hash, then best-known first.
     area_rows.sort_unstable_by_key(|row| {
@@ -700,11 +1078,18 @@ pub fn build(tsv: &Path, out: &Path, log: &mut dyn FnMut(&str)) -> Result<BuildS
             u32::from_le_bytes(row[44..48].try_into().unwrap()),
         )
     });
-    write_directory(out, "areas", area_rows.as_flattened(), AREA_ROW_BYTES)?;
+    let mut directory = Directory::create(staging, "areas", AREA_ROW_BYTES)?;
+    for row in &area_rows {
+        directory.row(row)?;
+    }
+    directory.finish()?;
 
+    work.measure();
+    // Only an empty work folder is removed; anything left is a fault to see.
+    let _ = std::fs::remove_dir(&work.dir);
     let stats = BuildStats {
-        records: order.len(),
-        terms: terms.len(),
+        records: records_total,
+        terms: terms_total,
         postings: total,
         cells: cells.len(),
         postings_bytes,
@@ -713,6 +1098,7 @@ pub fn build(tsv: &Path, out: &Path, log: &mut dyn FnMut(&str)) -> Result<BuildS
         fuzzy_rows,
         locality_rows: locality_rows.len(),
         area_rows: area_rows.len(),
+        work_peak_bytes: work.peak,
     };
     let meta = serde_json::json!({
         "schema": "geocoder-proto-index-v1",
@@ -732,10 +1118,9 @@ pub fn build(tsv: &Path, out: &Path, log: &mut dyn FnMut(&str)) -> Result<BuildS
         "entry_bytes": ENTRY_BYTES,
         "chunk_entries": CHUNK_ENTRIES,
     });
-    io(
-        std::fs::write(out.join("meta.json"), format!("{meta:#}\n")),
-        "write meta",
-    )?;
+    let mut meta_file = staging.create("meta.json")?;
+    put(&mut meta_file, format!("{meta:#}\n").as_bytes())?;
+    io(meta_file.flush(), "write meta")?;
     Ok(stats)
 }
 
@@ -832,19 +1217,34 @@ fn area_rows_of(
     }
 }
 
-/// Write `<name>.bin` (the rows) and `<name>.idx` (the first 8-byte key of
-/// every page of `DIRECTORY_PAGE_ROWS` rows).
-fn write_directory(out: &Path, name: &str, rows: &[u8], row_bytes: usize) -> Result<(), String> {
-    io(
-        std::fs::write(out.join(format!("{name}.bin")), rows),
-        "write directory",
-    )?;
-    let mut index = Vec::new();
-    for page in rows.chunks(DIRECTORY_PAGE_ROWS * row_bytes) {
-        index.extend_from_slice(&page[..8]);
+/// Writes `<name>.bin` (the rows) and `<name>.idx` (the first 8-byte key of
+/// every page of `DIRECTORY_PAGE_ROWS` rows), a row at a time.
+struct Directory {
+    rows: Box<dyn Write>,
+    index: Box<dyn Write>,
+    written: usize,
+}
+
+impl Directory {
+    fn create(staging: &dyn Staging, name: &str, row_bytes: usize) -> Result<Self, String> {
+        debug_assert!(row_bytes >= 8);
+        Ok(Self {
+            rows: staging.create(&format!("{name}.bin"))?,
+            index: staging.create(&format!("{name}.idx"))?,
+            written: 0,
+        })
     }
-    io(
-        std::fs::write(out.join(format!("{name}.idx")), index),
-        "write directory index",
-    )
+
+    fn row(&mut self, row: &[u8]) -> Result<(), String> {
+        if self.written.is_multiple_of(DIRECTORY_PAGE_ROWS) {
+            put(&mut self.index, &row[..8])?;
+        }
+        self.written += 1;
+        put(&mut self.rows, row)
+    }
+
+    fn finish(mut self) -> Result<(), String> {
+        io(self.rows.flush(), "write directory")?;
+        io(self.index.flush(), "write directory index")
+    }
 }
