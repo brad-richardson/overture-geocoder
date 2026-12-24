@@ -7,6 +7,55 @@ use serde_json::{json, Value};
 
 use crate::search::{Index, Query, Storage};
 
+/// What a request path asks for. The Worker and the local server both
+/// decide by this one function, so a route that works in one is not a 404
+/// in the other.
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum Route<'a> {
+    /// `/health`
+    Health,
+    /// `/`: the Worker's comparison page.
+    Page,
+    /// `/robots.txt`
+    Robots,
+    /// `/v2/forward` (and `/proto/v2/forward`): the prototype's shape.
+    Forward,
+    /// `/v2/search`: the contract's shape.
+    Search,
+    /// `/v2/reverse`
+    Reverse,
+    /// `/v2/id/<id>`: what follows the prefix, not yet checked.
+    Id(&'a str),
+    /// `/diag`: the Worker's own measurements.
+    Diag,
+    /// `/v1/search`, `/v1/reverse`, `/v1/health`, `/v1/id/<id>`: passed to
+    /// v1, read only. Holds the path without `/v1`.
+    V1(&'a str),
+    NotFound,
+}
+
+pub fn route(path: &str) -> Route<'_> {
+    match path {
+        "/health" => Route::Health,
+        "/" => Route::Page,
+        "/robots.txt" => Route::Robots,
+        "/v2/forward" | "/proto/v2/forward" => Route::Forward,
+        "/v2/search" => Route::Search,
+        "/v2/reverse" => Route::Reverse,
+        "/diag" => Route::Diag,
+        "/v1/search" | "/v1/reverse" | "/v1/health" => Route::V1(&path[3..]),
+        _ => {
+            if let Some(id) = path.strip_prefix("/v2/id/") {
+                Route::Id(id)
+            } else if path.starts_with("/v1/id/") {
+                Route::V1(&path[3..])
+            } else {
+                Route::NotFound
+            }
+        }
+    }
+}
+
 /// (status, body, storage reads, storage bytes)
 pub async fn forward<S: Storage>(
     index: &Index<S>,
@@ -545,4 +594,55 @@ pub async fn id_answer<S: Storage>(
         reads,
         bytes,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_route_of_the_contract_is_known() {
+        assert_eq!(route("/v2/search"), Route::Search);
+        assert_eq!(route("/v2/forward"), Route::Forward);
+        assert_eq!(route("/proto/v2/forward"), Route::Forward);
+        assert_eq!(route("/v2/reverse"), Route::Reverse);
+        assert_eq!(route("/v2/id/abc-123"), Route::Id("abc-123"));
+        assert_eq!(route("/v2/id/"), Route::Id(""));
+        assert_eq!(route("/health"), Route::Health);
+        assert_eq!(route("/"), Route::Page);
+        assert_eq!(route("/robots.txt"), Route::Robots);
+        assert_eq!(route("/diag"), Route::Diag);
+        assert_eq!(route("/v1/search"), Route::V1("/search"));
+        assert_eq!(route("/v1/id/abc"), Route::V1("/id/abc"));
+    }
+
+    #[test]
+    fn anything_else_is_not_found() {
+        for path in [
+            "/v2",
+            "/v2/",
+            "/v2/id",
+            "/v2/reverse/",
+            "/v2/search/x",
+            "/v3/search",
+            "/search",
+            "/reverse",
+            "/id/abc",
+            "/v1",
+            "/v1/",
+            "/v1/other",
+            "/v2/Reverse",
+            "",
+        ] {
+            assert_eq!(route(path), Route::NotFound, "{path}");
+        }
+    }
+
+    #[test]
+    fn ids_are_letters_digits_and_hyphens() {
+        assert!(plausible_id("b1b2fb22-cf31-41b2-8b2c-42b200633bcc"));
+        for id in ["", "a", "a/b", "a b", "../x", "a%2fb", &"a".repeat(65)] {
+            assert!(!plausible_id(id), "{id}");
+        }
+    }
 }

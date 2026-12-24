@@ -16,6 +16,7 @@ on:
       - scripts/proto_build_from_release.sh
       - scripts/proto_fetch_area.py
       - scripts/proto_trial_checks.py
+      - scripts/proto_route_smoke.py
 
 permissions:
   contents: read
@@ -68,6 +69,8 @@ jobs:
           done
           cat "$RUNNER_TEMP/serve.log"
           python scripts/proto_trial_checks.py http://127.0.0.1:8790
+          # Every v2 route, with the index there.
+          python scripts/proto_route_smoke.py http://127.0.0.1:8790
       - name: Summary
         if: always()
         run: |

@@ -14,7 +14,9 @@ use std::time::Duration;
 use futures_util::future::{join_all, select, Either, FutureExt, LocalBoxFuture, Shared};
 use futures_util::StreamExt;
 
-use geocoder_proto::api::{forward, id_answer, plausible_id, reverse_answer, search_answer};
+use geocoder_proto::api::{
+    forward, id_answer, plausible_id, reverse_answer, route as path_route, search_answer, Route,
+};
 use geocoder_proto::reverse::ReverseTables;
 use geocoder_proto::search::{Index, Storage, Tables};
 use worker::wasm_bindgen::JsValue;
@@ -1029,15 +1031,15 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
                 .set("X-Robots-Tag", "noindex, nofollow")?;
             return Ok(response);
         }
-        "/v2/forward" | "/proto/v2/forward" | "/diag" => {}
-        // The contract's routes.
-        "/v2/search" | "/v2/reverse" => {}
-        path if path.starts_with("/v2/id/") => {}
-        // Rehearsal of v1 and v2 under one hostname: v1's part is passed
-        // through, read only, to the live v1 (below, after the rate limit).
-        "/v1/search" | "/v1/reverse" | "/v1/health" => {}
-        path if path.starts_with("/v1/id/") => {}
-        _ => return Response::error("Not found", 404),
+        _ => {}
+    }
+    // Which paths exist is decided by the shared `route` (tested there, and
+    // used by the local server too). v1's part is a rehearsal of v1 and v2
+    // under one hostname: passed through, read only, to the live v1 (below,
+    // after the rate limit).
+    let wanted = path_route(url.path());
+    if wanted == Route::NotFound {
+        return Response::error("Not found", 404);
     }
     let ip = req
         .headers()
@@ -1054,7 +1056,7 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
             }
         }
     }
-    if let Some(rest) = url.path().strip_prefix("/v1") {
+    if let Route::V1(rest) = wanted {
         let mut target = format!("{V1_ORIGIN}{rest}");
         if let Some(query) = url.query() {
             target.push('?');
@@ -1113,7 +1115,7 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
     if ISOLATE.with(Cell::get) == 0 {
         ISOLATE.with(|first| first.set(started));
     }
-    if url.path() == "/diag" && params.get("trace").map(String::as_str) == Some("1") {
+    if wanted == Route::Diag && params.get("trace").map(String::as_str) == Some("1") {
         let rows: Vec<serde_json::Value> = TRACE.with(|kept| {
             kept.borrow()
                 .iter()
@@ -1135,13 +1137,16 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
                 "columns": ["rid", "asked", "gone_ms", "status", "reads", "ms"], "requests": rows}),
         );
     }
-    if url.path() == "/diag" {
+    if wanted == Route::Diag {
         return json(200, &diag(&storage, &params).await);
     }
     // Reverse and id lookup: the contract's routes. They need none of the
     // forward tables, only the two sparse indexes of the reverse files.
-    let id = url.path().strip_prefix("/v2/id/").map(str::to_string);
-    if url.path() == "/v2/reverse" || id.is_some() {
+    let id = match wanted {
+        Route::Id(id) => Some(id.to_string()),
+        _ => None,
+    };
+    if wanted == Route::Reverse || id.is_some() {
         let held = REVERSE.with(|slot| {
             slot.borrow()
                 .as_ref()
@@ -1355,7 +1360,7 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
     // and what the search held stays allocated in the isolate. Under
     // `waitUntil` it is told (the signal above), starts nothing more, ends
     // and gives its memory back.
-    let contract_shape = url.path() == "/v2/search";
+    let contract_shape = wanted == Route::Search;
     let version = prefix.clone();
     let search = {
         let rid = rid.clone();

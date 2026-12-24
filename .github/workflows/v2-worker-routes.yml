@@ -1,0 +1,62 @@
+# PROTOTYPE: runs the v2 Worker on the runner itself (wrangler's local mode,
+# an empty simulated bucket, no credentials, nothing deployed) and asks
+# every v2 route, so that a route which exists in the code cannot be a 404
+# at the Worker's door. With no index the routes that read one answer 503;
+# what is decided before the index (unknown paths, parameters, methods)
+# answers as always. It asks v1's public id route once, read only.
+name: v2 Worker routes (local, no deploy)
+
+on:
+  push:
+    branches: [v2/local-iteration]
+    paths:
+      - .github/workflows/v2-worker-routes.yml
+      - scripts/proto_route_smoke.py
+      - crates/geocoder-proto-worker/**
+      - crates/geocoder-proto/src/api.rs
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: v2-worker-routes
+  cancel-in-progress: true
+
+jobs:
+  routes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          toolchain: stable
+          targets: wasm32-unknown-unknown
+      - name: Wrangler
+        working-directory: crates/geocoder-proto-worker
+        run: npm install --no-save wrangler@4.171.0
+      - name: Run the Worker here and ask every route
+        working-directory: crates/geocoder-proto-worker
+        env:
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          # No token is set in this job: nothing can be deployed or read
+          # from the account. The build installs worker-build at the
+          # version wrangler.toml names.
+          npx wrangler dev --local --ip 127.0.0.1 --port 8815 \
+            --persist-to "$RUNNER_TEMP/wrangler-state" > "$RUNNER_TEMP/wrangler.log" 2>&1 &
+          for _ in $(seq 150); do
+            curl -sf -m 3 -o /dev/null http://127.0.0.1:8815/health && break
+            sleep 6
+          done
+          tail -5 "$RUNNER_TEMP/wrangler.log"
+          python3 ../../scripts/proto_route_smoke.py http://127.0.0.1:8815 --no-index

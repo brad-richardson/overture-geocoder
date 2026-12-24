@@ -18,7 +18,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use futures_executor::block_on;
-use geocoder_proto::api::{forward, id_answer, plausible_id, reverse_answer, search_answer};
+use geocoder_proto::api::{
+    forward, id_answer, plausible_id, reverse_answer, route, search_answer, Route,
+};
 use geocoder_proto::fs::FsStorage;
 use geocoder_proto::reverse::ReverseTables;
 use geocoder_proto::search::{Index, Tables};
@@ -193,8 +195,8 @@ fn main() {
         let started = Instant::now();
         let parsed = url::Url::parse(&format!("http://local{}", request.url()));
         let (status, body, reads, bytes) = match (&parsed, request.method()) {
-            (Ok(url), Method::Get | Method::Head) => match url.path() {
-                "/v2/forward" | "/proto/v2/forward" => {
+            (Ok(url), Method::Get | Method::Head) => match route(url.path()) {
+                Route::Forward => {
                     let mut params: HashMap<String, String> = args.defaults.clone();
                     params.extend(
                         url.query_pairs()
@@ -205,7 +207,7 @@ fn main() {
                     let view = Index::new(FsStorage::new(&args.index), Rc::clone(&tables));
                     block_on(forward(&view, &params))
                 }
-                "/v2/search" => {
+                Route::Search => {
                     let mut params: HashMap<String, String> = args.defaults.clone();
                     params.extend(
                         url.query_pairs()
@@ -214,7 +216,7 @@ fn main() {
                     let view = Index::new(FsStorage::new(&args.index), Rc::clone(&tables));
                     block_on(search_answer(&view, &params, &data_version))
                 }
-                "/v2/reverse" => {
+                Route::Reverse => {
                     let params: HashMap<String, String> = url
                         .query_pairs()
                         .map(|(key, value)| (key.into_owned(), value.into_owned()))
@@ -226,8 +228,7 @@ fn main() {
                         &data_version,
                     ))
                 }
-                path if path.starts_with("/v2/id/") => {
-                    let id = &path["/v2/id/".len()..];
+                Route::Id(id) => {
                     if plausible_id(id) {
                         match ask_id_index(&args.id_index, id) {
                             Ok(Some(v1)) => block_on(id_answer(
@@ -259,7 +260,9 @@ fn main() {
                         )
                     }
                 }
-                "/health" => (200, json!({"status": "ok", "engine": "proto"}), 0, 0),
+                Route::Health => (200, json!({"status": "ok", "engine": "proto"}), 0, 0),
+                // The page, robots.txt, /diag and the pass to v1 are the
+                // Worker's own.
                 _ => (404, json!({"error": "not_found"}), 0, 0),
             },
             (Ok(_), _) => (405, json!({"error": "method_not_allowed"}), 0, 0),
