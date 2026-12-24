@@ -8,23 +8,34 @@ reverse and id are on the branch, compiled into the Worker, not deployed.
 | Route | State | Checked how |
 |---|---|---|
 | `/v2/forward?q=` | live on the prototype (world index v10) | the test sets, as reported |
+| `/v2/search?q=` | works locally: the same search in the contract's shape | same hits as `/v2/forward`, by construction |
 | `/v2/reverse?lat=&lon=` | works locally, contract shape | 4,800 queries against brute force: 0 wrong |
 | `/v2/id/:id` | works locally for ids v1 knows | 12 ids of four kinds; unit tests |
 | Monthly workflow | file only, never run | early stops tried locally |
 
 ## Forward
 
-`/v2/forward?q=rijksmuseum amsterdam&limit=1` (still the prototype's shape,
-not yet the contract's):
+`/v2/search?q=herengracht 114 amsterdam&limit=1` (the contract's shape, as
+reverse and id; `/v2/forward` keeps the prototype's shape for the page and
+the test sets):
 
 ```json
-{"type": "FeatureCollection", "features": [{
-  "type": "Feature", "id": "b1b2fb22-cf31-41b2-8b2c-42b200633bcc",
-  "geometry": {"type": "Point", "coordinates": [4.9077702, 52.370079]},
-  "properties": {"name": "Rijksmuseum", "feature_type": "poi", "category": "museum",
-    "brand": "Rijksmuseum", "locality": "Amsterdam", "region": "NL-NH", "country": "NL",
-    "match": "strict", "relevance": 1.0976, "distance_km": null}}]}
+{"type": "FeatureCollection",
+ "geocoding": {"version": "0.1.0", "data_version": "index-D",
+   "query": {"text": "herengracht 114 amsterdam", "limit": 1}},
+ "features": [{
+  "type": "Feature", "id": "329e8d4b-d8dc-4104-a05f-7c185f083965",
+  "geometry": {"type": "Point", "coordinates": [4.8886451, 52.3760126]},
+  "properties": {"geocoding": {
+    "type": "house", "layer": "address",
+    "label": "Herengracht 114-HV, 1015BT Amsterdam, NL", "name": "Herengracht 114-HV",
+    "housenumber": "114-HV", "street": "Herengracht", "postcode": "1015BT",
+    "city": "Amsterdam", "state_code": "NL-NH", "country_code": "NL",
+    "id": "329e8d4b-d8dc-4104-a05f-7c185f083965", "match": "strict"}}}]}
 ```
+
+`match` (strict, one_typo, ignored_locality) is v2's own field. `limit` is
+10 by default and at most 40; `debug=1` adds the read counts.
 
 ## Reverse
 
@@ -92,7 +103,17 @@ fields only. An id v1 does not know is 404.
   table; they would be 4 to 5 sequential rounds on R2, so about a second
   cold. Not yet measured live.
 - **Above about 88° latitude** a search is never certain and answers empty.
-- **Forward is unchanged**; two misses seen while making this page, not
-  tuned: "anne frank huis amsterdam" (the data says "Anne Frankhuis") and
-  "keizersgracht 100 amsterdam" (first answer is Nieuwe Keizersgracht 100).
-  Both are the same on the live index.
+- **Forward ranks as before.** Two misses seen while making this page, the
+  same on the live index, were turned into general rules and measured on
+  all sets on world index v10, marks written first:
+  - *Two neighbouring words read as one* ("anne frank huis" for "Anne
+    Frankhuis"). As an extra reading beside the others it lost 3 division
+    cases and 2 typeahead cases and gained none: not kept. Tried only when
+    the query as written finds nothing, every set is exactly as before
+    (first place, in five, in ten), so it meets the marks, but the sets
+    hold no case it helps. It is in the code, off, behind `joined=1`. A set
+    of split and joined names would be needed to show a gain.
+  - *The street named exactly as asked before an address on a street with
+    a word in front* ("Keizersgracht" before "Nieuwe Keizersgracht 100"
+    when Keizersgracht has no 100). It lost 1 written-address case and
+    gained none: not kept, and removed.

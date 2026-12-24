@@ -104,6 +104,9 @@ async fn forward_as<S: Storage>(
             .unwrap_or(0.0),
     );
     index.set_ordinals(params.get("ordinals").is_none_or(|value| value != "0"));
+    // A trial, off unless asked for: `joined=1` (two neighbouring words of
+    // the name read as one when the query as written finds nothing).
+    index.set_joined(params.get("joined").is_some_and(|value| value == "1"));
     // `completions=0|1|2`: how a word being typed uses the dictionary's
     // words that begin with it (see `Index::completions`).
     index.set_completions(

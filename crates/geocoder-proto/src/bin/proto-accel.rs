@@ -5,12 +5,23 @@
 use std::path::Path;
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    // `--lists-only`: leave the pointers to `proto-pointers`; the records
+    // are then not read.
+    let lists_only = args.first().is_some_and(|flag| flag == "--lists-only");
+    if lists_only {
+        args.remove(0);
+    }
     if args.len() != 1 {
-        eprintln!("usage: proto-accel <index-dir>");
+        eprintln!("usage: proto-accel [--lists-only] <index-dir>");
         std::process::exit(2);
     }
-    match geocoder_proto::accel::write(Path::new(&args[0])) {
+    let written = if lists_only {
+        geocoder_proto::accel::write_lists(Path::new(&args[0]))
+    } else {
+        geocoder_proto::accel::write(Path::new(&args[0]))
+    };
+    match written {
         Ok(stats) => eprintln!(
             "{} terms, {} with their list inline ({:.2} GB dictionary); {} skip tables ({:.1} MB); {} common words; bloom {:.1} MB",
             stats.terms,

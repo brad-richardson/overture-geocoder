@@ -4,8 +4,9 @@
 # from the v2 branch it cannot be started at all.)
 #
 # Order: (1) the storage secrets are there, (2) one Overture release for
-# v1's id index and every part of v2's index, (3) build, (4) checks,
-# (5) upload beside what serves, as a candidate, (6) a person says yes,
+# v1's id index and every part of v2's index, (3) build, uploaded beside
+# what serves as a candidate, (4) the steps after the build, each a job
+# that holds only the files it reads, (5) checks, (6) a person says yes,
 # (7) the candidate is named current. Nothing is removed anywhere, and
 # nothing of v1's is written: v1's /health is read, that is all.
 #
@@ -18,8 +19,8 @@
 #
 # What it cannot do yet (docs/plans/2026-12-24-v2-monthly-workflow.md): the
 # whole world. The box is an input; the world's box is refused at the start
-# until the fetch reads the large themes in parts and the build's two large
-# files go to the bucket as they are written.
+# until the build's two large files go to the bucket as they are written
+# and the address export sorts within a runner's memory.
 name: v2 monthly build (manual start)
 
 on:
@@ -94,7 +95,7 @@ jobs:
           sys.exit(0 if ok and (xmax - xmin) * (ymax - ymin) <= 16 else 1)
           PY
           then
-            echo "::error::Box '$BOX' is not four numbers or is larger than this workflow can build yet (16 square degrees). The world needs the fetch in parts and the upload while building; see docs/plans/2026-12-24-v2-monthly-workflow.md."
+            echo "::error::Box '$BOX' is not four numbers or is larger than this workflow can build yet (16 square degrees). The world needs the upload while building and an address export that fits a runner; see docs/plans/2026-12-24-v2-monthly-workflow.md."
             exit 1
           fi
       - uses: actions/checkout@v4
@@ -145,26 +146,12 @@ jobs:
       - name: Build the index from the public release
         run: |
           read -r xmin ymin xmax ymax <<< "$BOX"
-          THREADS=4 MEMORY=6GB PROTO_BUILD_ARGS="--drop-input" scripts/proto_build_from_release.sh \
+          # Each part of the release is dropped once read, the rows once the
+          # records are written; the steps after the build are jobs below.
+          THREADS=4 MEMORY=6GB DROP_FETCHED=1 AFTER_BUILD=0 \
+            PROTO_BUILD_ARGS="--drop-input --build-only" scripts/proto_build_from_release.sh \
             "$RELEASE" "$xmin" "$ymin" "$xmax" "$ymax" "$RUNNER_TEMP/v2" 2>&1 | tee "$RUNNER_TEMP/build.log"
           cp "$RUNNER_TEMP/release-manifest.json" "$RUNNER_TEMP/v2/index/release-manifest.json"
-      - name: Checks
-        run: |
-          crates/target/release/geocoder-local --index "$RUNNER_TEMP/v2/index" \
-            --listen 127.0.0.1:8790 > "$RUNNER_TEMP/serve.log" 2>&1 &
-          for _ in $(seq 60); do
-            curl -sf -o /dev/null "http://127.0.0.1:8790/health" && break
-            sleep 1
-          done
-          cat "$RUNNER_TEMP/serve.log"
-          # The named checks are of the default box; any box must answer.
-          if [ "$BOX" = "4.2 51.8 5.4 52.6" ]; then
-            python scripts/proto_trial_checks.py http://127.0.0.1:8790
-          fi
-          read -r xmin ymin xmax ymax <<< "$BOX"
-          lon=$(python3 -c "print(($xmin + $xmax) / 2)"); lat=$(python3 -c "print(($ymin + $ymax) / 2)")
-          curl -sf "http://127.0.0.1:8790/v2/reverse?lat=$lat&lon=$lon&radius=2" | python3 -c \
-            "import json,sys; body=json.load(sys.stdin); assert body['type']=='FeatureCollection'; print('reverse:', len(body['features']), 'answer(s)')"
       - name: Upload as a candidate, beside what serves
         id: upload
         env:
@@ -193,8 +180,92 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # The steps after the build, one at a time (all but one rewrite
+  # meta.json): each fetches only the files it reads and uploads what it
+  # wrote. World sizes of what a step holds are in the workflow document.
+  after-build:
+    needs: [preflight, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      max-parallel: 1
+      fail-fast: true
+      matrix:
+        step: [accel, names, pointers, reverse, tables]
+    env:
+      CANDIDATE: ${{ needs.build.outputs.candidate }}
+      STEP: ${{ matrix.step }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.V2_PROTO_R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.V2_PROTO_R2_SECRET_ACCESS_KEY }}
+      AWS_ENDPOINT_URL: ${{ secrets.V2_PROTO_R2_ENDPOINT }}
+      AWS_DEFAULT_REGION: auto
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build the tools
+        working-directory: crates
+        run: cargo build --release --locked -p geocoder-proto
+      - name: Fetch what the step reads
+        run: |
+          mkdir -p "$RUNNER_TEMP/index"
+          for file in $(scripts/proto_after_build_step.sh inputs "$STEP"); do
+            aws s3 cp --only-show-errors "s3://$BUCKET/$CANDIDATE$file" "$RUNNER_TEMP/index/$file"
+          done
+      - name: Run the step
+        run: scripts/proto_after_build_step.sh run "$STEP" "$RUNNER_TEMP/index"
+      - name: Upload what the step wrote
+        run: |
+          for file in $(scripts/proto_after_build_step.sh outputs "$STEP"); do
+            aws s3 cp --only-show-errors "$RUNNER_TEMP/index/$file" "s3://$BUCKET/$CANDIDATE$file"
+          done
+
+  checks:
+    needs: [preflight, build, after-build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CANDIDATE: ${{ needs.build.outputs.candidate }}
+      BOX: ${{ inputs.box }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.V2_PROTO_R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.V2_PROTO_R2_SECRET_ACCESS_KEY }}
+      AWS_ENDPOINT_URL: ${{ secrets.V2_PROTO_R2_ENDPOINT }}
+      AWS_DEFAULT_REGION: auto
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Build the tools
+        working-directory: crates
+        run: cargo build --release --locked -p geocoder-local
+      - name: Fetch the candidate
+        run: |
+          # A box's index fits a runner's disk; the world's will be checked
+          # through a Worker that reads the candidate, not from a copy.
+          aws s3 cp --recursive --only-show-errors "s3://$BUCKET/$CANDIDATE" "$RUNNER_TEMP/v2/index/"
+      - name: Checks
+        run: |
+          crates/target/release/geocoder-local --index "$RUNNER_TEMP/v2/index" \
+            --listen 127.0.0.1:8790 > "$RUNNER_TEMP/serve.log" 2>&1 &
+          for _ in $(seq 60); do
+            curl -sf -o /dev/null "http://127.0.0.1:8790/health" && break
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/serve.log"
+          # The named checks are of the default box; any box must answer.
+          if [ "$BOX" = "4.2 51.8 5.4 52.6" ]; then
+            python scripts/proto_trial_checks.py http://127.0.0.1:8790
+          fi
+          read -r xmin ymin xmax ymax <<< "$BOX"
+          lon=$(python3 -c "print(($xmin + $xmax) / 2)"); lat=$(python3 -c "print(($ymin + $ymax) / 2)")
+          curl -sf "http://127.0.0.1:8790/v2/reverse?lat=$lat&lon=$lon&radius=2" | python3 -c \
+            "import json,sys; body=json.load(sys.stdin); assert body['type']=='FeatureCollection'; print('reverse:', len(body['features']), 'answer(s)')"
+
   switch:
-    needs: build
+    needs: [build, checks]
     if: ${{ inputs.switch }}
     runs-on: ubuntu-latest
     timeout-minutes: 15

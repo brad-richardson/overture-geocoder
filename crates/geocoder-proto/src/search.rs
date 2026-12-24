@@ -521,6 +521,11 @@ pub struct Index<S> {
     written_on: Cell<bool>,
     /// A word being typed that finds nothing is tried the wider way.
     empty_retry_on: Cell<bool>,
+    /// Two neighbouring words of the name are also read as one ("frank
+    /// huis" for "Frankhuis"). A trial: off unless asked for.
+    joined_on: Cell<bool>,
+    /// Which readings a pass gathers: the joined ones, or all the others.
+    joined_pass: Cell<bool>,
     /// A window of a list is kept for the query under where it was read
     /// around, but what it holds also depends on the filter it was read
     /// with. The retry of a typed word reads with its own filter, so it
@@ -559,6 +564,9 @@ struct Interpretation {
     /// ("27 Side Road" for "27th Side Rd"): of two streets in one town, the
     /// one written as typed comes first.
     respelled: bool,
+    /// Two words of the name read as one (see `joined_on`): tried only
+    /// when the readings as written find nothing.
+    joined: bool,
     /// Distinct name tokens, in order.
     name: Vec<String>,
     /// Name tokens as typed, duplicates kept, for whole-name equality.
@@ -800,6 +808,8 @@ impl<S: Storage> Index<S> {
             stand_in_on: Cell::new(true),
             written_on: Cell::new(true),
             empty_retry_on: Cell::new(true),
+            joined_on: Cell::new(false),
+            joined_pass: Cell::new(false),
             window_space: Cell::new(0),
             typing_power: Cell::new(TYPING_POWER),
             typing_cover: Cell::new(0.0),
@@ -873,6 +883,10 @@ impl<S: Storage> Index<S> {
 
     pub fn set_empty_retry(&self, on: bool) {
         self.empty_retry_on.set(on);
+    }
+
+    pub fn set_joined(&self, on: bool) {
+        self.joined_on.set(on);
     }
 
     pub fn set_written(&self, on: bool) {
@@ -2069,6 +2083,7 @@ impl<S: Storage> Index<S> {
                 number: None,
                 number_last: false,
                 respelled: false,
+                joined: false,
                 // Not while a word is still being typed: "Streamline Au"
                 // is not yet "Streamline" in Australia.
                 typed: if query.autocomplete && ends_mid_word(query.text) {
@@ -2093,6 +2108,7 @@ impl<S: Storage> Index<S> {
                     number: Some(normalize_number(&number)),
                     number_last,
                     respelled: false,
+                    joined: false,
                     typed: String::new(),
                     postcode: None,
                 });
@@ -2214,6 +2230,46 @@ impl<S: Storage> Index<S> {
                 with_long.extend(variants);
             }
             interpretations = with_long;
+        }
+        // "Anne Frank huis" for "Anne Frankhuis": two neighbouring words
+        // of the name, both without a digit, read as one word.
+        if self.joined_on.get() {
+            let mut with_joined = Vec::with_capacity(interpretations.len());
+            for interpretation in interpretations {
+                let mut variants: Vec<Interpretation> = Vec::new();
+                let sequence = &interpretation.sequence;
+                if !interpretation.respelled && (2..=5).contains(&sequence.len()) {
+                    for at in 0..sequence.len() - 1 {
+                        let (left, right) = (&sequence[at], &sequence[at + 1]);
+                        let wordy = |word: &String| {
+                            word.chars().count() >= 2 && !word.chars().any(|ch| ch.is_numeric())
+                        };
+                        if !wordy(left) || !wordy(right) {
+                            continue;
+                        }
+                        let mut joined: Vec<String> = sequence[..at].to_vec();
+                        joined.push(format!("{left}{right}"));
+                        joined.extend_from_slice(&sequence[at + 2..]);
+                        let mut name: Vec<String> = Vec::new();
+                        for token in &joined {
+                            if !name.contains(token) {
+                                name.push(token.clone());
+                            }
+                        }
+                        variants.push(Interpretation {
+                            name,
+                            sequence: joined,
+                            typed: String::new(),
+                            respelled: true,
+                            joined: true,
+                            ..interpretation.clone()
+                        });
+                    }
+                }
+                with_joined.push(interpretation);
+                with_joined.extend(variants);
+            }
+            interpretations = with_joined;
         }
         // "Keizersgracht 109, 1015 CJ", "350 5th Ave 10118": one or two
         // words after the name that hold a digit may be a postcode. Index
@@ -2592,6 +2648,20 @@ impl<S: Storage> Index<S> {
                     return hits;
                 }
             }
+            // Nothing as written: two neighbouring words read as one,
+            // before any typo is assumed.
+            if mode == Mode::Strict && interpretations.iter().any(|reading| reading.joined) {
+                self.joined_pass.set(true);
+                let candidates = self.candidates(&interpretations, query, mode, &scope).await;
+                let hits = self
+                    .verify(candidates, &interpretations, query, mode, &scope)
+                    .await;
+                self.joined_pass.set(false);
+                if !hits.is_empty() {
+                    self.pass_reads.borrow_mut().push(self.reads.get());
+                    return hits;
+                }
+            }
         }
         self.pass_reads.borrow_mut().push(self.reads.get());
         Vec::new()
@@ -2676,6 +2746,9 @@ impl<S: Storage> Index<S> {
         scope: &Scope<'_>,
     ) -> HashMap<(u32, usize), Candidate> {
         let mut pool: HashMap<(u32, usize), Candidate> = HashMap::new();
+        if interpretation.joined != self.joined_pass.get() {
+            return pool;
+        }
         // A reading with a postcode is gathered as the name and the
         // postcode together: the postcode's list is the short one.
         // (A postcode with nothing or only a number beside it is taken as

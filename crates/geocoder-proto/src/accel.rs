@@ -200,6 +200,14 @@ pub fn write_names(dir: &Path) -> Result<u64, String> {
 }
 
 pub fn write(dir: &Path) -> Result<AccelStats, String> {
+    let stats = write_lists(dir)?;
+    write_pointers(dir)?;
+    Ok(stats)
+}
+
+/// `write` without the pointers: what is derived from the dictionary, the
+/// postings and the areas alone, so that a job needs no records for it.
+pub fn write_lists(dir: &Path) -> Result<AccelStats, String> {
     let map = |name: &str| -> Result<Mmap, String> {
         let file = io(File::open(dir.join(name)), name)?;
         // Safety: the index is not modified while this runs.
@@ -319,7 +327,6 @@ pub fn write(dir: &Path) -> Result<AccelStats, String> {
         std::fs::write(&meta_path, serde_json::to_vec_pretty(&meta).unwrap()),
         "meta.json",
     )?;
-    write_pointers(dir)?;
     Ok(stats)
 }
 
