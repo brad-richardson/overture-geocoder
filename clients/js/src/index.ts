@@ -5,7 +5,7 @@
  */
 
 // NOTE: @bradrichardson/overturemaps is an OPTIONAL peer dependency.
-// It pulls in DuckDB-WASM + Apache Arrow, so it is only loaded on demand
+// It pulls in Parquet and Apache Arrow readers, so it is only loaded on demand
 // (via dynamic import) by the geometry methods that need it:
 // getFullGeometry, getNearbyPlaces, getNearbyAddresses, verifyContainsPoint,
 // and reverse(..., { verifyGeometry: true }).
@@ -179,6 +179,11 @@ export interface OverturePlace {
     primary: string;
     common?: Record<string, string>;
   };
+  /**
+   * Place categories. Overture removed the `categories` property in September
+   * 2026; for later releases this is filled from its replacement, `taxonomy`,
+   * whose labels differ in part (e.g. `bank` instead of `banks`).
+   */
   categories?: {
     primary?: string;
     alternate?: string[];
@@ -227,7 +232,9 @@ export interface NearbySearchOptions {
    */
   limit?: number;
   /**
-   * Category filter for places (e.g., 'restaurant', 'cafe')
+   * Category filter for places (e.g., 'restaurant', 'cafe'). Matches the
+   * primary category exactly: 'restaurant' does not match 'pizza_restaurant'.
+   * Reads all places in the radius, so keep `radiusKm` small.
    */
   category?: string;
 }
@@ -268,7 +275,7 @@ export interface ReverseAndRefineOptions {
    */
   nearbyLimit?: number;
   /**
-   * Category filter for places
+   * Category filter for places (see {@link NearbySearchOptions.category})
    */
   placeCategory?: string;
 }
@@ -642,8 +649,8 @@ export class OvertureGeocoder {
   }
 
   /**
-   * Close DuckDB connection and release resources.
-   * Call this when done with geometry/place/address fetching to free memory.
+   * Release resources held by the optional geometry module.
+   * Call this when done with geometry/place/address fetching.
    * No-op if the optional geometry module was never loaded.
    */
   async close(): Promise<void> {
@@ -706,8 +713,13 @@ export class OvertureGeocoder {
     const { readByBboxAll } = await this.loadOvertureMaps();
 
     try {
-      // Fetch more than needed since we'll filter by exact distance
-      const features = await readByBboxAll("place", bbox, { limit: limit * 3 });
+      // Fetch more than needed since we'll filter by exact distance. The limit
+      // applies before the category filter, so it would drop most matches.
+      const features = await readByBboxAll(
+        "place",
+        bbox,
+        category ? {} : { limit: limit * 3 }
+      );
 
       // Calculate distances and filter
       return features
@@ -720,7 +732,7 @@ export class OvertureGeocoder {
           return {
             id: f.id as string,
             names: props.names as OverturePlace["names"],
-            categories: props.categories as OverturePlace["categories"],
+            categories: this.placeCategories(props),
             addresses: props.addresses as OverturePlace["addresses"],
             phones: props.phones as string[],
             websites: props.websites as string[],
@@ -1051,6 +1063,28 @@ export class OvertureGeocoder {
 
   private delay(ms: number): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  /**
+   * Categories of an Overture place. Releases before September 2026 have
+   * `categories`; later ones only have `taxonomy`, where `primary` has the same
+   * meaning and `alternate` is called `alternates`.
+   */
+  private placeCategories(
+    props: Record<string, unknown>
+  ): OverturePlace["categories"] {
+    if (props.categories) {
+      return props.categories as OverturePlace["categories"];
+    }
+    const taxonomy = props.taxonomy as
+      | { primary?: string; alternates?: string[] | null }
+      | null
+      | undefined;
+    if (!taxonomy) return undefined;
+    return {
+      primary: taxonomy.primary,
+      alternate: taxonomy.alternates ?? undefined,
+    };
   }
 
   /**
