@@ -18,20 +18,34 @@ coordinates, ids. The code's MIT license does not cover that data.
 Overture publishes the license of each theme and source at
 <https://docs.overturemaps.org/attribution/>. That page is the authority.
 
-| What v2 uses | Overture theme | License, as we read Overture's page |
+| What v2 uses | Overture theme | What Overture's page says for the theme |
 |---|---|---|
-| Streets | transportation | ODbL (OpenStreetMap data) |
-| Named buildings | buildings | ODbL (OpenStreetMap and other sources) |
-| Divisions | divisions | ODbL (OpenStreetMap and other sources) |
-| Natural features | base | ODbL (OpenStreetMap and other sources) |
-| Places | places | per source; mostly CDLA Permissive 2.0 |
-| Addresses | addresses | per source; many different licenses |
+| Streets | transportation | "License for theme: ODbL" |
+| Named buildings | buildings | "License for theme: ODbL" |
+| Divisions | divisions | "License for theme: ODbL" |
+| Natural features | base | "License for theme: ODbL" |
+| Places | places | no theme line; a license per source (below) |
+| Addresses | addresses | no single license; terms per source (below) |
 
-**Not confirmed word for word:** the license column. Overture's page is
-long, and we read the per-theme lines through a summary, not directly.
-Check each row against Overture's page before relying on it. The same holds
-for the per-source list of places (Meta, Microsoft, Foursquare and others)
-and of addresses.
+Read directly from Overture's page on 2026-12-24 (the page says "Last
+updated on May 15, 2026"). Under each of the four ODbL themes the first
+credit line is:
+
+> © OpenStreetMap contributors. Available under the Open Database License.
+
+Each of those themes also lists other sources with licenses of their own,
+for example "Google Open Buildings. Available under CC BY 4.0." under
+buildings and "geoBoundaries. Available under CC BY 4.0." under divisions.
+Take the full list from Overture's page.
+
+Places lists one line per source. Ten read "Available under CDLA Permissive
+2.0" (Meta, Microsoft, PinMeTo, Krick, RenderSEO, DAC, BrightQuery, Birdeye,
+Uberall, OpenTravel Alliance). Two differ:
+
+> Data from Foursquare. Copyright 2024 Foursquare Labs, Inc. All rights
+> reserved. Available under Apache 2.0.
+
+> Data from AllThePlaces. Available under CC0 1.0.
 
 About addresses, Overture's page says:
 
@@ -127,13 +141,13 @@ ODbL:
 
 Show it wherever you show answers from this geocoder, for example next to
 the results or on the map. Overture's page lists further credit lines per
-source. We have not copied them here; take them from Overture's page.
+source, and a long list per country for addresses. We have not copied them
+all here; take them from Overture's page.
 
 v2's answers do not carry an attribution field yet. That is a known gap.
 
 ## Not confirmed
 
-- The license of each theme and source, word for word (see the table).
 - Which address sources need their own credit or carry special terms.
 - How the OpenStreetMap geocoding guideline applies to Overture's mixed
   themes.
