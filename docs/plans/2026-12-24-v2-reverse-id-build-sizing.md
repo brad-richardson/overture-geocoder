@@ -183,3 +183,126 @@ it.
 | 1 | R2 credentials for the prototype bucket as Actions secrets, for staging and upload? | Yes, a token scoped to that bucket only. |
 | 2 | May the workflow switch the prototype by itself after the sets pass, or stop for a yes? | Stop for a yes until two monthly builds have gone well. |
 | 3 | Larger runner as fallback, which means an organisation and a paid plan? | Only if the profile shows the on-disk build cannot fit 15 GiB. |
+
+## 4. Measured on 2026-12-25
+
+### Reverse (rule, pass marks and expected numbers written before the run)
+
+Seed `v2-reverse-2026-12-24`. Records and address points of four areas taken
+from world v10 in file order, so block numbers are the world's: the
+Netherlands box (4.10 million records, 16.77 million address points), New
+York City (0.73 / 1.44 million), Tokyo (0.75 / 0.38 million), São Paulo (0.96
+/ 5.19 million). The records are in Morton order in all four (checked).
+
+The scan simulated: the query point's cell at level 18 of the Morton code
+(about 150 m) and its 8 neighbours; each run of whole 64-record blocks is one
+read. If the nearest record found is farther than the edge of that square, a
+second round at level 16, then a third at level 14. 1,000 queries per area
+and kind: A, an address point moved 5 to 30 m; P, a place moved 5 to 30 m; R,
+a random point with a record within 5 km. Brute force over the area agreed
+with every answer the scan called certain (0 of 200 differ per row for A and
+P).
+
+Nearest record of the layers place, building, street, address street:
+
+| Area | Kind | Certain in round 1 | Within 2 rounds | Reads p50 / p95 / max | KB read, p95 |
+|---|---|---|---|---|---|
+| Netherlands | A | 96.6% | 99.9% | 1 / 3 / 6 | 55 |
+| Netherlands | P | 100% | 100% | 1 / 3 / 5 | 77 |
+| Netherlands | R | 24.7% | 73.7% | 2 / 6 / 12 | 153 |
+| New York | A | 95.5% | 100% | 2 / 4 / 7 | 121 |
+| New York | P | 100% | 100% | 3 / 5 / 5 | 582 |
+| New York | R | 66.9% | 90.3% | 2 / 7 / 11 | 340 |
+| Tokyo | A | 97.1% | 100% | 2 / 4 / 8 | 126 |
+| Tokyo | P | 100% | 100% | 2 / 4 / 5 | 289 |
+| Tokyo | R | 82.8% | 92.2% | 2 / 5 / 9 | 163 |
+| São Paulo | A | 99.9% | 100% | 2 / 4 / 5 | 67 |
+| São Paulo | P | 100% | 100% | 2 / 4 / 5 | 190 |
+| São Paulo | R | 89.4% | 99.5% | 2 / 4 / 10 | 123 |
+
+The KB figures use the area's mean record size, so they are estimates; the
+read and block counts are exact for the simulation.
+
+The nearest address point, for the A queries:
+
+| Area | Way (a), address file: certain within 2 rounds | Reads p50 / p95 / max | KB p95 | Way (b), three nearest address streets: right address |
+|---|---|---|---|---|
+| Netherlands | 100% | 1 / 2 / 4 | 48 | 66.7% |
+| New York | 100% | 1 / 2 / 4 | 48 | 19.3% |
+| Tokyo | 100% | 1 / 2 / 4 | 24 | 42.1% |
+| São Paulo | 100% | 1 / 2 / 4 | 48 | 55.8% |
+
+Against the marks:
+
+1. True nearest record within two rounds in at least 99% of A and P: **met**
+   in every area (99.9% to 100%).
+2. Reads at most 16 at the 95th percentile: **met** (3 to 5). At most 256 KB:
+   met for A everywhere; **not met for P in New York (582 KB) and Tokyo (289
+   KB)**. A 150 m square in a dense centre holds many records. The first
+   round should start one or two levels finer there; not yet measured.
+3. Way (b) at least 95%: **not met** (19% to 67%; I expected 85%). The
+   address-point file, way (a), is needed.
+4. Way (a) at most 4 reads at the 95th percentile: **met** (2).
+5. Id by position, below: met for the ids v1 knows.
+
+Random points: within three rounds (about 2.4 km) 93.1% to 100% are certain;
+the rest have no record that near and would answer empty or go to v1's
+division reverse.
+
+A street's record is one point for the whole street, so "nearest street" by
+this scan is the nearest street point on record, not the nearest street
+line. Not measured here.
+
+### Id by position
+
+50 ids per kind from the Netherlands box, asked of v1's public `/id/` (250
+requests, paced); then the level-18 scan at the centre of the box v1 gives.
+
+| Kind | Known to v1 | Record among the blocks read, round 1 | Box diagonal, p50 / p95 |
+|---|---|---|---|
+| Place | 46 of 50 | 46 of 46 | 1 m / 1 m |
+| Building | 50 of 50 | 50 of 50 | 48 m / 106 m |
+| Street | 50 of 50 | 50 of 50 | 149 m / 588 m |
+| Division | 50 of 50 | 50 of 50 | 1 m / 1 m |
+| Address | 10 of 50 | 10 of 10 | 1 m / 1 m |
+
+So v2 needs no id file of its own: an id v1 knows leads to v2's record in
+one round. But **v1's id index and v2's index come from different Overture
+releases** (v1: 2026-11-18.0; v2: places 2026-12-16.0, addresses
+2026-07-22). v1 does not know 40 of 50 sampled address ids and 4 of 50 place
+ids. With both built from the same release each month, as the hosted build
+would do, this gap closes; until then `/v2/id/` answers 404 for such ids
+although search returns them.
+
+### Build memory
+
+Trial area (9.92 million records, 54.5 million postings), sampled every
+second from `/proc/<pid>/status`, load average about 20:
+
+| | Whole process | Of which the build's own memory | Of which mapped file pages |
+|---|---|---|---|
+| Peak of the whole | 2.55 GiB | 0.14 GiB | 2.41 GiB |
+| Peak of its own memory | 1.37 GiB | 1.36 GiB | 0 |
+
+The peak the build reports is mostly pages of mapped files (the rows it
+reads and the scratch file it sorts in), which the system can drop. Its own
+memory has two humps: 1.08 GiB at the end of tokenising and 1.36 GiB while
+the typo rows are sorted.
+
+Scaled to the world by structure (**estimate**; record order 16 bytes and
+record table 32 bytes a record, record-term list 4 bytes a posting, the
+dictionary, and the typo rows at 76 bytes each as measured): about 17 to 19
+GiB at the end of tokenising and about 11 GiB in the typo sort, against the
+43.0 GiB the world build reported. A world run with the same sampling would
+confirm it; my permission check blocked that run and it waits for Brad.
+
+What follows for a 15 GiB runner, if the estimate holds:
+
+- Memory is over by a few GiB, not by a factor of three. Moving the
+  per-record tables and the typo rows into scratch files, as the posting
+  entries already are, would be enough; no full rewrite as sorted runs.
+- Disk is the harder limit: rows 28 GB, the scratch file about 31 GB,
+  postings 31 GB and records 28 GB are on disk together, about 118 GB
+  against 86 GB free.
+- Time on 4 cores is not known; the build is mostly one thread (2,606 s
+  here), so it should not be far off.
