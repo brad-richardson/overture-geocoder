@@ -168,3 +168,317 @@ pub async fn forward<S: Storage>(
         bytes,
     )
 }
+
+// ---------------------------------------------------------------------------
+// Reverse and id lookup, in the shape of the v2 contract draft: a GeoJSON
+// FeatureCollection in the GeocodeJSON form. A field the index cannot fill
+// is left out, never written as null.
+
+use crate::reverse::{self, Found, Layers, ReverseQuery, ReverseTables};
+
+const GEOCODEJSON_VERSION: &str = "0.1.0";
+
+fn error(status: u16, code: &str, message: &str) -> (u16, Value, u64, u64) {
+    (status, json!({"error": code, "message": message}), 0, 0)
+}
+
+/// The spec's `type` and v2's `layer` for a record.
+fn type_and_layer(found: &Found) -> (&'static str, &'static str) {
+    match found.kind.as_str() {
+        "address" => ("house", "address"),
+        "street" => ("street", "street"),
+        "building" => ("building", "building"),
+        "postcode" => ("postcode", "postcode"),
+        "division" => (
+            match found.category.as_str() {
+                "country" | "dependency" => "country",
+                "region" | "macroregion" => "region",
+                "county" | "macrocounty" => "county",
+                "locality" | "localadmin" => "city",
+                "neighborhood" | "macrohood" | "microhood" => "district",
+                _ => "locality",
+            },
+            "division",
+        ),
+        _ => ("poi", "poi"),
+    }
+}
+
+/// The Overture id of a record, if it has one of its own. A street known
+/// only from its addresses has none, nor has a postcode.
+fn overture_id(id: &str) -> Option<&str> {
+    let id = id.strip_prefix("base:").unwrap_or(id);
+    (!id.starts_with("street:") && !id.starts_with("n:") && !id.contains(":postcode:"))
+        .then_some(id)
+}
+
+/// One feature in the contract's shape.
+pub fn feature(found: &Found, with_distance: bool) -> Value {
+    let (kind, layer) = type_and_layer(found);
+    let mut geocoding = serde_json::Map::new();
+    geocoding.insert("type".into(), json!(kind));
+    let mut label = found.name.clone();
+    // A division's locality field holds the words it is found by, not a
+    // place name: it is not shown.
+    let locality = if layer == "division" {
+        ""
+    } else {
+        found.locality.as_str()
+    };
+    let place = [found.postcode.as_str(), locality]
+        .iter()
+        .filter(|part| !part.is_empty())
+        .copied()
+        .collect::<Vec<_>>()
+        .join(" ");
+    for part in [place.as_str(), found.country.as_str()] {
+        if !part.is_empty() && part != found.name {
+            label.push_str(", ");
+            label.push_str(part);
+        }
+    }
+    geocoding.insert("label".into(), json!(label));
+    geocoding.insert("name".into(), json!(found.name));
+    let mut text = |key: &str, value: &str| {
+        if !value.is_empty() {
+            geocoding.insert(key.into(), json!(value));
+        }
+    };
+    text("housenumber", &found.housenumber);
+    text("street", &found.street);
+    text("postcode", &found.postcode);
+    text("city", locality);
+    text("state_code", &found.region);
+    text("country_code", &found.country);
+    if let Some(id) = overture_id(&found.id) {
+        geocoding.insert("id".into(), json!(id));
+    }
+    geocoding.insert("layer".into(), json!(layer));
+    if layer != "address" {
+        if !found.category.is_empty() {
+            geocoding.insert("category".into(), json!(found.category));
+        }
+        if !found.brand.is_empty() && layer == "poi" {
+            geocoding.insert("brand".into(), json!(found.brand));
+        }
+    }
+    if with_distance {
+        geocoding.insert(
+            "distance".into(),
+            // Kilometres, to the centimetre.
+            json!((found.distance_m * 100.0).round() / 100_000.0),
+        );
+    }
+    let mut feature = json!({
+        "type": "Feature",
+        "geometry": {"type": "Point", "coordinates": [found.lon, found.lat]},
+        "properties": {"geocoding": Value::Object(geocoding)},
+    });
+    if let Some(id) = overture_id(&found.id) {
+        feature["id"] = json!(id);
+    }
+    feature
+}
+
+fn collection(features: Vec<Value>, query: Value, data_version: &str) -> Value {
+    json!({
+        "type": "FeatureCollection",
+        "geocoding": {
+            "version": GEOCODEJSON_VERSION,
+            "query": query,
+            "data_version": data_version,
+        },
+        "features": features,
+    })
+}
+
+/// `GET /v2/reverse?lat=&lon=[&limit=&radius=&layer=&debug=1]`. Nothing
+/// near is an empty collection, not an error.
+pub async fn reverse_answer<S: Storage>(
+    storage: &S,
+    tables: Option<&ReverseTables>,
+    params: &HashMap<String, String>,
+    data_version: &str,
+) -> (u16, Value, u64, u64) {
+    let number = |name: &str| params.get(name).map(|value| value.trim().parse::<f64>());
+    let lat = match number("lat") {
+        Some(Ok(lat)) if (-90.0..=90.0).contains(&lat) => lat,
+        Some(Ok(_)) => return error(400, "invalid_request", "lat must be between -90 and 90"),
+        _ => {
+            return error(
+                400,
+                "invalid_request",
+                "lat is required and must be a number",
+            )
+        }
+    };
+    let lon = match number("lon") {
+        Some(Ok(lon)) if (-180.0..=180.0).contains(&lon) => lon,
+        Some(Ok(_)) => return error(400, "invalid_request", "lon must be between -180 and 180"),
+        _ => {
+            return error(
+                400,
+                "invalid_request",
+                "lon is required and must be a number",
+            )
+        }
+    };
+    let limit = match params.get("limit").map(|value| value.parse::<usize>()) {
+        None => 1,
+        Some(Ok(limit)) if (1..=10).contains(&limit) => limit,
+        Some(_) => return error(400, "invalid_request", "limit must be between 1 and 10"),
+    };
+    // Kilometres, as Photon's.
+    let radius_m = match number("radius") {
+        None => reverse::DEFAULT_RADIUS_M,
+        Some(Ok(km)) if km > 0.0 && km * 1000.0 <= reverse::MAX_RADIUS_M => km * 1000.0,
+        Some(_) => {
+            return error(
+                400,
+                "invalid_request",
+                "radius is in km, above 0 and at most 2",
+            )
+        }
+    };
+    let layers = match params.get("layer") {
+        None => Layers::DEFAULT,
+        Some(list) => match Layers::parse(list) {
+            Some(layers) => layers,
+            None => {
+                return error(
+                    400,
+                    "invalid_request",
+                    "layer is a comma list of address, street, poi, building",
+                )
+            }
+        },
+    };
+    let Some(tables) = tables else {
+        return error(
+            503,
+            "reverse_unavailable",
+            "this index has no reverse files",
+        );
+    };
+    let query = ReverseQuery {
+        lat,
+        lon,
+        limit,
+        radius_m,
+        layers,
+    };
+    match reverse::reverse(storage, tables, &query).await {
+        Ok((found, stats)) => {
+            let features = found.iter().map(|one| feature(one, true)).collect();
+            let mut body = collection(
+                features,
+                json!({"lat": lat, "lon": lon, "limit": limit, "radius": radius_m / 1000.0}),
+                data_version,
+            );
+            // A dense place can end the search before the radius asked for.
+            if !stats.certain {
+                body["geocoding"]["radius_searched"] = json!((stats.searched_m).round() / 1000.0);
+            }
+            if params.get("debug").is_some_and(|value| value == "1") {
+                body["debug"] = json!({"reads": stats.reads, "bytes": stats.bytes,
+                    "rounds": stats.rounds, "certain": stats.certain});
+            }
+            (200, body, stats.reads, stats.bytes)
+        }
+        Err(message) => (
+            503,
+            json!({"error": "storage_unavailable", "message": message}),
+            0,
+            0,
+        ),
+    }
+}
+
+/// Whether a path segment can be an Overture id: letters, digits and "-".
+pub fn plausible_id(id: &str) -> bool {
+    (2..=64).contains(&id.len())
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+}
+
+/// `GET /v2/id/:id`, from what v1's id index says of the id (`v1`: the body
+/// of v1's `/id/` answer). If v2's index holds the record it is found by
+/// position and answered whole; otherwise the answer has what v1's index
+/// holds and nothing else.
+pub async fn id_answer<S: Storage>(
+    storage: &S,
+    tables: Option<&ReverseTables>,
+    id: &str,
+    v1: &Value,
+    data_version: &str,
+) -> (u16, Value, u64, u64) {
+    let corner = |name: &str| v1["bbox"][name].as_f64();
+    let (Some(west), Some(south), Some(east), Some(north)) = (
+        corner("xmin"),
+        corner("ymin"),
+        corner("xmax"),
+        corner("ymax"),
+    ) else {
+        return error(
+            502,
+            "id_index_unreadable",
+            "the id index answered without a box",
+        );
+    };
+    let (mut reads, mut bytes) = (0, 0);
+    let mut held: Option<Found> = None;
+    if let Some(tables) = tables {
+        match reverse::by_id(
+            storage,
+            tables,
+            id,
+            (south + north) / 2.0,
+            (west + east) / 2.0,
+        )
+        .await
+        {
+            Ok((found, stats)) => {
+                held = found;
+                reads = stats.reads;
+                bytes = stats.bytes;
+            }
+            Err(message) => {
+                return (
+                    503,
+                    json!({"error": "storage_unavailable", "message": message}),
+                    0,
+                    0,
+                )
+            }
+        }
+    }
+    let mut one = match &held {
+        Some(found) => feature(found, false),
+        None => json!({
+            "type": "Feature",
+            "id": id,
+            "geometry": Value::Null,
+            "properties": {"geocoding": {"id": id}},
+        }),
+    };
+    one["bbox"] = json!([west, south, east, north]);
+    // What the id index knows of the id in Overture's own terms.
+    for (ours, theirs) in [
+        ("overture_type", "feature_type"),
+        ("overture_theme", "theme"),
+        ("overture_release", "last_seen_release"),
+        ("overture_path", "overture_path"),
+        ("exists_in_current_release", "exists_in_current_release"),
+    ] {
+        if !v1[theirs].is_null() {
+            one["properties"]["geocoding"][ours] = v1[theirs].clone();
+        }
+    }
+    (
+        200,
+        collection(vec![one], json!({"id": id}), data_version),
+        reads,
+        bytes,
+    )
+}

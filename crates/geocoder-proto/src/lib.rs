@@ -40,6 +40,7 @@ pub mod format;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod fs;
 pub mod numbers;
+pub mod reverse;
 pub mod search;
 pub mod text;
 pub mod written;

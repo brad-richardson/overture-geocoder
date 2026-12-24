@@ -18,8 +18,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use futures_executor::block_on;
-use geocoder_proto::api::forward;
+use geocoder_proto::api::{forward, id_answer, plausible_id, reverse_answer};
 use geocoder_proto::fs::FsStorage;
+use geocoder_proto::reverse::ReverseTables;
 use geocoder_proto::search::{Index, Tables};
 use serde_json::json;
 use tiny_http::{Header, Method, Response, Server};
@@ -27,6 +28,8 @@ use tiny_http::{Header, Method, Response, Server};
 struct Args {
     index: PathBuf,
     listen: String,
+    /// Where v1's id index is asked (its public `/id/` route).
+    id_index: String,
     defaults: HashMap<String, String>,
 }
 
@@ -46,6 +49,9 @@ fn parse_args() -> Result<Args, String> {
     let listen = values
         .remove("listen")
         .unwrap_or_else(|| "127.0.0.1:8798".into());
+    let id_index = values
+        .remove("id-index")
+        .unwrap_or_else(|| "https://geocoder.bradr.dev/id/".into());
     // `--set ordinals=0&completions=2`: parameters every query gets unless
     // it gives its own, to run a test set with a switch thrown.
     let defaults = values
@@ -62,12 +68,42 @@ fn parse_args() -> Result<Args, String> {
     Ok(Args {
         index: PathBuf::from(index),
         listen,
+        id_index,
         defaults,
     })
 }
 
 fn header(name: &str, value: &str) -> Header {
     Header::from_bytes(name.as_bytes(), value.as_bytes()).expect("static header")
+}
+
+/// What v1's id index says of an id (`None`: it does not know it). The id
+/// has only letters, digits and "-".
+fn ask_id_index(base: &str, id: &str) -> Result<Option<serde_json::Value>, String> {
+    let output = std::process::Command::new("curl")
+        .args([
+            "-sS",
+            "-m",
+            "15",
+            "-A",
+            "proto-eval",
+            "-w",
+            "\n%{http_code}",
+        ])
+        .arg(format!("{base}{id}"))
+        .output()
+        .map_err(|error| format!("curl: {error}"))?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    let (body, status) = text
+        .rsplit_once('\n')
+        .ok_or("no answer from the id index")?;
+    match status.trim() {
+        "200" => serde_json::from_str(body)
+            .map(Some)
+            .map_err(|error| format!("the id index answered something unreadable: {error}")),
+        "404" => Ok(None),
+        other => Err(format!("the id index answered {other}")),
+    }
 }
 
 /// Counts what is allocated, to say what the tables hold.
@@ -125,6 +161,25 @@ fn main() {
         MOST.load(Ordering::Relaxed) as f64 / 1e6,
         parts.join(", ")
     );
+    let reverse_tables = match block_on(ReverseTables::load(&FsStorage::new(&args.index))) {
+        Ok(tables) => tables,
+        Err(message) => {
+            eprintln!("error: reverse files: {message}");
+            std::process::exit(1);
+        }
+    };
+    match &reverse_tables {
+        Some(tables) => eprintln!(
+            "reverse tables in memory: {:.1} MB",
+            tables.held_bytes() as f64 / 1e6
+        ),
+        None => eprintln!("no reverse files in this index (run proto-reverse)"),
+    }
+    let data_version = args
+        .index
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
     let server = match Server::http(&args.listen) {
         Ok(server) => server,
         Err(error) => {
@@ -149,6 +204,51 @@ fn main() {
                     // Worker does.
                     let view = Index::new(FsStorage::new(&args.index), Rc::clone(&tables));
                     block_on(forward(&view, &params))
+                }
+                "/v2/reverse" => {
+                    let params: HashMap<String, String> = url
+                        .query_pairs()
+                        .map(|(key, value)| (key.into_owned(), value.into_owned()))
+                        .collect();
+                    block_on(reverse_answer(
+                        &FsStorage::new(&args.index),
+                        reverse_tables.as_ref(),
+                        &params,
+                        &data_version,
+                    ))
+                }
+                path if path.starts_with("/v2/id/") => {
+                    let id = &path["/v2/id/".len()..];
+                    if plausible_id(id) {
+                        match ask_id_index(&args.id_index, id) {
+                            Ok(Some(v1)) => block_on(id_answer(
+                                &FsStorage::new(&args.index),
+                                reverse_tables.as_ref(),
+                                id,
+                                &v1,
+                                &data_version,
+                            )),
+                            Ok(None) => (
+                                404,
+                                json!({"error": "not_found", "message": "no such id"}),
+                                0,
+                                0,
+                            ),
+                            Err(message) => (
+                                502,
+                                json!({"error": "id_index_unavailable", "message": message}),
+                                0,
+                                0,
+                            ),
+                        }
+                    } else {
+                        (
+                            400,
+                            json!({"error": "invalid_request", "message": "not an Overture id"}),
+                            0,
+                            0,
+                        )
+                    }
                 }
                 "/health" => (200, json!({"status": "ok", "engine": "proto"}), 0, 0),
                 _ => (404, json!({"error": "not_found"}), 0, 0),

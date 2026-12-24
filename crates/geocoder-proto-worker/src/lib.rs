@@ -14,7 +14,8 @@ use std::time::Duration;
 use futures_util::future::{join_all, select, Either, FutureExt, LocalBoxFuture, Shared};
 use futures_util::StreamExt;
 
-use geocoder_proto::api::forward;
+use geocoder_proto::api::{forward, id_answer, plausible_id, reverse_answer};
+use geocoder_proto::reverse::ReverseTables;
 use geocoder_proto::search::{Index, Storage, Tables};
 use worker::wasm_bindgen::JsValue;
 use worker::wasm_bindgen_futures::spawn_local;
@@ -27,6 +28,9 @@ thread_local! {
     /// The in-memory tables of the index named by `INDEX_PREFIX`, loaded by
     /// the first request an isolate serves.
     static TABLES: RefCell<Option<(String, Rc<Tables>)>> = const { RefCell::new(None) };
+    /// The sparse indexes of the reverse files of the index named; `None`
+    /// inside: that index has no reverse files.
+    static REVERSE: RefCell<Option<(String, Option<Rc<ReverseTables>>)>> = const { RefCell::new(None) };
 }
 
 /// Most bytes of index blocks an isolate keeps for later queries.
@@ -1130,6 +1134,87 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
     }
     if url.path() == "/diag" {
         return json(200, &diag(&storage, &params).await);
+    }
+    // Reverse and id lookup: the contract's routes. They need none of the
+    // forward tables, only the two sparse indexes of the reverse files.
+    let id = url.path().strip_prefix("/v2/id/").map(str::to_string);
+    if url.path() == "/v2/reverse" || id.is_some() {
+        let held = REVERSE.with(|slot| {
+            slot.borrow()
+                .as_ref()
+                .filter(|(loaded, _)| *loaded == prefix)
+                .map(|(_, tables)| tables.clone())
+        });
+        let tables = match held {
+            Some(tables) => tables,
+            None => match ReverseTables::load(&storage).await {
+                Ok(tables) => {
+                    let tables = tables.map(Rc::new);
+                    REVERSE.with(|slot| {
+                        *slot.borrow_mut() = Some((prefix.clone(), tables.clone()));
+                    });
+                    tables
+                }
+                Err(message) => {
+                    return json(
+                        503,
+                        &serde_json::json!({"error": "storage_unavailable", "message": message}),
+                    )
+                }
+            },
+        };
+        let version = prefix.trim_end_matches('/');
+        let (status, body, reads, bytes) = match id {
+            None => reverse_answer(&storage, tables.as_deref(), &params, version).await,
+            Some(id) if !plausible_id(&id) => (
+                400,
+                serde_json::json!({"error": "invalid_request", "message": "not an Overture id"}),
+                0,
+                0,
+            ),
+            // v1's id index, asked through v1's public route; v1 is only read.
+            Some(id) => {
+                let mut upstream =
+                    worker::Fetch::Url(worker::Url::parse(&format!("{V1_ORIGIN}/id/{id}"))?)
+                        .send()
+                        .await?;
+                match upstream.status_code() {
+                    200 => match upstream.json::<serde_json::Value>().await {
+                        Ok(v1) => id_answer(&storage, tables.as_deref(), &id, &v1, version).await,
+                        Err(_) => (
+                            502,
+                            serde_json::json!({"error": "id_index_unreadable"}),
+                            0,
+                            0,
+                        ),
+                    },
+                    404 => (
+                        404,
+                        serde_json::json!({"error": "not_found", "message": "no such id"}),
+                        0,
+                        0,
+                    ),
+                    other => (
+                        502,
+                        serde_json::json!({"error": "id_index_unavailable",
+                            "message": format!("the id index answered {other}")}),
+                        0,
+                        0,
+                    ),
+                }
+            }
+        };
+        let mut response = json(status, &body)?;
+        let headers = response.headers_mut();
+        headers.set("X-Storage-Reads", &reads.to_string())?;
+        headers.set("X-Storage-Bytes", &bytes.to_string())?;
+        headers.set(
+            "X-Query-Ms",
+            &Date::now().as_millis().saturating_sub(started).to_string(),
+        )?;
+        headers.set("X-Data-Version", version)?;
+        headers.set("Cache-Control", "no-store")?;
+        return Ok(response);
     }
     // The client's own name for this request (letters, digits, "-"), kept
     // only to say afterwards what became of it.
