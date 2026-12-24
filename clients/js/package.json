@@ -8,9 +8,14 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js",
-      "require": "./dist/index.cjs"
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
     }
   },
   "files": [
@@ -19,7 +24,8 @@
     "LICENSE"
   ],
   "scripts": {
-    "build": "tsup src/index.ts --format cjs,esm --dts --clean",
+    "build": "tsup src/index.ts --format cjs,esm --clean && npm run build:types",
+    "build:types": "tsc -p tsconfig.build.json && cp dist/index.d.ts dist/index.d.cts",
     "prepublishOnly": "npm run build",
     "test": "vitest",
     "test:ci": "vitest run",
@@ -60,9 +66,9 @@
   },
   "devDependencies": {
     "@bradrichardson/overturemaps": "^0.4.2",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "tsup": "^9.0.0",
-    "typescript": "^6.0.3",
+    "typescript": "^7.1.2",
     "vitest": "^5.1.2"
   }
 }

@@ -104,11 +104,6 @@ const geojson2 = await geocoder.search('Boston', { format: 'geojson' });
 const reverseGeojson = await geocoder.reverseGeoJSON(42.3588336, -71.0578303);
 ```
 
-> **Note:** `reverseGeoJSON` (and `reverse` with `format: "geojson"`) requires
-> an updated worker. The currently deployed worker ignores `format=geojson`
-> on `/reverse` and returns a plain JSON object; a server-side fix is in
-> flight.
-
 ### Full Geometry Fetching (optional peer dependency)
 
 Fetch full geometries from Overture S3 data (requires
@@ -191,8 +186,8 @@ import type {
   (returns `GeoJSONFeatureCollection` when `format: "geojson"`)
 - `searchGeoJSON(query: string, options?: SearchOptions): Promise<GeoJSONFeatureCollection>`
 - `reverse(lat: number, lon: number, options?: ReverseOptions): Promise<ReverseGeocoderResult[]>`
-  (returns `GeoJSONFeatureCollection` when `format: "geojson"`; requires updated worker)
-- `reverseGeoJSON(lat: number, lon: number): Promise<GeoJSONFeatureCollection>` (requires updated worker)
+  (returns `GeoJSONFeatureCollection` when `format: "geojson"`)
+- `reverseGeoJSON(lat: number, lon: number): Promise<GeoJSONFeatureCollection>`
 - `lookupId(gersId: string): Promise<IdLookupResult | null>` (null on 404; throws with status on 503)
 - `health(): Promise<HealthStatus>`
 - `verifyContainsPoint(gersId: string, lat: number, lon: number): Promise<boolean>` *
