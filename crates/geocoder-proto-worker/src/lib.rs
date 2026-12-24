@@ -14,7 +14,7 @@ use std::time::Duration;
 use futures_util::future::{join_all, select, Either, FutureExt, LocalBoxFuture, Shared};
 use futures_util::StreamExt;
 
-use geocoder_proto::api::{forward, id_answer, plausible_id, reverse_answer};
+use geocoder_proto::api::{forward, id_answer, plausible_id, reverse_answer, search_answer};
 use geocoder_proto::reverse::ReverseTables;
 use geocoder_proto::search::{Index, Storage, Tables};
 use worker::wasm_bindgen::JsValue;
@@ -1030,6 +1030,9 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
             return Ok(response);
         }
         "/v2/forward" | "/proto/v2/forward" | "/diag" => {}
+        // The contract's routes.
+        "/v2/search" | "/v2/reverse" => {}
+        path if path.starts_with("/v2/id/") => {}
         // Rehearsal of v1 and v2 under one hostname: v1's part is passed
         // through, read only, to the live v1 (below, after the rate limit).
         "/v1/search" | "/v1/reverse" | "/v1/health" => {}
@@ -1352,10 +1355,16 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
     // and what the search held stays allocated in the isolate. Under
     // `waitUntil` it is told (the signal above), starts nothing more, ends
     // and gives its memory back.
+    let contract_shape = url.path() == "/v2/search";
+    let version = prefix.clone();
     let search = {
         let rid = rid.clone();
         async move {
-            let outcome = forward(&index, &params).await;
+            let outcome = if contract_shape {
+                search_answer(&index, &params, version.trim_end_matches('/')).await
+            } else {
+                forward(&index, &params).await
+            };
             if let Some(rid) = &rid {
                 trace(rid, |entry| {
                     entry.status = outcome.0;

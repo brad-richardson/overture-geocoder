@@ -206,6 +206,9 @@ pub struct Hit {
     /// In a reading with a house number: an address that has the number in
     /// the place asked for, or a street standing in for one.
     pub numbered: Numbered,
+    /// Of an address answer: the number as shown, and the street's name.
+    pub housenumber: String,
+    pub street: String,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -3642,6 +3645,10 @@ impl<S: Storage> Index<S> {
                     fields[9].parse().unwrap_or(0.0),
                 ),
             };
+            let (housenumber, street) = match &found {
+                Some(row) => (row.label(), fields[1].to_string()),
+                None => (String::new(), String::new()),
+            };
             let (id, name) = match &found {
                 Some(row) if interpretation.number_last => {
                     (row.id.clone(), format!("{} {}", fields[1], row.label()))
@@ -3690,6 +3697,8 @@ impl<S: Storage> Index<S> {
             hits.push(Hit {
                 id,
                 name,
+                housenumber,
+                street,
                 // An address street has its postcodes where a place has its
                 // brand.
                 brand: if fields[FIELD_KIND] == "address" {

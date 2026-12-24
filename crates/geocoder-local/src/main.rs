@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use futures_executor::block_on;
-use geocoder_proto::api::{forward, id_answer, plausible_id, reverse_answer};
+use geocoder_proto::api::{forward, id_answer, plausible_id, reverse_answer, search_answer};
 use geocoder_proto::fs::FsStorage;
 use geocoder_proto::reverse::ReverseTables;
 use geocoder_proto::search::{Index, Tables};
@@ -204,6 +204,15 @@ fn main() {
                     // Worker does.
                     let view = Index::new(FsStorage::new(&args.index), Rc::clone(&tables));
                     block_on(forward(&view, &params))
+                }
+                "/v2/search" => {
+                    let mut params: HashMap<String, String> = args.defaults.clone();
+                    params.extend(
+                        url.query_pairs()
+                            .map(|(key, value)| (key.into_owned(), value.into_owned())),
+                    );
+                    let view = Index::new(FsStorage::new(&args.index), Rc::clone(&tables));
+                    block_on(search_answer(&view, &params, &data_version))
                 }
                 "/v2/reverse" => {
                     let params: HashMap<String, String> = url

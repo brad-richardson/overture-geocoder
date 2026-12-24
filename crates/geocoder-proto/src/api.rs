@@ -12,6 +12,24 @@ pub async fn forward<S: Storage>(
     index: &Index<S>,
     params: &HashMap<String, String>,
 ) -> (u16, Value, u64, u64) {
+    forward_as(index, params, None).await
+}
+
+/// `GET /v2/search`: the same search, answered in the contract's shape (as
+/// reverse and id lookup are). `data_version` names the index.
+pub async fn search_answer<S: Storage>(
+    index: &Index<S>,
+    params: &HashMap<String, String>,
+    data_version: &str,
+) -> (u16, Value, u64, u64) {
+    forward_as(index, params, Some(data_version)).await
+}
+
+async fn forward_as<S: Storage>(
+    index: &Index<S>,
+    params: &HashMap<String, String>,
+    contract: Option<&str>,
+) -> (u16, Value, u64, u64) {
     let Some(text) = params.get("q") else {
         return (
             400,
@@ -34,7 +52,7 @@ pub async fn forward<S: Storage>(
             .get("limit")
             .and_then(|value| value.parse().ok())
             .unwrap_or(10usize)
-            .clamp(1, 50),
+            .clamp(1, if contract.is_some() { 40 } else { 50 }),
     };
     // `ahead=N`: read the records of the first N finalists in one round, in
     // the passes after the strict one; `ahead_strict=1`: in the strict pass too.
@@ -127,6 +145,49 @@ pub async fn forward<S: Storage>(
             )
         }
     };
+    if let Some(data_version) = contract {
+        let features = hits
+            .iter()
+            .map(|hit| {
+                let found = Found {
+                    id: hit.id.clone(),
+                    name: hit.name.clone(),
+                    // A street standing in for an address is a street.
+                    kind: if hit.category == "street" && hit.kind == "address" {
+                        "street".to_string()
+                    } else {
+                        hit.kind.clone()
+                    },
+                    category: hit.category.clone(),
+                    brand: hit.brand.clone(),
+                    locality: hit.locality.clone(),
+                    region: hit.region.clone(),
+                    country: hit.country.clone(),
+                    postcode: hit.postcode.clone(),
+                    housenumber: hit.housenumber.clone(),
+                    street: hit.street.clone(),
+                    lat: hit.lat,
+                    lon: hit.lon,
+                    distance_m: hit.distance_km.unwrap_or(0.0) * 1000.0,
+                };
+                let mut one = feature(&found, hit.distance_km.is_some());
+                one["properties"]["geocoding"]["match"] = json!(hit.match_kind);
+                one
+            })
+            .collect();
+        let mut asked = json!({"text": text, "limit": query.limit});
+        if let Some((lon, lat)) = query.proximity {
+            asked["lon"] = json!(lon);
+            asked["lat"] = json!(lat);
+        }
+        let mut body = collection(features, asked, data_version);
+        if params.get("debug").is_some_and(|value| value == "1") {
+            body["debug"] = json!({"reads": reads, "bytes": bytes, "rounds": rounds,
+                "storage": breakdown, "pass_reads": index.pass_reads(),
+                "answered_by": if index.name_answer() { "name table" } else { "search" }});
+        }
+        return (200, body, reads, bytes);
+    }
     let features: Vec<Value> = hits
         .iter()
         .map(|hit| {
