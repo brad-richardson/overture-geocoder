@@ -4,6 +4,54 @@
 Local server on world index v10, joined reading off, `limit=5`. The numbers
 come from the answer's own `metadata` (`storage`, `pass_reads`, `rounds`).
 
+## Correction, read this first: the live Worker already bundles
+
+The counts below are *logical* reads: what the search asks for. They are
+the same locally and live. What a logical read costs live is decided by the
+Worker's own layer under the search, and that layer already does both
+things this page goes on to consider:
+
+- Reads of one file within 256 KB of each other share one R2 request, up
+  to 1 MB a request (`MERGE_GAP`, `MERGED_MAX`; measured 2026-12-22).
+- The dictionary and the typo table are files of the lookup object: all
+  their reads of one step go there in one call.
+- The typo table's row already holds the place and length of each term's
+  list, and its dictionary block. The dictionary reads of the fuzzy pass
+  *are* the reads of the short lists, which sit in the dictionary beside
+  their terms. There is nothing to add to the row.
+
+So the bundling table further down describes a saving that is already
+taken live, and the "format change" proposed at the end is void. I wrote
+both without checking the Worker's layer; neither is built.
+
+**What a heavy query really costs live** (40 of the 128 heavy queries,
+asked once each of the live prototype on index v10, its own counters):
+
+| Per query | median | mean | 95th pct | worst |
+|---|---|---|---|---|
+| Logical reads | 249 | 236 | 374 | 397 |
+| Answered from the data centre's cache | 6.5 | 34 | 160 | 181 |
+| Calls to the lookup object | 4 | 4.5 | 8 | 10 |
+| Reads those calls answered | 85 | 79 | 189 | 219 |
+| Lookup reads that fell back to R2 | 0 | 12.6 | 117 | 215 |
+| R2 requests | 73.5 | 71.5 | 142 | 250 |
+| Reads that shared a neighbour's request | 11.5 | 20 | 66 | 108 |
+| Requests of any kind | 79.5 | 76 | 146 | 253 |
+| Rounds | 17 | 23.8 | 77 | 169 |
+| Time in the Worker | 4.3 s | 4.4 s | 8.3 s | 11.1 s |
+
+- About 250 logical reads become about 80 requests. The bundling works.
+- **The time is felt: 4.3 s at the median, 8.3 s at the 95th percentile.**
+  These are rare queries (7 of 397 written addresses, none of 400 places),
+  but each one waits seconds for an answer that is usually wrong.
+- The time follows the rounds (17 at the median, each waiting for its
+  slowest request), not the count of reads. Live there are more rounds
+  than locally (10), and a few queries have very many (169).
+- So what would help is fewer rounds for a query that is not going to
+  find anything: stopping the wider passes earlier (`give_up=`), or
+  running the one-typo and the fuzzy pass together. Both can change
+  answers and need every set, marks first. Nothing is changed here.
+
 A query runs up to four passes and stops at the first that finds something:
 as written (strict); one word may be misspelled, driven from the other words
 (one typo); one word may be misspelled, driven from the terms one edit away
