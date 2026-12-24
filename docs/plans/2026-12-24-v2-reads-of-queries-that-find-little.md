@@ -269,3 +269,34 @@ Three candidates, in the order I would measure them:
 Point 1 is measured above (the dictionary does not bundle). Point 2 is not
 wanted before a live test shows the cost is felt. Point 3 is counted above
 as an upper limit.
+
+## After the deploy (2026-12-24 22:25 UTC)
+
+The Worker with the read counter, the patience rule and the joined reading
+on by default is deployed. The same 40 heavy queries again, live. What I
+expected was written down first.
+
+| | before | after |
+|---|---|---|
+| Logical reads, median | 249 | 23 |
+| R2 requests, median | 73.5 | 2 |
+| Edge cache hits / misses, median | 6.5 / 166 | 19 / 2 |
+| Time, median / 95th / worst | 4.4 s / 8.4 s / 11.2 s | 0.64 s / 1.0 s / 1.3 s |
+| Queries that fell back from the lookup object | 6 (of the first 7) | 1 (the first) |
+
+Two causes, and only one is the deploy:
+
+- **25 of the 40 are split names.** With the joined reading on, their
+  logical reads went from 258 to 16 (median). That is the deploy.
+- **The other 15 read as much as before** (239 logical reads) and still
+  went from 3.4 s to 0.8 s. That is the edge cache: 209 of their reads were
+  answered from it, because the first run put those blocks there 16 hours
+  earlier. A first-time query of this kind is as slow as before. The time
+  figures above are therefore not what a new slow query costs.
+
+Patience rule, live: in this run only the first query fell back. In five
+single queries just after the deploy, two timed out at 400 ms, the third
+did not ask (the pause after two failures), the fourth and fifth were
+answered by the object in about 70 ms. Queries land on different copies of
+the Worker, each with its own count, so this fits the rule but does not
+prove it; a clean test still needs a cold object on demand.

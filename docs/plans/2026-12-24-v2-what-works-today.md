@@ -1,16 +1,16 @@
 # v2: what works today (2026-12-24)
 
-On the trial area (9.9 million records, 36.5 million address points; the
-Netherlands, New York State and others), from the local server, which runs
-the same search code as the Worker. Live, the prototype serves forward only;
-reverse and id are on the branch, compiled into the Worker, not deployed.
+Since 2026-12-24 22:25 UTC the prototype Worker serves all four routes on
+world index v10: `/v2/forward`, `/v2/search`, `/v2/reverse` and `/v2/id/`.
+The route smoke test is 21 of 21 against the live Worker. The trial-area
+figures below are from the local server, which runs the same search code.
 
 | Route | State | Checked how |
 |---|---|---|
 | `/v2/forward?q=` | live on the prototype (world index v10) | the test sets, as reported |
-| `/v2/search?q=` | works locally: the same search in the contract's shape | same hits as `/v2/forward`, by construction |
-| `/v2/reverse?lat=&lon=` | works locally, contract shape | 4,800 queries against brute force: 0 wrong |
-| `/v2/id/:id` | works locally for ids v1 knows | 12 ids of four kinds; unit tests |
+| `/v2/search?q=` | live: the same search in the contract's shape | same hits as `/v2/forward`, by construction; live smoke test |
+| `/v2/reverse?lat=&lon=` | live, contract shape | locally 4,800 queries against brute force: 0 wrong; live: smoke test and five spot checks on four continents, 6 to 8 reads, 0.4 to 0.8 s |
+| `/v2/id/:id` | live for ids v1 knows | locally 12 ids of four kinds; unit tests; live: one id and the smoke test |
 | Monthly workflow | ran once on a hosted runner, trial box only, switch off | run 51663826190, 2026-12-24 20:43 to 20:57 UTC: all jobs passed, switch skipped |
 
 ## Forward

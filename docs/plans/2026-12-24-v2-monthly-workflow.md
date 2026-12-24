@@ -216,3 +216,31 @@ unchanged. The candidate is `candidates/2026-11-18.0.51663826190/` in
 `geocoder-v2-proto`. My estimate before the run was 30 to 40 minutes.
 
 Still not run: the switch job, any other box, the world.
+
+## After-build steps on the world index, under a 12 GiB limit (2026-12-24)
+
+Each step ran on world index v10 in a folder that links only the files the
+step reads, in a memory group limited to 12 GiB with no swap. None was
+stopped by the limit. `tables` was left out: v10's two tables are already
+in the compact form.
+
+| Step | Time | Peak resident memory | Reads | Writes |
+|---|---|---|---|---|
+| accel | 26 s | 9.4 GB | 32.6 GB | 3.41 GB |
+| names | 51 s | 12.4 GB | 28.4 GB | 0.05 GB |
+| pointers | 23 s | 20.9 GB | 28.4 GB | 0.27 GB |
+| reverse | 524 s | 23.3 GB | 42.0 GB | 5.21 GB |
+
+The outputs of accel, names and pointers are byte for byte v10's files.
+The world index itself was not changed.
+
+**This is not yet a clean proof for a runner.** Peak resident memory for
+pointers and reverse is above the limit. That is possible because the
+steps map their input files, and pages of a file already in the machine's
+cache from an earlier step are counted in the resident figure but not
+charged to the limited group. A runner with 16 GB has no such cache to
+lean on: there the mapped pages are read again from disk as needed. The
+steps should still finish, since mapped file pages can be given back, but
+how much memory of their own (not file pages) pointers and reverse hold,
+and how slow they get, is not measured. Next: sample each step's own
+memory apart from its mapped files.

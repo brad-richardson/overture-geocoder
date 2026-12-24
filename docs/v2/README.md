@@ -40,9 +40,9 @@ Details, sample answers and limits are in
 | Route | State |
 |---|---|
 | `/v2/forward?q=` | live on the prototype Worker, world index |
-| `/v2/search?q=` | works locally, same search in the contract's shape; not deployed |
-| `/v2/reverse?lat=&lon=` | works locally; not deployed |
-| `/v2/id/:id` | works locally for ids v1 knows; not deployed |
+| `/v2/search?q=` | live on the prototype Worker, same search in the contract's shape |
+| `/v2/reverse?lat=&lon=` | live on the prototype Worker |
+| `/v2/id/:id` | live on the prototype Worker, for ids v1 knows |
 
 Share of test queries whose first answer is right, on the world index, run
 locally with the same search code as the Worker:
@@ -114,7 +114,7 @@ The same build and checks run on a standard GitHub runner in
   not to the road's line.
 - **Address ids** mostly answer 404 today, because the addresses and the id
   index come from different Overture releases.
-- **Reverse and id have not been measured live.**
+- **Reverse and id are live but only spot-checked there**, not measured on a set.
 - **Data gaps are Overture's.** A place Overture does not have, v2 does not
   find.
 - The Worker is 32-bit (wasm32). Some faults show only there, not in local
