@@ -61,19 +61,39 @@ def main() -> int:
                 FROM read_parquet('{source}')
                 WHERE subtype = 'road' AND names."primary" IS NOT NULL
                   AND length(trim(names."primary")) > 0 AND bbox.xmin IS NOT NULL
-            ), street AS (
-                SELECT arg_max(id, extent) AS id, arg_max(name, extent) AS name,
-                       mode(class) AS class, arg_max(lat, extent) AS lat,
-                       arg_max(lon, extent) AS lon, count(*) AS segments
+            ), placed AS (
+                -- Ties are settled the same way on every run
+                -- (docs/plans/2026-12-24-v2-tie-rules.md): of segments of
+                -- equal extent, the one with the greater id stands for the
+                -- street.
+                SELECT *, lower(name) AS k, floor(lon / 0.05) AS cx, floor(lat / 0.05) AS cy,
+                       struct_pack(e := extent, i := id) AS weight
                 FROM segment
-                GROUP BY lower(name), floor(lon / 0.05), floor(lat / 0.05)
+            ), classes AS (
+                SELECT k, cx, cy, class, count(*) AS n
+                FROM placed GROUP BY k, cx, cy, class
+            ), top AS (
+                -- The street's class: the most frequent; of equally frequent
+                -- ones the higher ranked, then the first by name.
+                SELECT k, cx, cy,
+                       arg_min(class, struct_pack(a := -n, b := -coalesce(prior.rank, 100),
+                                                  c := class)) AS class
+                FROM classes LEFT JOIN prior USING (class)
+                GROUP BY k, cx, cy
+            ), street AS (
+                SELECT k, cx, cy,
+                       arg_max(id, weight) AS id, arg_max(name, weight) AS name,
+                       arg_max(lat, weight) AS lat, arg_max(lon, weight) AS lon,
+                       count(*) AS segments
+                FROM placed
+                GROUP BY k, cx, cy
             )
-            SELECT street.id, street.name, '', street.class, '', '', '',
+            SELECT street.id, street.name, '', top.class, '', '', '',
                    least(254, coalesce(prior.rank, 100)
                               + least(20, 4 * log2(street.segments)))::INTEGER,
                    round(street.lat, 7), round(street.lon, 7), least(street.segments, 255),
                    '', 'street'
-            FROM street LEFT JOIN prior USING (class)
+            FROM street JOIN top USING (k, cx, cy) LEFT JOIN prior ON prior.class = top.class
         ) TO '{args.output}' (FORMAT CSV, DELIMITER '\t', HEADER false, QUOTE '', ESCAPE '')
     """)
     print(f"wrote {args.output} in {time.time() - started:.0f}s", flush=True)

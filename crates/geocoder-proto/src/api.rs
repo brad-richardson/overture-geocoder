@@ -153,9 +153,11 @@ async fn forward_as<S: Storage>(
             .unwrap_or(0.0),
     );
     index.set_ordinals(params.get("ordinals").is_none_or(|value| value != "0"));
-    // A trial, off unless asked for: `joined=1` (two neighbouring words of
-    // the name read as one when the query as written finds nothing).
-    index.set_joined(params.get("joined").is_some_and(|value| value == "1"));
+    // Two neighbouring words of a name read as one ("anne frank huis" for
+    // "Anne Frankhuis"), only when the query as written finds nothing. On
+    // unless `joined=0`; what it costs and why it is on:
+    // docs/plans/2026-12-24-v2-what-works-today.md.
+    index.set_joined(params.get("joined").is_none_or(|value| value != "0"));
     // `completions=0|1|2`: how a word being typed uses the dictionary's
     // words that begin with it (see `Index::completions`).
     index.set_completions(

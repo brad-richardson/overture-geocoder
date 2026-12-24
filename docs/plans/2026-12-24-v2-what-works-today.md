@@ -110,9 +110,41 @@ fields only. An id v1 does not know is 404.
     Frankhuis"). As an extra reading beside the others it lost 3 division
     cases and 2 typeahead cases and gained none: not kept. Tried only when
     the query as written finds nothing, every set is exactly as before
-    (first place, in five, in ten), so it meets the marks, but the sets
-    hold no case it helps. It is in the code, off, behind `joined=1`. A set
-    of split and joined names would be needed to show a gain.
+    (first place, in five, in ten).
+    A set made for it (`benchmarks/split-joined-street-cases-v1.json`, 180
+    cases drawn by script from address data in NL, DE, DK, NO, FI, each
+    with a like-named street in the same town; marks written first):
+
+    | first answer right | split names (120) | joined names (60) |
+    |---|---|---|
+    | control: the name as the data writes it | 92 | 42 |
+    | rule off | 0 | 0 |
+    | rule on | 77 | 0 |
+
+    **It is on by default on this branch** (`joined=0` switches it off),
+    under two conditions set by the coordinating session:
+    - *Wrong street with confidence where there was no answer before, at
+      most 5 %*: met. 1 of 180 (0.6 %), and that one is the right name
+      outside the set's tolerance; the like-named street came first in 0
+      cases.
+    - *Price for queries that find nothing, at most 2 reads more*:
+      **missed in the worst case, and accepted knowingly by the coordinator,
+      not passed.** For 40 queries that find nothing: median 0, 95th
+      percentile 2, worst 3. For 20 split names in towns without addresses
+      (which answer loosely either way): median 3, worst 5, on a base of
+      about 260 reads; under 4 ms more locally. The reason given for
+      accepting it: the limit was meant to stop a price users feel, 3 to 5
+      reads on about 260 are not felt, and the trap number is the one that
+      mattered. No cap on the joined runs for now. To be measured again in
+      the live test, where a read costs more than locally.
+
+    Open: *joined names* ("Berlinerstraße" for "Berliner Straße") are 0 of
+    60 either way; the rule joins words, it does not split one. The set's
+    own ceiling is 74 % (tolerances too tight for long streets; German town
+    names such as "Langelsheim, Stadt"); it is not loosened after the fact,
+    a second set with better tolerances comes later. The base of about 260
+    reads for a query that finds little is the larger cost and is looked at
+    separately.
   - *The street named exactly as asked before an address on a street with
     a word in front* ("Keizersgracht" before "Nieuwe Keizersgracht 100"
     when Keizersgracht has no 100). It lost 1 written-address case and

@@ -134,13 +134,16 @@ def main() -> int:
     """)
     db.execute(f"CREATE TABLE division AS FROM read_parquet('{args.cache}/division.parquet')")
     db.execute(f"CREATE TABLE r AS SELECT row_number() OVER () AS n, * FROM {read_rows(args.shard)}")
+    # Ties are settled the same way on every run
+    # (docs/plans/2026-12-24-v2-tie-rules.md): of areas of equal size the
+    # one with the lesser id; the containers in the order of their ids.
     db.execute("""
         CREATE TABLE stamp AS
         SELECT r.n,
-               arg_min(area.division_id, area.size) AS smallest,
-               arg_min(area.division_id, area.size)
+               arg_min(area.division_id, struct_pack(s := area.size, i := area.division_id)) AS smallest,
+               arg_min(area.division_id, struct_pack(s := area.size, i := area.division_id))
                  FILTER (area.subtype IN ('locality', 'localadmin')) AS town,
-               string_agg(area.division_id[1:8], ' ') AS containers
+               string_agg(area.division_id[1:8], ' ' ORDER BY area.division_id) AS containers
         FROM r JOIN (SELECT * FROM area WHERE subtype <> 'county') area
           ON ST_Contains(area.geometry, ST_Point(r.c9::DOUBLE, r.c8::DOUBLE))
         GROUP BY r.n
@@ -150,8 +153,8 @@ def main() -> int:
     # county outlines was 97% of the join's time in the UK.
     db.execute("""
         INSERT INTO stamp
-        SELECT rest.n, arg_min(area.division_id, area.size), NULL,
-               string_agg(area.division_id[1:8], ' ')
+        SELECT rest.n, arg_min(area.division_id, struct_pack(s := area.size, i := area.division_id)), NULL,
+               string_agg(area.division_id[1:8], ' ' ORDER BY area.division_id)
         FROM (SELECT * FROM r ANTI JOIN stamp USING (n)) rest
         JOIN (SELECT * FROM area WHERE subtype = 'county') area
           ON ST_Contains(area.geometry, ST_Point(rest.c9::DOUBLE, rest.c8::DOUBLE))

@@ -92,8 +92,12 @@ def main() -> int:
     connection.execute("""
         CREATE TEMP TABLE context AS
         SELECT d.id,
+               -- In a fixed order (docs/plans/2026-12-24-v2-tie-rules.md): the
+               -- words are a set, and their order must not depend on the run.
                string_agg(DISTINCT concat_ws(' ', a."name", parent.names."primary",
-                                             parent.names.common['en']), ' ') AS words
+                                             parent.names.common['en']), ' '
+                          ORDER BY concat_ws(' ', a."name", parent.names."primary",
+                                             parent.names.common['en'])) AS words
         FROM d, unnest(d.ancestors) AS t(a)
         LEFT JOIN d AS parent ON parent.id = a.division_id
         WHERE a.division_id <> d.id

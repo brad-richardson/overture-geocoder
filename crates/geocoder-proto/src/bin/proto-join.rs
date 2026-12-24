@@ -239,7 +239,8 @@ fn main() -> std::io::Result<()> {
             .take_while(|road| road.0 == key)
             .map(|road| (km(lat, lon, f64::from(road.1), f64::from(road.2)), road.3))
             .filter(|(distance, _)| *distance <= REACH_KM)
-            .min_by(|left, right| left.0.total_cmp(&right.0));
+            // Of roads equally near, the lesser id (the tie rules).
+            .min_by(|left, right| left.0.total_cmp(&right.0).then(left.1.cmp(&right.1)));
         let road = road.or_else(|| {
             // Under its spelled-out name ("Rua ..." for "R ...").
             let key = name_key(fields[6], &name);
@@ -249,7 +250,8 @@ fn main() -> std::io::Result<()> {
                 .take_while(|road| road.0 == key)
                 .map(|road| (km(lat, lon, f64::from(road.1), f64::from(road.2)), road.3))
                 .filter(|(distance, _)| *distance <= REACH_KM)
-                .min_by(|left, right| left.0.total_cmp(&right.0))
+                // Of roads equally near, the lesser id (the tie rules).
+                .min_by(|left, right| left.0.total_cmp(&right.0).then(left.1.cmp(&right.1)))
         });
         let mut id = fields[0].to_string();
         if let Some((_, road)) = road {

@@ -129,13 +129,12 @@ build already fetch what they read from the bucket.
 
 ## What does not fit yet
 
-- **The world**, for three reasons that remain. (1) The build's two large
+- **The world**, for two reasons that remain. (1) The build's two large
   files stay on the build job's disk until the upload: about 101 GB at once
   against 86 GB free, until the upload while building is real (above).
-  (2) The address export sorts 430 million rows in one statement: 23.8 GB of
-  memory and 66 GB of spill on this machine; it needs a sort in runs, as the
-  build got. (3) Nothing of the world has run on a runner: the fetch's time
-  from there, and the build's on 4 cores, are unknown.
+  (2) Nothing of the world has run on a runner: the fetch's time from there,
+  and the build's on 4 cores, are unknown. The address export is no longer
+  one of the reasons (next section).
 - **The switch changes nothing that is served.** Today's Worker takes its
   index prefix from its configuration, and the small lookup files are loaded
   into the lookup objects with an admin token. Neither is in the workflow,
@@ -174,3 +173,34 @@ Two faults the test found, both fixed: an empty first part lost the
 geometry type and with it the address export (empty parts are no longer
 kept), and the build's options were passed after the paths, where the tool
 does not read them.
+
+## The address export sorts in runs (`scripts/proto_export_addresses.py`)
+
+It sorted 430 million rows in one statement: 23.8 GB of memory and 66 GB of
+spill on this machine. Now the rows of one country, or of a range of regions
+of a large country, are sorted and appended, in the order of the key; a run
+holds at most `--run-rows` rows (40 million). The key's first two parts are
+the country and the region, so runs in that order, each sorted by the rest,
+are the whole file in order.
+
+Proof that the output is the same (a sample of 4 of the 32 July address
+files, 50,465,936 rows):
+
+| | rows | memory at most | spill at most | output |
+|---|---|---|---|---|
+| one sort (24 GB limit) | 50,465,936 | 14.7 GB | none | reference |
+| 24 runs of at most 3 million (6 GB limit) | 50,465,936 | 2.6 GB | none | same bytes |
+| 11 runs of at most 40 million (2 GB limit, so that it must spill) | 50,465,936 | 2.8 GB | 0.9 GB | same bytes |
+
+World size, from the July files: 430,832,352 rows in 43 runs, the largest
+39,687,379 (United States, Alaska to Georgia). No single country and region
+is over the limit; the largest is France, which has no region level, with
+26,055,686. That largest run alone, measured from the full July files with
+an 8 GB limit and 4 threads: 58.5 s, 9.2 GB of memory at most, 1.1 GB of
+spill, a 4.1 GB run file. So at world size by estimate: under 12 GiB of
+memory, a few GB of spill (not 20), and one run file of about 4 GB beside
+the output. All 43 runs have not been run in one go: that is part of the
+next world build.
+
+A country whose one region held more than the limit would still be sorted as
+one run: the script does not cut inside a region. None does today.

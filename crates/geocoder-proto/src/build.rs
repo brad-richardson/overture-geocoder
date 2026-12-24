@@ -336,6 +336,29 @@ pub fn build_with(
             start = end + 1;
         }
         order.sort_unstable();
+        // Rows at one point of the curve stand in the order of their own
+        // bytes (the id comes first), not in the order the input happens to
+        // have them: the stages before this one write their rows in no
+        // fixed order (docs/plans/2026-12-24-v2-tie-rules.md).
+        let line = |offset: u64| {
+            let begin = offset as usize;
+            let end = data[begin..]
+                .iter()
+                .position(|byte| *byte == b'\n')
+                .map_or(data.len(), |length| begin + length);
+            &data[begin..end]
+        };
+        let mut at = 0usize;
+        while at < order.len() {
+            let mut end = at + 1;
+            while end < order.len() && order[end].0 == order[at].0 {
+                end += 1;
+            }
+            if end - at > 1 {
+                order[at..end].sort_unstable_by(|left, right| line(left.1).cmp(line(right.1)));
+            }
+            at = end;
+        }
         if order.len() > u32::MAX as usize {
             return Err("more records than a 32-bit record number can address".into());
         }
@@ -1246,5 +1269,63 @@ impl Directory {
     fn finish(mut self) -> Result<(), String> {
         io(self.rows.flush(), "write directory")?;
         io(self.index.flush(), "write directory index")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The same rows in another order give the same index, byte for byte:
+    /// the stages before the build write their rows in no fixed order.
+    #[test]
+    fn the_order_of_the_input_rows_does_not_matter() {
+        let mut rows: Vec<String> = Vec::new();
+        for at in 0..400 {
+            // Five rows at each point, so that most rows tie on the curve.
+            let (lat, lon) = (
+                52.0 + (at / 5) as f64 * 0.001,
+                5.0 + (at / 5) as f64 * 0.0007,
+            );
+            let kind = ["poi", "street", "building"][at % 3];
+            rows.push(format!(
+                "{at:08x}-0000-4000-8000-000000000000\tName {}\t\tcafe\tTown\tNL-UT\tNL\t{}\t{lat:.7}\t{lon:.7}\t0\t\t{kind}",
+                at % 7,
+                100 + at % 50
+            ));
+        }
+        let folder = std::env::temp_dir().join(format!("proto-build-order-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let mut built = Vec::new();
+        for (label, step) in [("a", 1usize), ("b", 173)] {
+            // 173 has no factor in common with 400: a full reordering.
+            let dir = folder.join(label);
+            std::fs::create_dir_all(&dir).unwrap();
+            let text: String = (0..rows.len())
+                .map(|at| format!("{}\n", rows[(at * step) % rows.len()]))
+                .collect();
+            let tsv = folder.join(format!("{label}.tsv"));
+            std::fs::write(&tsv, text).unwrap();
+            build(&tsv, &dir, &mut |_| {}).unwrap();
+            let mut files: Vec<(String, Vec<u8>)> = std::fs::read_dir(&dir)
+                .unwrap()
+                .map(|entry| entry.unwrap())
+                .filter(|entry| entry.path().is_file())
+                .map(|entry| {
+                    (
+                        entry.file_name().to_string_lossy().into_owned(),
+                        std::fs::read(entry.path()).unwrap(),
+                    )
+                })
+                .collect();
+            files.sort();
+            built.push(files);
+        }
+        assert!(built[0].len() > 5);
+        for (left, right) in built[0].iter().zip(&built[1]) {
+            assert_eq!(left.0, right.0);
+            assert!(left.1 == right.1, "{} differs", left.0);
+        }
+        let _ = std::fs::remove_dir_all(&folder);
     }
 }
