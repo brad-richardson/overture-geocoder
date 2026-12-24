@@ -147,6 +147,19 @@ Rule of the monthly build: v1's id index and every theme of v2's index come
 from one Overture release, and the build stops if they differ (see the
 sizing document, section 5).
 
+## Rule for measuring cost (for every session working on v2)
+
+**Measure at the Worker's own counters before calling a read a cost.** The
+search counts *logical* reads (`metadata.storage`, `pass_reads`,
+`X-Storage-Reads`); they are the same locally and live. What they cost is
+decided by the Worker's layer under the search, which answers from the
+data centre's cache, sends the lookup object's files in one call a step,
+and merges neighbouring R2 reads. The cost is in the response headers of
+the live prototype: `X-Wire` (R2 requests), `X-Lookup` (calls, fallbacks),
+`X-Edge` (cache hits and misses), `X-Query-Ms`. On 2026-12-24 a bundling
+and a format change were proposed from local counts and both already
+existed live (`2026-12-24-v2-reads-of-queries-that-find-little.md`).
+
 ## Not checked for this document
 
 - Who calls v1 today and with which parameters: telemetry holds client

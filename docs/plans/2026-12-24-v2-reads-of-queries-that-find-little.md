@@ -52,6 +52,69 @@ asked once each of the live prototype on index v10, its own counters):
   running the one-typo and the fuzzy pass together. Both can change
   answers and need every set, marks first. Nothing is changed here.
 
+## After the correction: time, the tail, and what was tried (2026-12-24)
+
+**Time follows R2 requests, not rounds.** On the 33 live queries asked
+after the lookup object had woken: time = 0.69 s + 55 ms for each R2
+request, R² 0.82. Against the rounds the Worker counts R² is 0.25, against
+the local rounds 0.60, against logical reads of R2 files 0.51. Requests
+and rounds rise together, so these 33 queries cannot say which of the two
+is the cause; the fit only says that R2 requests are the better measure.
+(I first wrote that time follows the rounds; that was not measured.)
+
+**The tail is the lookup object asleep, not a kind of query.** All lookup
+reads that fell back to R2 (up to 215 a query) and all counts of 77 to 169
+rounds are in the first seven queries asked. The first two waited about
+470 ms for the object, over its 400 ms allowance, and their reads went to
+R2; the Worker then leaves the object alone for a while, so the next five
+went to R2 too. After that: no fallback, at most 29 rounds. Mending it
+would mean waking the object some other way than by a user's query; not
+looked at further.
+
+**The joined reading already takes most split names out of this group.**
+With it on (the default since today), the same 128 queries:
+
+| Kind | n | reads, median, joined off | joined on | still over 100 |
+|---|---|---|---|---|
+| Split street name of the set | 96 | 252 | 24 | 25 |
+| Split name, town without addresses | 20 | 260.5 | 263.5 | 20 |
+| Joined name of the set | 5 | 110 | 112 | 5 |
+| Written address | 7 | 240 | 240 | 7 |
+
+**The two typo passes in the same rounds: not built.** Local rounds of
+the heavy queries by pass: areas 1.0, strict 2.4, one typo 3.0, fuzzy 3.2,
+ignore town 1.3, together 11.0. Running the one-typo and the fuzzy pass
+together can save at most the smaller of the two, 3.0 of 11.0 or 27 %.
+The mark was 40 %; it cannot be met, so no code was written. Reads of R2
+files by pass: strict 6.9, one typo 34.7, fuzzy 39.7, ignore town 17.1.
+
+**`give_up`, as a table of what each limit costs (nothing switched).** No
+wider pass is started once so many reads are spent. All sets, world index
+v10, local, joined on; first place unless said:
+
+| Set | no limit | 150 | 100 | 60 |
+|---|---|---|---|---|
+| Written addresses (397) | 0.947 | 0.947 | 0.947 | 0.947 |
+| Missing house number (100) | 0.940 | 0.940 | 0.940 | 0.940 |
+| Numbered streets (293) | 0.887 | 0.887 | 0.887 | 0.887 |
+| Addresses (900) | 0.968 | 0.967 | 0.967 | 0.967 |
+| Feature in place (1250) | 0.950 | 0.922 | 0.922 | 0.922 |
+| Divisions (900) | 0.967 | 0.967 | 0.967 | 0.967 |
+| Places v2 (2000) | 0.894 | 0.894 | 0.892 | 0.889 |
+| Typeahead v1 (298), cases | 154 | 154 | 154 | 154 |
+| Typeahead v2 (199), cases | 92 | 92 | 92 | 91 |
+| The 128 heavy: answered | 123 | 84 | 74 | 71 |
+| The 128 heavy: logical reads, mean | 120 | 109 | 97 | 62 |
+
+My expectation (no set loses more than 1 case at 150) was wrong: the
+feature-in-place set loses 35 cases at every limit, even 150. Those
+queries spend their reads before the wider pass that answers them. A
+limit on reads is therefore the wrong switch: it costs 2.8 points on one
+set to save about a tenth of the reads of a rare kind of query.
+
+The baseline column equals the earlier baseline in every set, so the
+joined reading as the default changes none of them.
+
 A query runs up to four passes and stops at the first that finds something:
 as written (strict); one word may be misspelled, driven from the other words
 (one typo); one word may be misspelled, driven from the terms one edit away
