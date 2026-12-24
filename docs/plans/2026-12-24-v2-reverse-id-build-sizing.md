@@ -184,7 +184,7 @@ it.
 | 2 | May the workflow switch the prototype by itself after the sets pass, or stop for a yes? | Stop for a yes until two monthly builds have gone well. |
 | 3 | Larger runner as fallback, which means an organisation and a paid plan? | Only if the profile shows the on-disk build cannot fit 15 GiB. |
 
-## 4. Measured on 2026-12-25
+## 4. Measured on 2026-12-24
 
 ### Reverse (rule, pass marks and expected numbers written before the run)
 
@@ -306,3 +306,104 @@ What follows for a 15 GiB runner, if the estimate holds:
   against 86 GB free.
 - Time on 4 cores is not known; the build is mostly one thread (2,606 s
   here), so it should not be far off.
+
+## 5. The build from disk (2026-12-24, commit 1b29315)
+
+Aim set by the coordinating session: own memory under 10 GiB and at most 60
+GB of disk at once for the world, by estimate, shown on the trial area; the
+same bytes as today's output, or each difference explained.
+
+### What changed in `build.rs`
+
+- What the build knows per record (the record order, the per-record table,
+  each record's terms, the word-pair candidates, the two per-term side lists)
+  goes to work files in record order as it is found, and is read back front
+  to back.
+- The posting entries are written as runs sorted by term and merged; the
+  typo rows likewise. The mapped scratch file that the entries were
+  scattered into is gone.
+- Every finished file is written once, front to back, to a staging place
+  behind a small interface. The staging place is a local folder; the object
+  store behind the same interface is a stub that returns an error and uses
+  no key.
+- Options: `--work <dir>`, `--run-entries <n>`, `--drop-input` (delete the
+  rows once the records are written; they are not read after that) and
+  `--build-only` (leave the derived files to `proto-accel` and
+  `proto-tables`, so that step can be a job of its own).
+
+In memory stay the dictionary, the area rows, the locality clusters and one
+run being sorted.
+
+### Same bytes
+
+Trial area, 9,919,347 records, 54,540,970 postings, against the output of
+the build as it was this morning: 19 of 20 files are byte for byte the same,
+with runs of 2, 4 and 32 million entries (28, 14 and 2 runs).
+
+The one that differs is `locality.bin`, and the old build wrote it
+differently from run to run: of 32,223 rows, 79 differ between two runs of
+the old build. Where a locality has clusters of equal size, the old build
+took them in hash-map order. The new build takes the smaller cell first, so
+two builds agree. 73 rows differ from this morning's file, every one of them
+a tie of that kind (same name, same count).
+
+Unit tests 23 of 23; lint clean. The sets were not run again: the index is
+the same but for those ties.
+
+### Memory and time, trial area
+
+| Run | Own memory, peak | Whole process, peak | Time |
+|---|---|---|---|
+| Old build | 1.36 GiB | 2.55 GiB | 246 s |
+| New build, runs of 32 million | 1.67 GiB (one run and its sort) | | 138 s |
+| New build, limited to 1 GiB, input not in the page cache | | 1.00 GiB | 137 s |
+| New build, limited to 512 MiB, input not in the page cache | | 0.50 GiB | 198 s |
+
+The limited runs used `systemd-run --user --scope -p MemoryMax=…` with swap
+off and runs of 2 million entries, the input copied and pushed out of the
+page cache first (0 of 437,788 pages cached), `--drop-input` and
+`--build-only`; the eight files of the build proper came out the same.
+Machine load 23 to 27 throughout, so the times are not clean.
+
+A first limited run failed: it was stopped while the typo rows were sorted
+in memory. That is why they are sorted in runs now.
+
+By phase, own memory with runs of 32 million: ordering 0.15 GiB, tokenising
+0.22, writing runs 1.67, merging 0.77.
+
+### The world, by estimate
+
+| | Estimate | From |
+|---|---|---|
+| Ordering the rows | 2.5 GiB | 16 bytes × 155.7 million |
+| Tokenising | about 3 GiB | 81 bytes a term measured × 36.2 million, plus area rows |
+| Writing runs | about 4.6 GiB | dictionary, plus one run of 32 million and its sort (1.5 GiB) |
+| Merging | about 4.3 GiB | dictionary, one typo run, the longest list |
+| **Own memory, peak** | **about 5 GiB** | aim: under 10 |
+| Work files, tokenising | about 12 GB, beside 28.4 GB of rows | |
+| Work files, merging | 40.8 GB | 32 bytes × (1,113.4 million entries + 160.8 million typo rows); the trial's 2.36 GB matches this sum exactly |
+| **Disk at once, outputs staged away, input dropped** | **about 41 GB** | aim: at most 60 |
+| Disk at once, outputs kept on the same disk | about 101 GB | plus records 28.4 GB and postings 31.3 GB |
+
+So the disk aim is met only when the two large outputs really leave the
+machine as they are written. The local-folder stand-in cannot show that; it
+shows that nothing is read back. The derived files need the dictionary and
+the postings again (32 GB), and the names and pointers need the records
+(28 GB): each as a job of its own fits.
+
+Not shown: the world itself. Time on a 4-core runner is unknown; the build
+is one thread. On the trial area a limit of 1 GiB, which is to its 9.9
+million records what 15.7 GiB is to the world's, cost nothing measurable;
+512 MiB (7.9 GiB for the world) cost 44% in time.
+
+### One Overture release (rule of the monthly build)
+
+Both indexes that serve together, v1's id index and v2's index, are built
+from the same Overture release, and every theme of v2's index from that one
+release. The build writes the release of each input into a small manifest as
+it fetches; the job that builds the index reads the manifest first and stops
+if the releases differ, among v2's inputs or from the release v1's `/health`
+reports. Today they differ (v1: 2026-11-18.0; v2: places, divisions and
+buildings 2026-12-16.0, streets 2026-11-18.0, addresses 2026-07-22), which
+is why v1 does not know 40 of 50 sampled address ids. The check is not
+written yet; it belongs to the workflow.

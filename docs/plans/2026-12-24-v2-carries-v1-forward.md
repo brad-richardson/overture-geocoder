@@ -143,6 +143,10 @@ pass-through already does.
 Each step from 2 on is measured against all sets before and after, as the
 index work has been, and v1 is checked before and after anything is deployed.
 
+Rule of the monthly build: v1's id index and every theme of v2's index come
+from one Overture release, and the build stops if they differ (see the
+sizing document, section 5).
+
 ## Not checked for this document
 
 - Who calls v1 today and with which parameters: telemetry holds client
