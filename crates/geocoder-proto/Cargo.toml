@@ -1,0 +1,18 @@
+[package]
+name = "geocoder-proto"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "PROTOTYPE: complete-postings search index over range-readable files, for layout experiments"
+publish = false
+
+[dependencies]
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+serde_json = { workspace = true }
+unicode-normalization = "0.1"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+memmap2 = "0.9"
+
+[dev-dependencies]
+futures-executor = "0.3"

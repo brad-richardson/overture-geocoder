@@ -221,3 +221,23 @@ reproduces the hosted failure by DEFAULT rather than silently diverging.
 1.4 M FEWER -- yet its head is 5.54 GB against production's 5.14 GB, about 7.7%
 LARGER. Fewer places and a bigger head is not self-explanatory and should be
 understood before the release move is committed to, not after.
+
+## Serving the prototype index locally for search-quality evaluation
+
+Added 2026-12-21, rewritten 2026-12-22. `crates/geocoder-local` is a small
+native HTTP server that runs the prototype search (`crates/geocoder-proto`)
+against an index on disk. It is the same Rust the prototype Worker runs, so
+results and the `X-Storage-Reads` / `X-Storage-Bytes` headers match a deploy.
+Latency does not: a local read takes microseconds, an R2 range read from a
+Worker 50-250 ms, so latency follows the number of sequential round trips and
+has to be measured on the Worker.
+
+```bash
+cargo build --release -p geocoder-local --manifest-path crates/Cargo.toml
+crates/target/release/geocoder-local \
+    --index /mnt/share/overture-local/proto/index-v7-2026-12-16.0
+
+.venv/bin/python scripts/benchmark_v2_forward.py run \
+    --cases benchmarks/forward-eval-cases-v2.json \
+    --base-url http://127.0.0.1:8798 --interval 0 --skip-builtin
+```

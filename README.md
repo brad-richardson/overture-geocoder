@@ -2,6 +2,9 @@
 
 An administrative gazetteer and experimental forward/reverse geocoder built on [Overture Maps](https://overturemaps.org/) data, powered by **Rust**, **Cloudflare Workers**, and **R2**. Production coverage is divisions-first. The supported production API is `/search`, `/reverse`, and `/id/:gers_id`. Development and publication of the unified Places/address v2 API is paused; its contract is documented in `docs/api-v2.md` and its implementation is preserved at git tag `v2-paused-2026-09`; production `/v2` paths return 404.
 
+> A v2 prototype (places, streets, addresses, buildings, divisions and natural
+> features in one index) is on a draft branch. See [docs/v2/README.md](docs/v2/README.md).
+
 ## Features
 
 - **Global Coverage**: 450K+ cities, neighborhoods, and administrative areas worldwide.
@@ -261,4 +264,5 @@ A scheduled workflow (monthly, 25th) that rebuilds all data from the latest Over
 
 ## License
 
-MIT
+The code is MIT. The data in the index and in answers is Overture's and
+carries its own licenses: see [docs/v2/DATA-LICENSES.md](docs/v2/DATA-LICENSES.md).

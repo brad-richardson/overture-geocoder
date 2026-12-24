@@ -1,0 +1,285 @@
+//! Serve the prototype index from local files.
+//!
+//! This is an evaluation harness, not a production server: it is
+//! single-threaded and binds to loopback by default. It runs the same search
+//! code as the prototype Worker, so rankings and storage reads match what a
+//! deploy of the same code and index would return. Latency does not: local
+//! file reads take microseconds where an R2 range read takes 50-250 ms.
+//!
+//! ```text
+//! geocoder-local --index /mnt/share/overture-local/proto/index-v7-2026-12-16.0
+//! ```
+
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Instant;
+
+use futures_executor::block_on;
+use geocoder_proto::api::{
+    forward, id_answer, plausible_id, reverse_answer, route, search_answer, Route,
+};
+use geocoder_proto::fs::FsStorage;
+use geocoder_proto::reverse::ReverseTables;
+use geocoder_proto::search::{Index, Tables};
+use serde_json::json;
+use tiny_http::{Header, Method, Response, Server};
+
+struct Args {
+    index: PathBuf,
+    listen: String,
+    /// Where v1's id index is asked (its public `/id/` route).
+    id_index: String,
+    defaults: HashMap<String, String>,
+}
+
+fn parse_args() -> Result<Args, String> {
+    let mut values: HashMap<String, String> = HashMap::new();
+    let mut args = std::env::args().skip(1);
+    while let Some(flag) = args.next() {
+        let name = flag
+            .strip_prefix("--")
+            .ok_or_else(|| format!("unexpected argument {flag}"))?;
+        let value = args
+            .next()
+            .ok_or_else(|| format!("--{name} needs a value"))?;
+        values.insert(name.to_string(), value);
+    }
+    let index = values.remove("index").ok_or("--index is required")?;
+    let listen = values
+        .remove("listen")
+        .unwrap_or_else(|| "127.0.0.1:8798".into());
+    let id_index = values
+        .remove("id-index")
+        .unwrap_or_else(|| "https://geocoder.bradr.dev/id/".into());
+    // `--set ordinals=0&completions=2`: parameters every query gets unless
+    // it gives its own, to run a test set with a switch thrown.
+    let defaults = values
+        .remove("set")
+        .map(|text| {
+            url::form_urlencoded::parse(text.as_bytes())
+                .map(|(key, value)| (key.into_owned(), value.into_owned()))
+                .collect()
+        })
+        .unwrap_or_default();
+    if let Some(unknown) = values.keys().next() {
+        return Err(format!("unknown option --{unknown}"));
+    }
+    Ok(Args {
+        index: PathBuf::from(index),
+        listen,
+        id_index,
+        defaults,
+    })
+}
+
+fn header(name: &str, value: &str) -> Header {
+    Header::from_bytes(name.as_bytes(), value.as_bytes()).expect("static header")
+}
+
+/// What v1's id index says of an id (`None`: it does not know it). The id
+/// has only letters, digits and "-".
+fn ask_id_index(base: &str, id: &str) -> Result<Option<serde_json::Value>, String> {
+    let output = std::process::Command::new("curl")
+        .args([
+            "-sS",
+            "-m",
+            "15",
+            "-A",
+            "proto-eval",
+            "-w",
+            "\n%{http_code}",
+        ])
+        .arg(format!("{base}{id}"))
+        .output()
+        .map_err(|error| format!("curl: {error}"))?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    let (body, status) = text
+        .rsplit_once('\n')
+        .ok_or("no answer from the id index")?;
+    match status.trim() {
+        "200" => serde_json::from_str(body)
+            .map(Some)
+            .map_err(|error| format!("the id index answered something unreadable: {error}")),
+        "404" => Ok(None),
+        other => Err(format!("the id index answered {other}")),
+    }
+}
+
+/// Counts what is allocated, to say what the tables hold.
+struct Counting;
+
+static HELD: AtomicUsize = AtomicUsize::new(0);
+static MOST: AtomicUsize = AtomicUsize::new(0);
+
+// SAFETY: every call is passed to the system allocator unchanged; the
+// counters are only read for a log line.
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        let held = HELD.fetch_add(layout.size(), Ordering::Relaxed) + layout.size();
+        MOST.fetch_max(held, Ordering::Relaxed);
+        // SAFETY: the caller's contract is the system allocator's.
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
+        HELD.fetch_sub(layout.size(), Ordering::Relaxed);
+        // SAFETY: the caller's contract is the system allocator's.
+        unsafe { System.dealloc(pointer, layout) }
+    }
+}
+
+#[global_allocator]
+static ALLOCATOR: Counting = Counting;
+
+fn main() {
+    let args = match parse_args() {
+        Ok(args) => args,
+        Err(message) => {
+            eprintln!("error: {message}\nusage: geocoder-local --index DIR [--listen ADDR]");
+            std::process::exit(2);
+        }
+    };
+    let tables = match block_on(Tables::load(&FsStorage::new(&args.index))) {
+        Ok(tables) => Rc::new(tables),
+        Err(message) => {
+            eprintln!("error: index: {message}");
+            std::process::exit(1);
+        }
+    };
+    // What the tables cost in memory: by part, and as the allocator saw it
+    // (held now, and the most held at once while they loaded).
+    let parts: Vec<String> = tables
+        .held()
+        .into_iter()
+        .filter(|(_, bytes)| *bytes > 0)
+        .map(|(part, bytes)| format!("{part} {:.1}", bytes as f64 / 1e6))
+        .collect();
+    eprintln!(
+        "tables in memory: {:.1} MB held, {:.1} MB at the most while loading ({})",
+        HELD.load(Ordering::Relaxed) as f64 / 1e6,
+        MOST.load(Ordering::Relaxed) as f64 / 1e6,
+        parts.join(", ")
+    );
+    let reverse_tables = match block_on(ReverseTables::load(&FsStorage::new(&args.index))) {
+        Ok(tables) => tables,
+        Err(message) => {
+            eprintln!("error: reverse files: {message}");
+            std::process::exit(1);
+        }
+    };
+    match &reverse_tables {
+        Some(tables) => eprintln!(
+            "reverse tables in memory: {:.1} MB",
+            tables.held_bytes() as f64 / 1e6
+        ),
+        None => eprintln!("no reverse files in this index (run proto-reverse)"),
+    }
+    let data_version = args
+        .index
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let server = match Server::http(&args.listen) {
+        Ok(server) => server,
+        Err(error) => {
+            eprintln!("error: cannot listen on {}: {error}", args.listen);
+            std::process::exit(1);
+        }
+    };
+    eprintln!("geocoder-local listening on http://{}", args.listen);
+
+    for request in server.incoming_requests() {
+        let started = Instant::now();
+        let parsed = url::Url::parse(&format!("http://local{}", request.url()));
+        let (status, body, reads, bytes) = match (&parsed, request.method()) {
+            (Ok(url), Method::Get | Method::Head) => match route(url.path()) {
+                Route::Forward => {
+                    let mut params: HashMap<String, String> = args.defaults.clone();
+                    params.extend(
+                        url.query_pairs()
+                            .map(|(key, value)| (key.into_owned(), value.into_owned())),
+                    );
+                    // A fresh view per query over the shared tables, as the
+                    // Worker does.
+                    let view = Index::new(FsStorage::new(&args.index), Rc::clone(&tables));
+                    block_on(forward(&view, &params))
+                }
+                Route::Search => {
+                    let mut params: HashMap<String, String> = args.defaults.clone();
+                    params.extend(
+                        url.query_pairs()
+                            .map(|(key, value)| (key.into_owned(), value.into_owned())),
+                    );
+                    let view = Index::new(FsStorage::new(&args.index), Rc::clone(&tables));
+                    block_on(search_answer(&view, &params, &data_version))
+                }
+                Route::Reverse => {
+                    let params: HashMap<String, String> = url
+                        .query_pairs()
+                        .map(|(key, value)| (key.into_owned(), value.into_owned()))
+                        .collect();
+                    block_on(reverse_answer(
+                        &FsStorage::new(&args.index),
+                        reverse_tables.as_ref(),
+                        &params,
+                        &data_version,
+                    ))
+                }
+                Route::Id(id) => {
+                    if plausible_id(id) {
+                        match ask_id_index(&args.id_index, id) {
+                            Ok(Some(v1)) => block_on(id_answer(
+                                &FsStorage::new(&args.index),
+                                reverse_tables.as_ref(),
+                                id,
+                                &v1,
+                                &data_version,
+                            )),
+                            Ok(None) => (
+                                404,
+                                json!({"error": "not_found", "message": "no such id"}),
+                                0,
+                                0,
+                            ),
+                            Err(message) => (
+                                502,
+                                json!({"error": "id_index_unavailable", "message": message}),
+                                0,
+                                0,
+                            ),
+                        }
+                    } else {
+                        (
+                            400,
+                            json!({"error": "invalid_request", "message": "not an Overture id"}),
+                            0,
+                            0,
+                        )
+                    }
+                }
+                Route::Health => (200, json!({"status": "ok", "engine": "proto"}), 0, 0),
+                // The page, robots.txt, /diag and the pass to v1 are the
+                // Worker's own.
+                _ => (404, json!({"error": "not_found"}), 0, 0),
+            },
+            (Ok(_), _) => (405, json!({"error": "method_not_allowed"}), 0, 0),
+            (Err(_), _) => (400, json!({"error": "invalid_request"}), 0, 0),
+        };
+        let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
+        let response = Response::from_string(body.to_string())
+            .with_status_code(status)
+            .with_header(header(
+                "Content-Type",
+                "application/geo+json; charset=utf-8",
+            ))
+            .with_header(header("X-Storage-Reads", &reads.to_string()))
+            .with_header(header("X-Storage-Bytes", &bytes.to_string()))
+            .with_header(header("X-Query-Ms", &format!("{elapsed_ms:.2}")));
+        if let Err(error) = request.respond(response) {
+            eprintln!("warning: response failed: {error}");
+        }
+    }
+}

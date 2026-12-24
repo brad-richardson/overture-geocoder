@@ -1,0 +1,14 @@
+[package]
+name = "geocoder-local"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Native HTTP harness serving /v2/forward from a local build, for search-quality evaluation"
+publish = false
+
+[dependencies]
+futures-executor = "0.3"
+geocoder-proto = { path = "../geocoder-proto" }
+serde_json = { workspace = true }
+tiny_http = "0.12"
+url = "2"

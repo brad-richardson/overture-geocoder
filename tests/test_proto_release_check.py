@@ -1,0 +1,60 @@
+"""The one-release rule of the v2 monthly build (scripts/proto_release_check.py)."""
+
+from __future__ import annotations
+
+import importlib.util
+from pathlib import Path
+
+ROOT = Path(__file__).parents[1]
+_spec = importlib.util.spec_from_file_location(
+    "proto_release_check", ROOT / "scripts/proto_release_check.py"
+)
+check = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(check)
+
+NOW = "2026-12-16.0"
+OLD = "2026-11-18.0"
+
+
+def all_from(release):
+    return {part: release for part in check.PARTS}
+
+
+def test_one_release_everywhere_passes():
+    assert check.problems(None, NOW, all_from(NOW)) == []
+    assert check.problems(NOW, NOW, all_from(NOW)) == []
+
+
+def test_a_release_other_than_v1s_stops_the_build():
+    found = check.problems(NOW, OLD, all_from(NOW))
+    assert found and "v1's id index is built from 2026-11-18.0" in found[0]
+
+
+def test_one_part_from_another_release_stops_the_build():
+    inputs = all_from(NOW)
+    inputs["theme=addresses/type=address"] = "2026-07-22.0"
+    found = check.problems(None, NOW, inputs)
+    assert len(found) == 1 and "theme=addresses/type=address" in found[0]
+
+
+def test_a_part_gone_from_the_public_bucket_stops_the_build():
+    inputs = all_from(OLD)
+    inputs["theme=base/type=water"] = None
+    found = check.problems(None, OLD, inputs)
+    assert len(found) == 1 and "not in the public bucket" in found[0]
+
+
+def test_v1_must_say_its_release():
+    assert check.problems(None, None, {})
+    assert check.problems(None, "unknown", {})
+
+
+def test_the_workflow_runs_the_check_before_any_fetch_and_only_by_hand():
+    text = (ROOT / ".github/workflows/v2-monthly-build.yml").read_text()
+    assert "workflow_dispatch:" in text
+    for trigger in ("schedule:", "push:", "pull_request"):
+        assert trigger not in text
+    assert text.index("proto_release_check.py") < text.index("proto_build_from_release.sh")
+    # No delete of any kind, and nothing of v1's.
+    for word in (" rm ", "s3 rb", "delete", "geocoder-shards", "wrangler"):
+        assert word not in text

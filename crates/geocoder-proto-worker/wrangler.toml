@@ -1,0 +1,51 @@
+# PROTOTYPE Worker for the v2 search-engine-layout index. Separate from the
+# production `geocoder` Worker on purpose: its own name, its own workers.dev
+# URL, its own bucket. Nothing here reads or writes what v1 serves from.
+name = "geocoder-v2-proto"
+main = "build/worker/shim.mjs"
+compatibility_date = "2026-05-01"
+# The search stops when the client goes away (request.signal). On by default
+# from compatibility date 2026-11-17; this date is older.
+compatibility_flags = ["enable_request_signal"]
+workers_dev = true
+# A hostname of its own (approved 2026-12-22, for prototyping) so the Worker
+# can keep index blocks in the data centre's cache, which workers.dev cannot.
+# Not the production hostname.
+routes = [{ pattern = "geocoder-v2.bradr.dev", custom_domain = true }]
+
+[observability]
+# As in production: do not persist request URLs (they hold search text).
+enabled = false
+
+[build]
+command = "command -v worker-build >/dev/null 2>&1 || cargo install -q --locked worker-build@0.7.5 && worker-build --release"
+
+[limits]
+cpu_ms = 2000
+
+[[r2_buckets]]
+binding = "INDEX_BUCKET"
+bucket_name = "geocoder-v2-proto"
+
+# The small lookup files, held by a Durable Object of the separate Worker
+# `geocoder-v2-lookup` (crates/geocoder-proto-lookup). Deploy that one first.
+[[durable_objects.bindings]]
+name = "LOOKUP"
+class_name = "Lookup"
+script_name = "geocoder-v2-lookup"
+
+[[unsafe.bindings]]
+name = "RATE_LIMITER"
+type = "ratelimit"
+namespace_id = "2001"
+# Per IP. 120 a minute is plenty for a person and a slow test run; v1 allows 60.
+simple = { limit = 120, period = 60 }
+
+[vars]
+# The index version served. To go back to v9: INDEX_PREFIX =
+# "index-v9-2026-12-16.0/", then `wrangler deploy`. v9's files and lookup
+# objects are untouched.
+INDEX_PREFIX = "index-v10-2026-12-16.0/"
+# "1": the typo file is in a lookup object of its own (v8 on); "0": in the
+# one object (v7).
+LOOKUP_TYPOS_OBJECT = "1"

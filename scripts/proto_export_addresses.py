@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""PROTOTYPE: export Overture addresses, sorted so one street's house numbers
+are adjacent, for `proto-numbers` to fold into street records and a
+house-number table.
+
+Output TSV columns: country, region, city, postcode, street, number, unit,
+lon, lat, id. Sorted by (country, region, city-or-postcode, street), each
+compared case-insensitively, then by street as written, number, unit and
+id, so that the order is the same on every run
+(docs/plans/2026-12-24-v2-tie-rules.md). Rows without a street or a number
+are left out: a street with no numbers is already covered by the road
+streets.
+
+The sort is done in runs: the rows of one country, or of a range of regions
+of a large country, are sorted and appended, in the order of the key. A run
+holds at most `--run-rows` rows, so memory and spill are those of one run
+and not of the whole theme.
+"""
+
+import argparse
+import os
+import time
+
+import duckdb
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--source", required=True, help="glob of address parquet files")
+    parser.add_argument("--output", required=True)
+    parser.add_argument("--temp", required=True)
+    parser.add_argument("--memory", default="24GB")
+    parser.add_argument("--threads", type=int, default=12)
+    parser.add_argument("--run-rows", type=int, default=40_000_000,
+                        help="the most rows sorted at once")
+    args = parser.parse_args()
+
+    started = time.time()
+    con = duckdb.connect()
+    con.execute("INSTALL spatial; LOAD spatial")
+    con.execute(f"SET memory_limit = '{args.memory}'")
+    con.execute(f"SET threads = {args.threads}")
+    con.execute(f"SET temp_directory = '{args.temp}'")
+    con.execute("SET preserve_insertion_order = false")
+    clean = "regexp_replace(trim({}), '[\\t\\n\\r]+', ' ', 'g')"
+    region = f"""CASE WHEN len(address_levels) >= 2
+                        THEN coalesce({clean.format("address_levels[1].value")}, '')
+                        ELSE '' END"""
+    kept = "street IS NOT NULL AND number IS NOT NULL AND trim(street) <> '' AND trim(number) <> ''"
+    # The runs: countries in key order (a row without a country last, as
+    # ORDER BY puts it); a country over the limit is cut where its regions
+    # change.
+    counts = con.execute(f"""
+        SELECT country, lower({region}) AS region, count(*)
+        FROM read_parquet('{args.source}') WHERE {kept}
+        GROUP BY ALL ORDER BY country NULLS LAST, region
+    """).fetchall()
+    runs = []  # (country, first region, last region, rows)
+    for country, low, rows in counts:
+        last = runs[-1] if runs else None
+        if last and last[0] == country and last[3] + rows <= args.run_rows:
+            runs[-1] = (country, last[1], low, last[3] + rows)
+        else:
+            runs.append((country, low, low, rows))
+    part = f"{args.output}.run"
+    written = 0
+    with open(args.output, "wb") as output:
+        for country, low, high, rows in runs:
+            con.execute(
+                f"""
+                COPY (
+                    SELECT country,
+                           {region} AS region,
+                           coalesce({clean.format("address_levels[len(address_levels)].value")},
+                                    {clean.format("postal_city")}, '') AS city,
+                           coalesce({clean.format("postcode")}, '') AS postcode,
+                           {clean.format("street")} AS street,
+                           {clean.format("number")} AS number,
+                           coalesce({clean.format("unit")}, '') AS unit,
+                           round(st_x(geometry), 7) AS lon,
+                           round(st_y(geometry), 7) AS lat,
+                           id
+                    FROM read_parquet('{args.source}')
+                    WHERE {kept} AND country IS NOT DISTINCT FROM ?
+                      AND lower({region}) BETWEEN ? AND ?
+                    ORDER BY lower(region),
+                             CASE WHEN city <> '' THEN lower(city) ELSE postcode END,
+                             lower(street), street, number, unit, id
+                ) TO '{part}' (FORMAT csv, DELIMITER '\t', HEADER false, QUOTE '')
+                """,
+                [country, low, high],
+            )
+            with open(part, "rb") as run:
+                while chunk := run.read(1 << 24):
+                    output.write(chunk)
+            written += rows
+    if os.path.exists(part):
+        os.remove(part)
+    print(f"{written:,} rows in {len(runs)} runs, the largest {max((run[3] for run in runs), default=0):,}")
+    print(f"wrote {args.output} in {time.time() - started:.0f}s")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,22 @@
+[package]
+name = "geocoder-proto-worker"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "PROTOTYPE: the search-engine-layout index served from R2 by a separate Worker"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+worker = "0.7"
+geocoder-proto = { path = "../geocoder-proto" }
+serde_json = { workspace = true }
+futures-util = { version = "0.3", default-features = false, features = ["std", "channel"] }
+getrandom = { version = "0.2", features = ["js"] }
+console_error_panic_hook = "0.1"
+# Not used directly. worker-macros 0.7.5 needs syn's `full` feature without
+# asking for it; in the production Worker a transitive zerocopy-derive happens
+# to turn it on. This does the same here so the crate builds on its own.
+zerocopy = { version = "0.8", features = ["derive"] }
