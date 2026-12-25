@@ -1,6 +1,6 @@
 //! Request handlers for geocoding endpoints.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use geocoder_core::{GeocoderQuery, GeocoderResult, LocationBias, ReverseResult};
 use serde::Serialize;
@@ -61,6 +61,53 @@ fn parse_types_param(raw: Option<&String>) -> HashSet<String> {
     }
 }
 
+/// Whether the caller's IP-derived location may influence the search. Defaults
+/// to yes. Like `autocomplete`, any value other than `1` or `true` means no, so
+/// a misspelled value never uses the location by accident.
+fn uses_ip_location(params: &HashMap<String, String>) -> bool {
+    params
+        .get("ip_location")
+        .map(|v| v == "1" || v == "true")
+        .unwrap_or(true)
+}
+
+/// The location a search may use. `from_ip` is not called at all under
+/// `ip_location=false`; coordinates in the request itself always count, because
+/// the caller chose to send them.
+fn search_location(
+    params: &HashMap<String, String>,
+    from_ip: impl FnOnce() -> UserLocation,
+) -> UserLocation {
+    let user_location = if uses_ip_location(params) {
+        from_ip()
+    } else {
+        UserLocation::default()
+    };
+
+    if params.contains_key("lat") && params.contains_key("lon") {
+        UserLocation {
+            lat: params.get("lat").and_then(|l| l.parse().ok()),
+            lon: params.get("lon").and_then(|l| l.parse().ok()),
+            ..user_location
+        }
+    } else {
+        user_location
+    }
+}
+
+fn location_bias(user_location: &UserLocation) -> LocationBias {
+    match (&user_location.country, user_location.lat, user_location.lon) {
+        (Some(country), Some(lat), Some(lon)) => LocationBias::Full {
+            country: country.clone(),
+            lat,
+            lon,
+        },
+        (Some(country), None, None) => LocationBias::Country(country.clone()),
+        (None, Some(lat), Some(lon)) => LocationBias::Coordinates { lat, lon },
+        _ => LocationBias::None,
+    }
+}
+
 /// Search request handler.
 pub async fn handle_search(
     req: Request,
@@ -112,28 +159,8 @@ pub async fn handle_search(
         .map(|d| d == "1" || d == "true")
         .unwrap_or(false);
 
-    let user_location = UserLocation::from_request(&req);
-
-    let user_location = if params.contains_key("lat") && params.contains_key("lon") {
-        UserLocation {
-            lat: params.get("lat").and_then(|l| l.parse().ok()),
-            lon: params.get("lon").and_then(|l| l.parse().ok()),
-            ..user_location
-        }
-    } else {
-        user_location
-    };
-
-    let bias = match (&user_location.country, user_location.lat, user_location.lon) {
-        (Some(country), Some(lat), Some(lon)) => LocationBias::Full {
-            country: country.clone(),
-            lat,
-            lon,
-        },
-        (Some(country), None, None) => LocationBias::Country(country.clone()),
-        (None, Some(lat), Some(lon)) => LocationBias::Coordinates { lat, lon },
-        _ => LocationBias::None,
-    };
+    let user_location = search_location(&params, || UserLocation::from_request(&req));
+    let bias = location_bias(&user_location);
 
     let allowed_types = parse_types_param(params.get("types"));
 
@@ -454,6 +481,84 @@ mod tests {
             bbox_candidates: vec!["CA".to_string(), "US".to_string()],
             selected_country: None,
         }
+    }
+
+    fn params(query: &[(&str, &str)]) -> HashMap<String, String> {
+        query
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    }
+
+    fn boston() -> UserLocation {
+        UserLocation {
+            country: Some("US".to_string()),
+            region: Some("Massachusetts".to_string()),
+            region_code: Some("MA".to_string()),
+            lat: Some(42.36),
+            lon: Some(-71.06),
+        }
+    }
+
+    #[test]
+    fn test_search_uses_ip_location_by_default() {
+        for query in [
+            params(&[]),
+            params(&[("ip_location", "true")]),
+            params(&[("ip_location", "1")]),
+        ] {
+            let location = search_location(&query, boston);
+            assert_eq!(location.country.as_deref(), Some("US"));
+            assert_eq!(location.region_code.as_deref(), Some("MA"));
+            assert!(matches!(
+                location_bias(&location),
+                LocationBias::Full { country, lat, lon }
+                    if country == "US" && lat == 42.36 && lon == -71.06
+            ));
+        }
+    }
+
+    #[test]
+    fn test_ip_location_false_never_reads_the_ip_location() {
+        // Anything but 1/true is off, so a typo cannot use the location.
+        for value in ["false", "0", "no", "off", "False", ""] {
+            let location = search_location(&params(&[("ip_location", value)]), || {
+                panic!("read the IP location for ip_location={value:?}")
+            });
+            assert!(location.country.is_none());
+            assert!(location.region.is_none());
+            assert!(location.region_code.is_none());
+            assert!(!location.has_coordinates());
+            assert!(matches!(location_bias(&location), LocationBias::None));
+        }
+    }
+
+    #[test]
+    fn test_explicit_coordinates_count_without_ip_location() {
+        let location = search_location(
+            &params(&[("ip_location", "false"), ("lat", "52.52"), ("lon", "13.4")]),
+            || panic!("read the IP location"),
+        );
+        assert!(location.country.is_none());
+        assert!(location.region_code.is_none());
+        assert!(matches!(
+            location_bias(&location),
+            LocationBias::Coordinates { lat, lon } if lat == 52.52 && lon == 13.4
+        ));
+    }
+
+    #[test]
+    fn test_explicit_coordinates_replace_only_the_ip_coordinates() {
+        let location = search_location(&params(&[("lat", "52.52"), ("lon", "13.4")]), boston);
+        assert!(matches!(
+            location_bias(&location),
+            LocationBias::Full { country, lat, lon }
+                if country == "US" && lat == 52.52 && lon == 13.4
+        ));
+
+        // One coordinate alone is ignored.
+        let location = search_location(&params(&[("lat", "52.52")]), boston);
+        assert_eq!((location.lat, location.lon), (Some(42.36), Some(-71.06)));
     }
 
     #[test]

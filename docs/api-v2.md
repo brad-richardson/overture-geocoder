@@ -46,8 +46,11 @@ Text mode accepts:
   `neighborhood`;
 - `limit` from 1 through 10 (default 10);
 - `autocomplete=true|false` (default true);
-- `proximity=longitude,latitude`; and
-- `country` as a division-search bias.
+- `proximity=longitude,latitude`;
+- `country` as a division-search bias; and
+- `ip_location=true|false`, the same switch as on `/search`: with `false`, the
+  location of the caller's IP address is not used. An explicit `proximity` or
+  `country` still counts.
 
 Without `types`, text mode searches divisions and POIs. Free-text address
 search is intentionally not advertised yet. An explicit `types=address` with

@@ -65,6 +65,11 @@ export interface SearchOptions {
   limit?: number;
   /** Response format */
   format?: "json" | "jsonv2" | "geojson";
+  /**
+   * Set to false to search without the location of the caller's IP address
+   * (API default: true)
+   */
+  ipLocation?: boolean;
 }
 
 export interface ReverseOptions {
@@ -371,6 +376,9 @@ export class OvertureGeocoder {
       format: options.format || "jsonv2",
       limit: String(Math.min(Math.max(1, options.limit || 10), 40)),
     });
+    if (options.ipLocation !== undefined) {
+      params.set("ip_location", String(options.ipLocation));
+    }
 
     const url = `${this.baseUrl}/search?${params}`;
     const response = await this.fetchWithRetry(url);
@@ -395,6 +403,9 @@ export class OvertureGeocoder {
       format: "geojson",
       limit: String(Math.min(Math.max(1, options.limit || 10), 40)),
     });
+    if (options.ipLocation !== undefined) {
+      params.set("ip_location", String(options.ipLocation));
+    }
 
     const url = `${this.baseUrl}/search?${params}`;
     const response = await this.fetchWithRetry(url);

@@ -374,7 +374,7 @@ impl ShardLoader {
             }
         };
 
-        let nearby_shards = self.select_nearby_shards(&collection, user_location);
+        let nearby_shards = Self::select_nearby_shards(&collection, user_location);
         console_log!("Nearby shards: {:?}", nearby_shards);
 
         let includes_place = query.includes_place();
@@ -489,7 +489,6 @@ impl ShardLoader {
 
     /// Select shards to query based on user location and proximity.
     fn select_nearby_shards(
-        &self,
         collection: &StacCollection,
         user_location: &UserLocation,
     ) -> Vec<String> {
@@ -500,7 +499,7 @@ impl ShardLoader {
 
         // Fallback: use country code if available
         if let Some(country) = &user_location.country {
-            return self.select_shards_for_country(
+            return Self::select_shards_for_country(
                 collection,
                 country,
                 user_location.region_code.as_deref(),
@@ -553,7 +552,6 @@ impl ShardLoader {
 
     /// Select shards for a country (fallback when no coordinates available).
     fn select_shards_for_country(
-        &self,
         collection: &StacCollection,
         country: &str,
         region_code: Option<&str>,
@@ -682,6 +680,27 @@ mod tests {
             MAX_EXTRA_SHARDS,
         );
         assert_eq!(location_route, vec!["US-NY-places".to_string()]);
+    }
+
+    #[test]
+    fn test_no_nearby_shards_without_a_location() {
+        let collection = collection_with_bboxes(&[
+            ("HEAD", Some([-180.0, -90.0, 180.0, 90.0])),
+            ("US", Some([-125.0, 24.0, -66.0, 50.0])),
+            ("DE", Some([5.0, 47.0, 15.0, 55.0])),
+        ]);
+        let from_country = UserLocation {
+            country: Some("US".to_string()),
+            ..Default::default()
+        };
+
+        assert_eq!(
+            ShardLoader::select_nearby_shards(&collection, &from_country),
+            vec!["US".to_string()]
+        );
+        assert!(
+            ShardLoader::select_nearby_shards(&collection, &UserLocation::default()).is_empty()
+        );
     }
 
     #[test]

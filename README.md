@@ -34,6 +34,8 @@ country/region shards rather than the globally loaded `HEAD` shard.
 | `q` | string | required | Search query (e.g., "Boston", "New York") |
 | `limit` | int | 10 | Max results to return (1-40) |
 | `autocomplete` | bool | true | Enable prefix matching for the last token |
+| `lat`, `lon` | float | none | Prefer results near this point (both needed); replaces the coordinates of the caller's IP address |
+| `ip_location` | bool | true | Use the approximate location of the caller's IP address to rank results and pick shards |
 | `format` | string | json | Response format: `json` or `geojson` |
 | `debug` | bool | false | Include debug info (shards loaded, user location) |
 
@@ -60,6 +62,15 @@ curl "https://geocoder.bradr.dev/search?q=boston&limit=1"
   ]
 }
 ```
+
+**Searching without the caller's location:** with `ip_location=false` the
+location Cloudflare derives from the IP address (country, region, coordinates)
+is not read for the search: not for ranking, not for the choice of shards, and
+not in the `debug` output. The answer is then the same from everywhere. `lat`
+and `lon` still count, because the caller sent them. The IP address itself is
+still used for the rate limit, and request telemetry still stores the country,
+network number, and Cloudflare location, without the query or the IP address
+(see [Telemetry](crates/geocoder-worker/README.md#telemetry)).
 
 ### Reverse Geocoding
 
