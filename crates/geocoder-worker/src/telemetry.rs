@@ -4,6 +4,9 @@
 //! and counters. It never contains query text, coordinates, GERS IDs, request
 //! paths, IP addresses, or raw user agents; Workers Logs stay disabled.
 //!
+//! With `ip_location=false` in the request, country, colo and ASN are not read
+//! and their columns hold `XX`, `unknown` and `0`.
+//!
 //! The Workers clock only advances on I/O, so per-phase CPU time cannot be
 //! measured in-process. The counters record what drives CPU instead: how many
 //! shard databases were deserialized and how many bytes they were.
@@ -158,6 +161,21 @@ pub(crate) fn colo_label(colo: Option<String>) -> String {
     .unwrap_or_else(|| "unknown".to_string())
 }
 
+/// Country, colo and ASN labels. `read` is not called at all when the caller
+/// asked for `ip_location=false`; the stored values are then the same as for a
+/// request without any network attributes.
+pub(crate) fn network_labels(
+    ip_location: bool,
+    read: impl FnOnce() -> (Option<String>, Option<String>, Option<u32>),
+) -> (String, String, u32) {
+    let (country, colo, asn) = if ip_location {
+        read()
+    } else {
+        (None, None, None)
+    };
+    (country_label(country), colo_label(colo), asn.unwrap_or(0))
+}
+
 fn blobs(labels: &RequestLabels) -> [String; 6] {
     [
         labels.endpoint.to_string(),
@@ -221,6 +239,17 @@ mod tests {
         assert_eq!(colo_label(Some("BOS".into())), "BOS");
         assert_eq!(colo_label(Some("not a colo".into())), "unknown");
         assert_eq!(colo_label(None), "unknown");
+    }
+
+    #[test]
+    fn network_attributes_are_not_read_without_ip_location() {
+        let nothing = ("XX".to_string(), "unknown".to_string(), 0);
+        assert_eq!(network_labels(false, || panic!("read")), nothing);
+        assert_eq!(network_labels(true, || (None, None, None)), nothing);
+        assert_eq!(
+            network_labels(true, || (Some("us".into()), Some("BOS".into()), Some(701))),
+            ("US".to_string(), "BOS".to_string(), 701)
+        );
     }
 
     #[test]

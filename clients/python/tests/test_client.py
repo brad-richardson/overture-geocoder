@@ -120,6 +120,21 @@ class TestSearch:
         assert params["lat"] == 42.36
         assert params["lon"] == -71.06
 
+    def test_search_ip_location(self, mock_search_response):
+        """Should send ip_location only when it is given."""
+        mock_client = MagicMock()
+        mock_client.get.return_value = make_response(mock_search_response)
+        client = OvertureGeocoder(http_client=mock_client)
+
+        client.search("Bos")
+        assert "ip_location" not in mock_client.get.call_args[1]["params"]
+
+        client.search("Bos", ip_location=False)
+        assert mock_client.get.call_args[1]["params"]["ip_location"] == 0
+
+        client.search_geojson("Bos", ip_location=False)
+        assert mock_client.get.call_args[1]["params"]["ip_location"] == 0
+
     def test_search_clamps_limit(self):
         """Should clamp limit to 1-40 range."""
         mock_client = MagicMock()

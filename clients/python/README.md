@@ -37,6 +37,13 @@ Search supports autocomplete-style prefix matching and location biasing:
 results = client.search("Bos", autocomplete=True, lat=42.36, lon=-71.06)
 ```
 
+By default the API also uses the approximate location of the caller's IP
+address. To search without it:
+
+```python
+results = client.search("Bos", ip_location=False)
+```
+
 GeoJSON output:
 
 ```python

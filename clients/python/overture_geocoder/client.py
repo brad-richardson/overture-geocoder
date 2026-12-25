@@ -284,6 +284,7 @@ class OvertureGeocoder:
         autocomplete: Optional[bool] = None,
         lat: Optional[float] = None,
         lon: Optional[float] = None,
+        ip_location: Optional[bool] = None,
     ) -> list[GeocoderResult]:
         """Search for divisions matching the query.
 
@@ -293,6 +294,8 @@ class OvertureGeocoder:
             autocomplete: Enable prefix matching for partial queries
             lat: Optional latitude to bias result ranking
             lon: Optional longitude to bias result ranking
+            ip_location: Set to False to search without the location of the
+                caller's IP address (API default: True)
 
         Returns:
             List of GeocoderResult objects
@@ -307,6 +310,8 @@ class OvertureGeocoder:
             params["lat"] = lat
         if lon is not None:
             params["lon"] = lon
+        if ip_location is not None:
+            params["ip_location"] = 1 if ip_location else 0
 
         response = self._request_with_retry(f"{self.base_url}/search", params=params)
         data = response.json()
@@ -318,12 +323,15 @@ class OvertureGeocoder:
         query: str,
         *,
         limit: int = 10,
+        ip_location: Optional[bool] = None,
     ) -> dict[str, Any]:
         """Search and return results as GeoJSON FeatureCollection.
 
         Args:
             query: Free-form search string
             limit: Maximum results (1-40, default: 10)
+            ip_location: Set to False to search without the location of the
+                caller's IP address (API default: True)
 
         Returns:
             GeoJSON FeatureCollection dict with Point features
@@ -333,6 +341,8 @@ class OvertureGeocoder:
             "format": "geojson",
             "limit": min(max(1, limit), 40),
         }
+        if ip_location is not None:
+            params["ip_location"] = 1 if ip_location else 0
 
         response = self._request_with_retry(f"{self.base_url}/search", params=params)
         return response.json()

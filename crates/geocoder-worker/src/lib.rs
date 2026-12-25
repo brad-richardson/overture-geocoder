@@ -43,21 +43,33 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
 }
 
 /// Fixed labels and coarse network attributes for telemetry. Reads the path
-/// and `User-Agent` only to reduce them to a class; neither is stored.
+/// and `User-Agent` only to reduce them to a class; neither is stored. With
+/// `ip_location=false` the network attributes are not read either.
 fn request_labels(req: &Request) -> RequestLabels {
     let endpoint = req
         .url()
         .map(|url| request_endpoint(url.path()))
         .unwrap_or("other");
     let user_agent = req.headers().get("User-Agent").ok().flatten();
-    let cf = req.cf();
+    let ip_location = req
+        .url()
+        .map(|url| handlers::uses_ip_location(&url.query_pairs().into_owned().collect()))
+        .unwrap_or(false);
+    let (country, colo, asn) = telemetry::network_labels(ip_location, || {
+        let cf = req.cf();
+        (
+            cf.and_then(|cf| cf.country()),
+            cf.map(|cf| cf.colo()),
+            cf.and_then(|cf| cf.asn()),
+        )
+    });
     RequestLabels {
         endpoint,
         method: telemetry::method_class(req.method().as_ref()),
         client: telemetry::client_class(user_agent.as_deref()),
-        country: telemetry::country_label(cf.and_then(|cf| cf.country())),
-        colo: telemetry::colo_label(cf.map(|cf| cf.colo())),
-        asn: cf.and_then(|cf| cf.asn()).unwrap_or(0),
+        country,
+        colo,
+        asn,
     }
 }
 

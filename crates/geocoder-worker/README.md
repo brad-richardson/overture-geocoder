@@ -14,7 +14,8 @@ public API reference and `SPEC.md` for architecture details.
   implementation was removed; it is preserved at tag `v2-paused-2026-09`)
 - STAC catalog loading from R2 with version fallback
 - Forward shard selection: HEAD + location shards (coordinates or
-  CF-IPCountry/CF-Region-Code headers)
+  CF-IPCountry/CF-Region-Code headers; none of the headers with
+  `ip_location=false`)
 - Reverse geocoding: coordinate-routed country shards (bbox containment)
   with IP-country and HEAD fallbacks
 - GERS ID lookup via range reads against UUID-prefix-sharded parquet
@@ -60,7 +61,7 @@ Summary:
 
 - `GET /search?q=<text>&limit=<n>&autocomplete=<bool>&format=json|geojson`
   — forward geocode; optional `lat`/`lon` override the IP-derived location
-  bias
+  bias; `ip_location=false` searches without the IP-derived location
 - `GET /reverse?lat=<f>&lon=<f>&format=json|geojson` — reverse geocode
   (bbox-based containment over countries, regions, counties, and populated
   localities)
@@ -78,7 +79,8 @@ class derived from the `User-Agent` (`browser`, `script`, `bot`, `monitor`,
 `other`, `none`), country, Cloudflare location, network ASN, HTTP status,
 total time, and counts/bytes of shard deserializes, edge-cache hits, and R2
 reads. It never contains query text, coordinates, GERS IDs, paths, IP
-addresses, or raw user agents. Preview/smoke Workers have no binding and write
+addresses, or raw user agents. With `ip_location=false`, country, Cloudflare
+location, and ASN are left out (`XX`, `unknown`, `0`). Preview/smoke Workers have no binding and write
 nothing.
 
 The Workers clock only advances on I/O, so CPU per phase cannot be timed

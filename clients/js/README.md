@@ -205,6 +205,7 @@ import type {
 interface SearchOptions {
   limit?: number;  // 1-40, default: 10
   format?: 'json' | 'jsonv2' | 'geojson';
+  ipLocation?: boolean;  // false: search without the location of the caller's IP address
 }
 ```
 

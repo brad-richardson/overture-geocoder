@@ -184,6 +184,17 @@ describe("OvertureGeocoder", () => {
       expect(results[0].type).toBe("locality");
     });
 
+    it("should send ip_location only when given", async () => {
+      const mockFetch = createMockFetch(mockSearchResponse);
+      const client = new OvertureGeocoder({ fetch: mockFetch });
+
+      await client.search("test");
+      expect(mockFetch.mock.calls[0][0]).not.toContain("ip_location");
+
+      await client.search("test", { ipLocation: false });
+      expect(mockFetch.mock.calls[1][0]).toContain("ip_location=false");
+    });
+
     it("should clamp limit to 1-40 range", async () => {
       const mockFetch = createMockFetch({ results: [] });
       const client = new OvertureGeocoder({ fetch: mockFetch });
