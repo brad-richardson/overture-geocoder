@@ -79,7 +79,8 @@ class derived from the `User-Agent` (`browser`, `script`, `bot`, `monitor`,
 `other`, `none`), country, Cloudflare location, network ASN, HTTP status,
 total time, and counts/bytes of shard deserializes, edge-cache hits, and R2
 reads. It never contains query text, coordinates, GERS IDs, paths, IP
-addresses, or raw user agents. Preview/smoke Workers have no binding and write
+addresses, or raw user agents. With `ip_location=false`, country, Cloudflare
+location, and ASN are left out (`XX`, `unknown`, `0`). Preview/smoke Workers have no binding and write
 nothing.
 
 The Workers clock only advances on I/O, so CPU per phase cannot be timed

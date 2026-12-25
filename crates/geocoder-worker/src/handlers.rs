@@ -61,10 +61,11 @@ fn parse_types_param(raw: Option<&String>) -> HashSet<String> {
     }
 }
 
-/// Whether the caller's IP-derived location may influence the search. Defaults
+/// Whether the caller's IP-derived location may influence the search and be
+/// counted in the telemetry. Defaults
 /// to yes. Like `autocomplete`, any value other than `1` or `true` means no, so
 /// a misspelled value never uses the location by accident.
-fn uses_ip_location(params: &HashMap<String, String>) -> bool {
+pub(crate) fn uses_ip_location(params: &HashMap<String, String>) -> bool {
     params
         .get("ip_location")
         .map(|v| v == "1" || v == "true")

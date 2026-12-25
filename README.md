@@ -68,9 +68,8 @@ location Cloudflare derives from the IP address (country, region, coordinates)
 is not read for the search: not for ranking, not for the choice of shards, and
 not in the `debug` output. The answer is then the same from everywhere. `lat`
 and `lon` still count, because the caller sent them. The IP address itself is
-still used for the rate limit, and request telemetry still stores the country,
-network number, and Cloudflare location, without the query or the IP address
-(see [Telemetry](crates/geocoder-worker/README.md#telemetry)).
+still used for the rate limit. Request telemetry then leaves out the country,
+network number, and Cloudflare location too (see [Telemetry](crates/geocoder-worker/README.md#telemetry)).
 
 ### Reverse Geocoding
 
