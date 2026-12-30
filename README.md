@@ -8,7 +8,7 @@ An administrative gazetteer and experimental forward/reverse geocoder built on [
 - **Serverless Architecture**: Runs entirely on Cloudflare Workers with zero persistent server management.
 - **Cost-Effective**: Uses SQLite shards stored in R2 to bypass database storage limits and minimize costs.
 - **Fast Search**: Full-Text Search (FTS5) with prefix matching for autocomplete.
-- **Reverse Geocoding**: Routes from requested coordinates when one country bbox is unambiguous, then performs bbox-based hierarchical lookup over countries, regions, counties, and populated localities. Ambiguous country bboxes conservatively fall back to the global reverse shard; IP location never decides a geometric ambiguity. Results remain bbox-confidence estimates, with exact polygon containment left as future work.
+- **Reverse geocoding** uses the requested coordinates to find countries, regions, counties and populated localities. New country shards check simplified boundary polygons. Older builds and the global fallback use bounding boxes. Results near boundaries can vary with simplification.
 - **GERS ID Lookup**: Resolve any Overture GERS ID to its bounding box via UUID-prefix-sharded parquet index.
 - **Zero Egress**: Client-side libraries can fetch full geometry directly from Overture's S3 buckets.
 
@@ -88,10 +88,12 @@ curl "https://geocoder.bradr.dev/reverse?lat=42.3601&lon=-71.0589"
 ```
 
 With `debug=true`, `debug.country_routing` reports the bbox decision, final
-country-shard/global-fallback outcome, candidate count, at most eight sorted
-candidate shard IDs, and the selected country when one was selected. Requested
-coordinates own this decision; the caller's IP country is not a substitute for
-missing or ambiguous geometric evidence.
+outcome, candidate count, up to eight sorted shard IDs and the selected
+country. An `exact_country_shard` outcome means a polygon resolved overlapping
+country boxes. The caller's IP country never affects reverse routing.
+
+The Worker supports both generations of shards. Polygon checks become active
+when a build using the updated reverse export and shard builder is promoted.
 
 ### GERS ID Lookup
 
