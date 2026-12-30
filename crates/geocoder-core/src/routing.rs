@@ -12,8 +12,12 @@ use crate::geo::haversine_distance;
 
 /// Sentinel shard id for the global fallback shard. It is excluded from the
 /// country bbox candidates so its world-spanning bbox never routes or creates
-/// false ambiguity; unresolved/ambiguous coordinates fall through to it.
+/// false ambiguity.
 pub const HEAD_SHARD_ID: &str = "HEAD";
+
+/// Cap on the country shards tried with exact geometry for an ambiguous
+/// overlap. Each may cost a separate shard download.
+pub const MAX_EXACT_REVERSE_CANDIDATES: usize = 3;
 
 /// Cap on the diagnostic candidate ids surfaced for an ambiguous decision.
 /// Candidate ids help reproduce aggregate-bbox overlaps, but the list is
@@ -42,21 +46,27 @@ pub enum ReverseCountryDecision {
 #[serde(rename_all = "snake_case")]
 pub enum ReverseRoutingOutcome {
     CountryShard,
+    /// An ambiguous overlap resolved by a country shard's exact polygons.
+    ExactCountryShard,
     GlobalFallback,
     Unresolved,
 }
 
-/// Result of routing a coordinate: the ordered country shards to query (empty
-/// means fall through to the global HEAD shard) plus the decision diagnostics.
+/// Country routing and diagnostics. A unique match goes in `shards`;
+/// overlapping matches require a separate polygon check.
 pub struct ReverseRouteSelection {
     pub shards: Vec<String>,
+    /// For an ambiguous overlap: the containing country shards, smallest bbox
+    /// first, capped at [`MAX_EXACT_REVERSE_CANDIDATES`]. A caller may accept
+    /// a result from one of these only when that shard carries exact polygon
+    /// geometry, so a bbox-only shard can never claim the point.
+    pub exact_candidates: Vec<String>,
     pub debug: ReverseRoutingDebug,
 }
 
 /// Route a coordinate to a country shard from candidate `(shard_id, bbox)`
 /// pairs. The [`HEAD_SHARD_ID`] sentinel and any candidate without a bbox are
-/// ignored. A single containing bbox resolves to that country; zero or more
-/// than one fall through to the global HEAD shard (empty `shards`).
+/// ignored. An ambiguous match produces only `exact_candidates`.
 ///
 /// Bboxes are `[min_lon, min_lat, max_lon, max_lat]` and may cross the
 /// antimeridian (min_lon > max_lon).
@@ -64,7 +74,7 @@ pub fn select_reverse_route<'a, I>(items: I, lat: f64, lon: f64) -> ReverseRoute
 where
     I: IntoIterator<Item = (&'a str, Option<&'a [f64; 4]>)>,
 {
-    let mut containing: Vec<String> = items
+    let mut containing: Vec<(&str, f64)> = items
         .into_iter()
         .filter_map(|(shard_id, bbox)| {
             if shard_id == HEAD_SHARD_ID {
@@ -72,19 +82,19 @@ where
             }
             let bbox = bbox?;
             if bbox_contains(lat, lon, bbox) {
-                Some(shard_id.to_string())
+                Some((shard_id, bbox_area_deg2(bbox)))
             } else {
                 None
             }
         })
         .collect();
-    containing.sort();
+    containing.sort_by_key(|&(id, _)| id);
 
     let bbox_candidate_count = containing.len();
     let bbox_candidates = containing
         .iter()
         .take(MAX_REVERSE_ROUTING_DIAGNOSTIC_CANDIDATES)
-        .cloned()
+        .map(|&(id, _)| id.to_owned())
         .collect();
 
     if containing.is_empty() {
@@ -93,6 +103,7 @@ where
         // point, missing bbox, or coordinate in another country.
         return ReverseRouteSelection {
             shards: Vec::new(),
+            exact_candidates: Vec::new(),
             debug: ReverseRoutingDebug {
                 country_decision: ReverseCountryDecision::Unresolved,
                 outcome: ReverseRoutingOutcome::GlobalFallback,
@@ -104,9 +115,10 @@ where
     }
 
     if containing.len() == 1 {
-        let selected_country = containing.remove(0);
+        let selected_country = containing[0].0.to_owned();
         return ReverseRouteSelection {
             shards: vec![selected_country.clone()],
+            exact_candidates: Vec::new(),
             debug: ReverseRoutingDebug {
                 country_decision: ReverseCountryDecision::UniqueBbox,
                 outcome: ReverseRoutingOutcome::CountryShard,
@@ -117,15 +129,17 @@ where
         };
     }
 
-    // Country bboxes aggregate disconnected territories and can be much
-    // larger than the mainland they represent. Neither bbox area nor the
-    // caller's IP country can safely resolve an overlap: a Canadian user
-    // asking about Boston must not be routed to Canada, and the aggregate
-    // US bbox can span nearly the whole longitude range. Fall through to
-    // the global HEAD shard, whose more-specific admin candidates provide
-    // a safer result until exact country polygons/H3 are available.
+    // Country boxes include disconnected territories. Try the most compact
+    // ones first, but only containment in a polygon establishes a match.
+    containing.sort_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(b.0)));
+    let exact_candidates = containing
+        .into_iter()
+        .take(MAX_EXACT_REVERSE_CANDIDATES)
+        .map(|(id, _)| id.to_owned())
+        .collect();
     ReverseRouteSelection {
         shards: Vec::new(),
+        exact_candidates,
         debug: ReverseRoutingDebug {
             country_decision: ReverseCountryDecision::AmbiguousBbox,
             outcome: ReverseRoutingOutcome::GlobalFallback,
@@ -201,7 +215,6 @@ pub fn distance_to_bbox(lat: f64, lon: f64, bbox: &[f64; 4]) -> f64 {
     haversine_distance(lat, lon, closest_lat, closest_lon)
 }
 
-#[cfg(test)]
 fn bbox_area_deg2(bbox: &[f64; 4]) -> f64 {
     let [min_lon, min_lat, max_lon, max_lat] = *bbox;
     let height = (max_lat - min_lat).abs();
@@ -290,6 +303,27 @@ mod tests {
     }
 
     #[test]
+    fn test_exact_candidates_are_smallest_bbox_first_and_capped() {
+        let rows = [
+            ("US", Some([-180.0, -15.0, 180.0, 72.0])),
+            ("CN", Some([73.5, 18.0, 135.1, 53.6])),
+            ("IN", Some([68.0, 6.0, 97.5, 35.7])),
+            ("BT", Some([88.7, 26.7, 92.2, 28.4])),
+        ];
+        let route = route(&rows, 27.4716, 89.6386);
+        assert!(route.shards.is_empty());
+        assert_eq!(route.debug.bbox_candidates, vec!["BT", "CN", "IN", "US"]);
+        assert_eq!(route.exact_candidates, vec!["BT", "IN", "CN"]);
+    }
+
+    #[test]
+    fn test_unique_and_unresolved_routes_have_no_exact_candidates() {
+        let rows = [("JP", Some([122.0, 20.0, 154.0, 46.0]))];
+        assert!(route(&rows, 35.68, 139.65).exact_candidates.is_empty());
+        assert!(route(&rows, 0.0, 0.0).exact_candidates.is_empty());
+    }
+
+    #[test]
     fn test_thimphu_aggregate_bbox_overlap_is_ambiguous_not_china() {
         let rows = [
             ("BT", Some([88.7, 26.7, 92.2, 28.4])),
@@ -303,6 +337,7 @@ mod tests {
             ReverseCountryDecision::AmbiguousBbox
         );
         assert_eq!(route.debug.bbox_candidates, vec!["BT", "CN"]);
+        assert_eq!(route.exact_candidates, vec!["BT", "CN"]);
         assert_eq!(route.debug.selected_country, None);
     }
 
@@ -317,6 +352,7 @@ mod tests {
             0.0,
             0.0,
         );
+        assert_eq!(route.exact_candidates, vec!["C00", "C01", "C02"]);
         assert_eq!(route.debug.bbox_candidate_count, 12);
         assert_eq!(route.debug.bbox_candidates.len(), 8);
         assert_eq!(route.debug.bbox_candidates.first().unwrap(), "C00");
@@ -324,7 +360,7 @@ mod tests {
     }
 
     #[test]
-    fn test_boston_overlap_falls_through_to_head_regardless_of_cf_country() {
+    fn test_boston_overlap_requires_polygon_checks() {
         let rows = [
             (
                 "CA",
@@ -338,7 +374,7 @@ mod tests {
         assert_eq!(
             shards(&rows, 42.3601, -71.0589),
             Vec::<String>::new(),
-            "without a country hint the safer fallback is the global HEAD shard"
+            "the bounding boxes alone cannot identify the country"
         );
     }
 

@@ -608,7 +608,7 @@ impl ShardLoader {
 
         // Load the shard database (isolate cache -> edge cache -> R2)
         let shard_key = format!("{}/{}", version, shard_href.trim_start_matches("./"));
-        let (db, shard_size) = self.load_shard_db(&shard_key).await?;
+        let (db, shard_size) = self.load_shard_db(&shard_key, false).await?;
 
         let results = db
             .search(query)

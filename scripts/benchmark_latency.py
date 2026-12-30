@@ -47,13 +47,12 @@ import requests
 DEFAULT_BASE_URL = "https://geocoder.bradr.dev"
 
 # Each target drives /search (q + lat/lon override) and /reverse (lat/lon).
-# Accepted containers include legitimate municipality/district answers where
-# the bbox-only dataset can identify a more specific administrative container.
-# They do not bless known cross-country bbox overlap failures: Bhutan and
-# Madagascar remain regression cases for routing/hierarchy coherence.
+# Accept the names and administrative levels of the containing divisions
+# in Overture, including primary names in local scripts. Check country and
+# hierarchy independently so a nearby division across a border still fails.
 TARGETS = [
     {"name": "bhutan", "q": "Thimphu", "lat": 27.4716, "lon": 89.6386,
-     "reverse_name": "Thimphu", "expected_country": "BT",
+     "reverse_name": "Thimphu", "reverse_alt_names": ["ཐིམ་ཕུག"], "expected_country": "BT",
      "expected_country_names": ["Bhutan"]},
     {"name": "suriname", "q": "Paramaribo", "lat": 5.8520, "lon": -55.2038,
      "reverse_name": "Paramaribo", "accepted_container_names": ["Weg naar Zee"],
@@ -64,20 +63,26 @@ TARGETS = [
      "accepted_container_names": ["Reykjavík", "Reykjavíkurborg"],
      "accepted_subtypes": ["locality", "county"], "expected_country": "IS",
      "expected_country_names": ["Iceland", "Ísland"]},
+    # Overture has no polygon for the Antananarivo locality (only its
+    # arrondissements), so the containing arrondissement is the best answer.
     {"name": "madagascar", "q": "Antananarivo", "lat": -18.8792, "lon": 47.5079,
-     "reverse_name": "Antananarivo", "expected_country": "MG",
+     "reverse_name": "Antananarivo", "accepted_container_names": ["6e Arrondissement"],
+     "accepted_subtypes": ["locality", "county"], "expected_country": "MG",
      "expected_country_names": ["Madagascar"]},
     {"name": "mongolia", "q": "Ulaanbaatar", "lat": 47.8864, "lon": 106.9057,
+     # This point lies in Khan-Uul by Overture's polygons; Bayangol was only
+     # the smallest bbox that overlapped it.
      "reverse_name": "Ulaanbaatar", "reverse_alt_names": ["Улаанбаатар"],
-     "accepted_container_names": ["Bayangol"],
+     "accepted_container_names": ["Хан-Уул", "Khan-Uul"],
      "accepted_subtypes": ["locality", "county"], "expected_country": "MN",
      "expected_country_names": ["Mongolia", "Монгол Улс"]},
     {"name": "namibia", "q": "Windhoek", "lat": -22.5609, "lon": 17.0658,
      "reverse_name": "Windhoek", "expected_country": "NA",
      "expected_country_names": ["Namibia"]},
     {"name": "georgia", "q": "Tbilisi", "lat": 41.7151, "lon": 44.8271,
+     # Tbilisi is a region (GE-TB) in Overture, with no locality polygon.
      "reverse_name": "Tbilisi", "reverse_alt_names": ["თბილისი"],
-     "expected_country": "GE", "expected_country_names": ["Georgia", "საქართველო"],
+     "accepted_subtypes": ["locality", "region"], "expected_country": "GE", "expected_country_names": ["Georgia", "საქართველო"],
      "expected_region_names": ["Tbilisi", "თბილისი"]},
     {"name": "us-east", "q": "New York", "lat": 40.7128, "lon": -74.0060,
      "reverse_name": "New York", "accepted_container_names": ["Manhattan"],

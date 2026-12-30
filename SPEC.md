@@ -64,7 +64,7 @@ CREATE VIRTUAL TABLE divisions_fts USING fts5(
 ```sql
 CREATE TABLE divisions_reverse (
     rowid INTEGER PRIMARY KEY,
-    gers_id TEXT NOT NULL UNIQUE,
+    gers_id TEXT NOT NULL,             -- multiple components per division
     subtype TEXT NOT NULL,
     primary_name TEXT NOT NULL,
     lat REAL NOT NULL,
@@ -76,10 +76,13 @@ CREATE TABLE divisions_reverse (
     area REAL NOT NULL,              -- For sorting by specificity
     population INTEGER,
     country TEXT,
-    region TEXT
+    region TEXT,
+    wkb BLOB,                         -- simplified polygon in country shards
+    lineage_ids TEXT                  -- primary hierarchy as a JSON array
 );
 
-CREATE INDEX idx_bbox ON divisions_reverse(bbox_xmin, bbox_xmax, bbox_ymin, bbox_ymax);
+CREATE VIRTUAL TABLE divisions_reverse_rtree USING rtree(id, xmin, xmax, ymin, ymax);
+CREATE INDEX idx_gers_id ON divisions_reverse(gers_id);
 CREATE INDEX idx_area ON divisions_reverse(area);
 ```
 
@@ -146,7 +149,21 @@ GET /reverse?lat={lat}&lon={lon}
 ]
 ```
 
-**Note:** Reverse geocoding selects a country shard from the requested coordinate only when one collection bbox is unambiguous, then uses bounding box filtering. With zero matching bboxes it falls back to a valid caller IP country and then `HEAD`; multiple matching bboxes always fall back to `HEAD`, and IP metadata never resolves geometric ambiguity. Results include all eligible divisions whose bounding box contains the query point: countries, regions, counties, and populated localities (initially population >= 50,000). Bbox containment is an approximation, not exact polygon containment.
+Reverse routing uses the requested coordinate and ignores IP location. A
+unique bounding box selects its country shard. When boxes overlap, the
+Worker considers up to three candidates in order of increasing box area,
+breaking ties by shard ID. Only country shards advertising `has_wkb` in
+the collection and confirming it in SQLite can resolve an overlap.
+
+Country shards check simplified polygons after filtering by bounding box.
+The query considers up to 32 components per subtype, including localities
+with at least 50,000 people. Missing or unreadable polygons cannot establish
+a match. Simplification can affect points near boundaries.
+
+When all matching country shards have been checked and none contains the
+point, the Worker returns 404. If coverage is incomplete, including older
+builds without polygons, the global `HEAD` shard provides a bounding-box
+fallback. Legacy and `HEAD` queries retain the eight-candidate limit per subtype.
 
 ### ID Lookup: `/id/{gers_id}`
 

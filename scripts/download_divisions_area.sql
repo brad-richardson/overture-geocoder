@@ -112,7 +112,19 @@ COPY (
             ST_XMax(a.geometry) as bbox_xmax,
             ST_YMax(a.geometry) as bbox_ymax,
             -- Area for ranking (smaller = more specific)
-            ST_Area(a.geometry) as area
+            ST_Area(a.geometry) as area,
+            -- Scale simplification to the division. Keep extra detail on
+            -- country borders because an overextended country can stop
+            -- routing before the correct country's localities are queried.
+            -- Tolerances are in degrees (about 11 m to 220 m for countries
+            -- and up to 2.2 km for large subdivisions at the equator).
+            ST_AsWKB(ST_SimplifyPreserveTopology(
+                a.geometry,
+                LEAST(
+                    GREATEST(SQRT(ST_Area(a.geometry)) * 0.004, 0.0001),
+                    CASE WHEN d.subtype = 'country' THEN 0.002 ELSE 0.02 END
+                )
+            )) as wkb
         FROM read_parquet(
             's3://overturemaps-us-west-2/release/__OVERTURE_RELEASE__/theme=divisions/type=division_area/*',
             hive_partitioning = true
@@ -138,7 +150,8 @@ COPY (
         a.bbox_xmax,
         a.bbox_ymax,
         a.area,
-        d.lineage_ids
+        d.lineage_ids,
+        a.wkb
     FROM divisions d
     JOIN areas_all a ON d.gers_id = a.division_id
 )

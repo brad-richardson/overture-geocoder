@@ -173,6 +173,20 @@ def test_reverse_quality_accepts_specific_container_and_expected_region():
     }
 
 
+def test_reverse_quality_accepts_thimphu_local_name_in_bhutan():
+    target = next(t for t in benchmark_latency.TARGETS if t["name"] == "bhutan")
+    quality = benchmark_latency.evaluate_reverse_quality(
+        {
+            "gers_id": "thimphu",
+            "primary_name": "ཐིམ་ཕུག, BT-15",
+            "subtype": "locality",
+            "hierarchy": [{"name": "འབྲུག་ཡུལ།, BT", "subtype": "country"}],
+        },
+        target,
+    )
+    assert quality["passed"] is True
+
+
 def test_reverse_quality_catches_bhutan_cross_country_overlap():
     quality = benchmark_latency.evaluate_reverse_quality(
         {

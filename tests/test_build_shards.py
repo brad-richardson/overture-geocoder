@@ -33,6 +33,7 @@ from build_shards import (
     compute_importance,
     dedup_localities,
     enrich_parquet_with_wiki_importance,
+    generate_stac_collection,
     get_reverse_input_metrics,
     print_reverse_input_metrics,
     print_reverse_shard_summary,
@@ -770,8 +771,9 @@ class TestReverseShardBuild:
 class TestReverseHasWkbFlag:
     """The reader's has_wkb() (geocoder-core) is an O(1) lookup of the
     builder-written `has_wkb` metadata flag; the builder writes it only when it
-    actually stored non-NULL wkb geometry. Production rows are all NULL, so
-    production shards never carry the flag."""
+    actually stored non-NULL wkb geometry. Production country shards carry
+    simplified polygons and the flag; the global HEAD shard is built bbox-only
+    so it stays small, and never carries either."""
 
     def _write_parquet(self, path, with_wkb: bool):
         wkb_select = ", unhex('0102030405') AS wkb" if with_wkb else ""
@@ -797,7 +799,7 @@ class TestReverseHasWkbFlag:
         db.close()
         return row
 
-    def test_null_wkb_production_shape_writes_no_flag(self, tmp_path):
+    def test_legacy_reverse_shards_write_no_flag(self, tmp_path):
         source = tmp_path / "reverse.parquet"
         self._write_parquet(source, with_wkb=False)
         build_reverse_country_shard(source, "US", tmp_path / "US.db", "test")
@@ -806,20 +808,28 @@ class TestReverseHasWkbFlag:
         assert self._flag(tmp_path / "US.db") is None
         assert self._flag(tmp_path / "HEAD.db") is None
 
-    def test_synthetic_wkb_sets_flag_and_stores_geometry(self, tmp_path):
+    def test_wkb_lands_in_country_shards_but_not_head(self, tmp_path):
         source = tmp_path / "reverse.parquet"
         self._write_parquet(source, with_wkb=True)
-        build_reverse_country_shard(source, "US", tmp_path / "US.db", "test")
-        build_reverse_head_shard(source, tmp_path / "HEAD.db", "test",
-                                 population_threshold=50_000)
+        country = build_reverse_country_shard(source, "US", tmp_path / "US.db", "test")
+        head = build_reverse_head_shard(source, tmp_path / "HEAD.db", "test",
+                                        population_threshold=50_000)
+        items = generate_stac_collection("test", {"US": country, "HEAD": head}, {}, "reverse")["items"]
+        assert items["US"]["has_wkb"] is True
+        assert "has_wkb" not in items["HEAD"]
         assert self._flag(tmp_path / "US.db") == ("1",)
-        assert self._flag(tmp_path / "HEAD.db") == ("1",)
-        db = sqlite3.connect(tmp_path / "US.db")
-        non_null = db.execute(
-            "SELECT COUNT(*) FROM divisions_reverse WHERE wkb IS NOT NULL"
-        ).fetchone()[0]
-        db.close()
-        assert non_null == 2
+        assert self._flag(tmp_path / "HEAD.db") is None
+
+        def non_null(shard):
+            db = sqlite3.connect(shard)
+            count = db.execute(
+                "SELECT COUNT(*) FROM divisions_reverse WHERE wkb IS NOT NULL"
+            ).fetchone()[0]
+            db.close()
+            return count
+
+        assert non_null(tmp_path / "US.db") == 2
+        assert non_null(tmp_path / "HEAD.db") == 0
 
 
 class TestReverseBuildMetrics:
@@ -1059,12 +1069,11 @@ class TestReverseAntimeridianBbox:
         assert box[0] > box[2]  # wrapped
         assert not bbox_contains_lon(0.0, box[0], box[2])
 
-        from build_shards import generate_stac_collection
-
         collection = generate_stac_collection(
             "test", {"US": info}, {"US": "abc"}, "reverse"
         )
         assert collection["items"]["US"]["bbox"] == box
+        assert "has_wkb" not in collection["items"]["US"]
 
 
 class TestVersionTimestamp:

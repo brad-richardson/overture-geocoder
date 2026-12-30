@@ -1619,9 +1619,10 @@ def populate_reverse_rtree(db: sqlite3.Connection):
 # The reverse-shard SELECT columns, positionally consumed by
 # prepare_reverse_rows(). `lineage_ids` is always emitted at index 13 (as a
 # NULL cast when the source parquet predates the lineage export) so positions
-# stay fixed; `wkb` is appended only when the source parquet declares it
-# (future exact-geometry builds); production parquet omits it so the shard's
-# wkb stays all-NULL.
+# stay fixed; `wkb` (a simplified division polygon) is appended when the
+# source parquet declares it and the caller wants geometry. Country reverse
+# shards carry it for exact point-in-polygon containment; the global HEAD
+# shard omits it so it stays small.
 REVERSE_SELECT_COLUMNS = (
     "gers_id", "subtype", "primary_name", "lat", "lon",
     "bbox_xmin", "bbox_ymin", "bbox_xmax", "bbox_ymax",
@@ -1629,12 +1630,14 @@ REVERSE_SELECT_COLUMNS = (
 )
 
 
-def reverse_select_list(con: "duckdb.DuckDBPyConnection", parquet_str: str) -> str:
+def reverse_select_list(
+    con: "duckdb.DuckDBPyConnection", parquet_str: str, include_wkb: bool = True
+) -> str:
     """Comma-separated reverse SELECT columns.
 
     Always emits `lineage_ids` (the extraction SQL's JSON ancestor chain) after
     the fixed columns, casting NULL when a legacy parquet lacks it, and appends
-    `wkb` last when the source declares it.
+    `wkb` last when the source declares it and ``include_wkb`` is set.
     """
     available = {
         row[0]
@@ -1647,7 +1650,7 @@ def reverse_select_list(con: "duckdb.DuckDBPyConnection", parquet_str: str) -> s
         columns.append("lineage_ids")
     else:
         columns.append("CAST(NULL AS VARCHAR) AS lineage_ids")
-    if "wkb" in available:
+    if include_wkb and "wkb" in available:
         columns.append("wkb")
     return ",\n            ".join(columns)
 
@@ -1656,8 +1659,8 @@ def maybe_flag_has_wkb(db: sqlite3.Connection, has_wkb_data: bool) -> None:
     """Write the `has_wkb` metadata flag only when non-NULL geometry was stored.
 
     The reader's has_wkb() (geocoder-core) is an O(1) lookup of this flag rather
-    than a full-table NULL scan on cold load. Production reverse rows are all
-    NULL, so the flag is never written and the reader takes the cheap bbox path.
+    than a full-table NULL scan on cold load. Country reverse shards built from
+    a geometry-bearing export set it; the bbox-only HEAD shard never does.
     """
     if has_wkb_data:
         db.execute("INSERT OR REPLACE INTO metadata VALUES ('has_wkb', '1')")
@@ -1770,6 +1773,7 @@ def build_reverse_country_shard(
         "record_count": count,
         "size_bytes": output_path.stat().st_size,
         "bbox": bbox_acc.result(),
+        "has_wkb": has_wkb_data,
     }
 
 
@@ -1793,10 +1797,13 @@ def build_reverse_head_shard(
 
     build_reverse_shard_schema(db)
 
-    # HEAD shard: countries, regions, counties, and high-population localities
+    # HEAD shard: countries, regions, counties, and high-population localities.
+    # Every country/region/county polygon would make this globally loaded
+    # shard several times larger, so it stays bbox-only; exact containment
+    # comes from the (small) country shards, which the worker consults first.
     cursor = con.execute(f"""
         SELECT
-            {reverse_select_list(con, parquet_str)}
+            {reverse_select_list(con, parquet_str, include_wkb=False)}
         FROM read_parquet('{parquet_str}')
         WHERE subtype IN ('country', 'region', 'county')
            OR (population IS NOT NULL AND population >= {population_threshold})
@@ -1893,6 +1900,9 @@ def generate_stac_collection(
             "href": f"./{shards_subdir}/{shard_id}.db",
             "bbox": info["bbox"],
         }
+        # Avoid fetching bbox-only country databases to resolve overlaps.
+        if info.get("has_wkb"):
+            item_data["has_wkb"] = True
         # Add parent_country for region shards
         if "region" in info:
             item_data["parent_country"] = info["country"]
@@ -2312,7 +2322,7 @@ def print_reverse_shard_summary(shard_infos: dict[str, dict]):
 
 
 def build_reverse_shards(args, version: str, version_dir: Path) -> dict:
-    """Build bbox-based reverse-geocoding shards, including populated localities."""
+    """Build spatially indexed reverse-geocoding shards, including populated localities."""
     reverse_subdir = version_dir / "reverse"
 
     # Use reverse parquet if available, otherwise error
@@ -2411,7 +2421,7 @@ def build_reverse_shards(args, version: str, version_dir: Path) -> dict:
     collection["id"] = f"geocoder-reverse-shards-{version}"
     collection["title"] = f"Overture Reverse Geocoder Shards {version}"
     collection["description"] = (
-        "Pre-built SQLite shards for bbox-based reverse geocoding of Overture "
+        "Pre-built SQLite shards for reverse geocoding of Overture "
         "administrative divisions and populated localities"
     )
     write_json(version_dir / "reverse-collection.json", collection)

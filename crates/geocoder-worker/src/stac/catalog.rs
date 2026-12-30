@@ -52,6 +52,9 @@ pub(crate) struct EmbeddedItem {
     /// Bounding box [min_lon, min_lat, max_lon, max_lat] for proximity queries
     #[serde(default)]
     pub(crate) bbox: Option<[f64; 4]>,
+    /// Only polygon-bearing reverse shards can resolve a country overlap.
+    #[serde(default)]
+    pub(crate) has_wkb: bool,
     /// Parent country code for region shards (e.g., "CN" for "CN-GD")
     #[serde(default)]
     #[allow(dead_code)]
@@ -450,6 +453,7 @@ pub(crate) fn collection_with_bboxes(rows: &[(&str, Option<[f64; 4]>)]) -> StacC
                     sha256: None,
                     href: format!("reverse/{}.db", id),
                     bbox: *bbox,
+                    has_wkb: false,
                     parent_country: None,
                 },
             )

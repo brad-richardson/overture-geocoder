@@ -1,19 +1,19 @@
 {
   "authoritative_baseline": {
     "forward": {
-      "rendered_sql_sha256": "c68b317aca1e982fc14a0b28e26430d41c3acbf65510d8af11a3128ac9fa8241",
+      "rendered_sql_sha256": "38be263ed8cdd1d3bf11c29bbc4180a9d612bcb5b0f42f7ab7d07f225613dea3",
       "rows": 3,
       "sha256": "42812e885e724f3958dce72fb703cf5aefcedbb3c453e44b82097abe4da032e9",
       "size_bytes": 3262
     },
     "predicate": "validated country plus exact discovered supplemental IDs without bbox",
     "reverse": {
-      "rendered_sql_sha256": "cba3195f6bcbeb4c53d46e5256e9ab84eff633dcea759cb4b00e6174a86c7e63",
+      "rendered_sql_sha256": "5cf0592b8997586b4ab544753050e842258ac83652f8d756b75987580048f58b",
       "rows": 3,
-      "sha256": "34647f27859d946e71fd4ad850eb6e5aa37f84e9385acd5bb9ee63e050f0c1aa",
-      "size_bytes": 2748
+      "sha256": "53c684732de6c40ef6e17cd159a6a2c5838c2e9092ce72c90caee343b961d4fb",
+      "size_bytes": 5935
     },
-    "timing_seconds": 19.398
+    "timing_seconds": 20.215
   },
   "comparison": "shared-production-sql; full-global MC filter and no-bbox baseline use schema plus EXCEPT ALL across every output column",
   "derived_bbox": [
@@ -24,12 +24,12 @@
   ],
   "evidence_version": 2,
   "input_sha256": {
-    "build_shards": "fef25102e097fdf246d17b849e79336e72e8cf8d11994843d16f4dbbdf159dac",
+    "build_shards": "a1093120cb1d62e4e8e9ef2219b85dcebba43aa70ced758a8d895a75186c85de",
     "contract": "2ba9d5b8d9a7a0f04df847507d571d727152bc573cbaafbb60006eefa8b10c50",
     "evidence_generator": "75685a26b3e785e51f4eb910aa1c12637ef9a721891b5a6c38cad5bbe02f6d3a",
     "export_comparator": "39c3b05ef3375845786d57cfbca9cdf3a5784e6820a6886ef20e890bb55d60b1",
     "forward": "105d58ed1d593dcdfc0ef519f4672587a3a33b742d9470d7675fe52ff4704b2f",
-    "reverse": "d2ef949071de9cd80d5f04cef10f16e87f02880576f94ef2a0da3034e078cec8",
+    "reverse": "26a2369313e02effed20ec9ce288bcde3c063711551dfdc533a0714634f661d8",
     "smoke_exporter": "7c7493da99e6a4d8875f9f7c911d46e3b9ca997de085d09ce03aaa44b120e89d"
   },
   "logical_equivalence_to_full_global": {
@@ -120,14 +120,14 @@
         }
       },
       "reverse": {
-        "legacy_snapshot_sha256": "7d8a7deb226a66efe91a44114624c649925936171a211434f061a95bfb3aa4a9",
+        "legacy_snapshot_sha256": "18701e5d10fb41e748fe1b0f26ccc8989d7753fe04d7ceebf525aff16a4b91a5",
         "legacy_table_row_counts": {
           "divisions_reverse": 3,
           "divisions_reverse_rtree": 3,
           "divisions_reverse_rtree_node": 1,
           "divisions_reverse_rtree_parent": 0,
           "divisions_reverse_rtree_rowid": 3,
-          "metadata": 4
+          "metadata": 5
         },
         "logical_contents_equal": true,
         "schema": [
@@ -180,14 +180,14 @@
             "CREATE TABLE metadata (\n            key TEXT PRIMARY KEY,\n            value TEXT NOT NULL\n        )"
           ]
         ],
-        "subset_snapshot_sha256": "7d8a7deb226a66efe91a44114624c649925936171a211434f061a95bfb3aa4a9",
+        "subset_snapshot_sha256": "18701e5d10fb41e748fe1b0f26ccc8989d7753fe04d7ceebf525aff16a4b91a5",
         "subset_table_row_counts": {
           "divisions_reverse": 3,
           "divisions_reverse_rtree": 3,
           "divisions_reverse_rtree_node": 1,
           "divisions_reverse_rtree_parent": 0,
           "divisions_reverse_rtree_rowid": 3,
-          "metadata": 4
+          "metadata": 5
         }
       },
       "router": {
@@ -222,7 +222,7 @@
     "forward": {
       "legacy_created_by": "DuckDB version v2.0.1 (build 8d78114e90)",
       "legacy_only_rows": 0,
-      "legacy_sha256": "a5c4ed8fc0a95128d87a17c89b841f25a0a85c4ddc3869cbf8af78ad40524659",
+      "legacy_sha256": "a1ede4efc0d7fad2d06b4eb0985a751ad1aa9111556f55423dbc0af63180a0a2",
       "logical_rows_sha256": "66d7c789501cb19a25ba9657d2182a7b1ae55314933a50b5aedec07cff3c8e3e",
       "rows": 3,
       "schema": [
@@ -331,12 +331,12 @@
       "subset_only_rows": 0,
       "subset_sha256": "42812e885e724f3958dce72fb703cf5aefcedbb3c453e44b82097abe4da032e9"
     },
-    "overture_release": "2026-11-18.0",
+    "overture_release": "2026-12-16.0",
     "reverse": {
       "legacy_created_by": "DuckDB version v2.0.1 (build 8d78114e90)",
       "legacy_only_rows": 0,
-      "legacy_sha256": "50082445617121c0610456d9df6ca5749b5acead105d4ade8005d4b3325e9286",
-      "logical_rows_sha256": "d3695c3737a695a47ad2f19aa1b32693318649380d7d847926bac07b904bd629",
+      "legacy_sha256": "41ab2bd71e722c14d8c45b37fddced218c3e8170c178cc162f23c3321fd67ce8",
+      "logical_rows_sha256": "2d2617a636d2a052debab0f61ff10be21cf729f148f48afde203193871ba69a9",
       "rows": 3,
       "schema": [
         [
@@ -413,11 +413,16 @@
           "lineage_ids",
           "VARCHAR",
           "YES"
+        ],
+        [
+          "wkb",
+          "BLOB",
+          "YES"
         ]
       ],
       "subset_created_by": "DuckDB version v2.0.1 (build 8d78114e90)",
       "subset_only_rows": 0,
-      "subset_sha256": "34647f27859d946e71fd4ad850eb6e5aa37f84e9385acd5bb9ee63e050f0c1aa"
+      "subset_sha256": "53c684732de6c40ef6e17cd159a6a2c5838c2e9092ce72c90caee343b961d4fb"
     }
   },
   "logical_equivalence_to_no_bbox_baseline": {
@@ -508,14 +513,14 @@
         }
       },
       "reverse": {
-        "legacy_snapshot_sha256": "7d8a7deb226a66efe91a44114624c649925936171a211434f061a95bfb3aa4a9",
+        "legacy_snapshot_sha256": "18701e5d10fb41e748fe1b0f26ccc8989d7753fe04d7ceebf525aff16a4b91a5",
         "legacy_table_row_counts": {
           "divisions_reverse": 3,
           "divisions_reverse_rtree": 3,
           "divisions_reverse_rtree_node": 1,
           "divisions_reverse_rtree_parent": 0,
           "divisions_reverse_rtree_rowid": 3,
-          "metadata": 4
+          "metadata": 5
         },
         "logical_contents_equal": true,
         "schema": [
@@ -568,14 +573,14 @@
             "CREATE TABLE metadata (\n            key TEXT PRIMARY KEY,\n            value TEXT NOT NULL\n        )"
           ]
         ],
-        "subset_snapshot_sha256": "7d8a7deb226a66efe91a44114624c649925936171a211434f061a95bfb3aa4a9",
+        "subset_snapshot_sha256": "18701e5d10fb41e748fe1b0f26ccc8989d7753fe04d7ceebf525aff16a4b91a5",
         "subset_table_row_counts": {
           "divisions_reverse": 3,
           "divisions_reverse_rtree": 3,
           "divisions_reverse_rtree_node": 1,
           "divisions_reverse_rtree_parent": 0,
           "divisions_reverse_rtree_rowid": 3,
-          "metadata": 4
+          "metadata": 5
         }
       },
       "router": {
@@ -719,12 +724,12 @@
       "subset_only_rows": 0,
       "subset_sha256": "42812e885e724f3958dce72fb703cf5aefcedbb3c453e44b82097abe4da032e9"
     },
-    "overture_release": "2026-11-18.0",
+    "overture_release": "2026-12-16.0",
     "reverse": {
       "legacy_created_by": "DuckDB version v2.0.1 (build 8d78114e90)",
       "legacy_only_rows": 0,
-      "legacy_sha256": "34647f27859d946e71fd4ad850eb6e5aa37f84e9385acd5bb9ee63e050f0c1aa",
-      "logical_rows_sha256": "d3695c3737a695a47ad2f19aa1b32693318649380d7d847926bac07b904bd629",
+      "legacy_sha256": "53c684732de6c40ef6e17cd159a6a2c5838c2e9092ce72c90caee343b961d4fb",
+      "logical_rows_sha256": "2d2617a636d2a052debab0f61ff10be21cf729f148f48afde203193871ba69a9",
       "rows": 3,
       "schema": [
         [
@@ -801,11 +806,16 @@
           "lineage_ids",
           "VARCHAR",
           "YES"
+        ],
+        [
+          "wkb",
+          "BLOB",
+          "YES"
         ]
       ],
       "subset_created_by": "DuckDB version v2.0.1 (build 8d78114e90)",
       "subset_only_rows": 0,
-      "subset_sha256": "34647f27859d946e71fd4ad850eb6e5aa37f84e9385acd5bb9ee63e050f0c1aa"
+      "subset_sha256": "53c684732de6c40ef6e17cd159a6a2c5838c2e9092ce72c90caee343b961d4fb"
     }
   },
   "notes": [
@@ -821,28 +831,28 @@
     },
     "reverse": {
       "rows": 3,
-      "sha256": "34647f27859d946e71fd4ad850eb6e5aa37f84e9385acd5bb9ee63e050f0c1aa",
-      "size_bytes": 2748
+      "sha256": "53c684732de6c40ef6e17cd159a6a2c5838c2e9092ce72c90caee343b961d4fb",
+      "size_bytes": 5935
     }
   },
-  "overture_release": "2026-11-18.0",
+  "overture_release": "2026-12-16.0",
   "provenance": {
-    "base_git_sha": "52d0aaa7a41d212a614fcdedd2eb74e2c5a10f04",
+    "base_git_sha": "6ccd286b75560385ca9a35e604a129a943cd0d18",
     "command": [
       "python",
       "scripts/download_divisions_smoke.py",
       "--release",
-      "2026-11-18.0",
+      "2026-12-16.0",
       "--forward-output",
-      "/tmp/claude-1000/s/789985301085/scratchpad/mon2/f.parquet",
+      "/tmp/geo-reverse.zPgtql/mc2/f.parquet",
       "--reverse-output",
-      "/tmp/claude-1000/s/789985301085/scratchpad/mon2/r.parquet",
+      "/tmp/geo-reverse.zPgtql/mc2/r.parquet",
       "--profile-output",
-      "/tmp/claude-1000/s/789985301085/scratchpad/mon2/profile.json",
+      "/tmp/geo-reverse.zPgtql/mc2/profile.json",
       "--authoritative-forward-output",
-      "/tmp/claude-1000/s/789985301085/scratchpad/mon2/af.parquet",
+      "/tmp/geo-reverse.zPgtql/mc2/af.parquet",
       "--authoritative-reverse-output",
-      "/tmp/claude-1000/s/789985301085/scratchpad/mon2/ar.parquet"
+      "/tmp/geo-reverse.zPgtql/mc2/ar.parquet"
     ],
     "duckdb_cli_version": "v2.0.1 (Cyanoptera) 8d78114e90",
     "duckdb_python_version": "2.0.1"
@@ -850,43 +860,43 @@
   "pushdown": {
     "division": {
       "duckdb_rows_scanned_counter": 23,
-      "metadata_eligible_row_group_bytes": 6982873,
-      "metadata_eligible_row_group_rows": 26266,
+      "metadata_eligible_row_group_bytes": 6967104,
+      "metadata_eligible_row_group_rows": 26207,
       "metadata_eligible_row_groups": 1,
       "plan_has_bbox_filter": true,
       "plan_has_country_filter": true,
       "plan_sha256": "d82e2320fb6ada6fbfd39b1b090e7228b60a46f07a0192cb3324073ac06a205f",
-      "profile_sha256": "d998b827c45ed35bcb562ecc7351b0c721321d3d03eb20670ca422e13b9d5aec",
+      "profile_sha256": "bf02463b19c485c99e9f2c4501632a0d227fba94bdfe6b52cd73abe9f1dbdb62",
       "profiled_predicate": "rendered division country/required-ID closure plus bbox",
       "result_rows": 23,
-      "total_row_group_bytes": 1234999908,
+      "total_row_group_bytes": 1235075004,
       "total_row_groups": 256,
       "total_rows": 4714501
     },
     "division_area": {
       "duckdb_rows_scanned_counter": 39,
-      "metadata_eligible_row_group_bytes": 68165379,
-      "metadata_eligible_row_group_rows": 7630,
+      "metadata_eligible_row_group_bytes": 44229014,
+      "metadata_eligible_row_group_rows": 4207,
       "metadata_eligible_row_groups": 4,
       "plan_has_bbox_filter": true,
       "plan_has_country_filter": false,
-      "plan_sha256": "9b9fddb04e972006d84d212c80c51179fc120ea84b4c3e041c6f0e33d369278b",
-      "profile_sha256": "ce3c98e1ad492f15e2bb8e28f4f3e2475c4c0afe9f4eff45e4cfd7a8f88f1881",
+      "plan_sha256": "8c167bce3abc4e738e98b16f0fd54d9723225ce3ea0787a204be656822682977",
+      "profile_sha256": "d8bee9fcfa4ec4c803e9eb48ec78123ebc00a2cfc37eee198b58930695cd8446",
       "profiled_predicate": "actual rendered country-or-division_id ownership predicate plus bbox",
       "result_rows": 23,
-      "total_row_group_bytes": 6508218187,
-      "total_row_groups": 608,
+      "total_row_group_bytes": 6508489346,
+      "total_row_groups": 672,
       "total_rows": 1087919
     }
   },
   "rendered_sql_sha256": {
-    "forward": "dc9e0110b8a9f2c59e553c835bdc1286946e67a81730384b97493ad936d02bbe",
-    "reverse": "8c5896590b10deed848adf02e96fe2f4de0e0b38f75cf5626c6c8d57b60857f5"
+    "forward": "a7c3b3f89fed72395ef343d0723d28ad0c12067f742dd34dcdb04cad0a74bbb6",
+    "reverse": "2c8157974a27ab21b630ed35c5c05ac195ae3d1714069972dd831a1b20113a50"
   },
   "timings_seconds": {
-    "forward_transform": 2.562,
-    "reverse_transform": 7.262,
-    "total": 22.662
+    "forward_transform": 2.968,
+    "reverse_transform": 9.069,
+    "total": 23.717
   },
   "validated_source": {
     "division_area_ids": [

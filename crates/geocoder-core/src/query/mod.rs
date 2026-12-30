@@ -278,6 +278,11 @@ fn fold_latin_diacritic(c: char) -> char {
 /// truncate region/country in dense areas) while bounding the result set.
 pub const REVERSE_CANDIDATES_PER_SUBTYPE: u32 = 8;
 
+/// Per-subtype cap when the shard carries polygons. Point-in-polygon runs
+/// after the SQL cut, so a containing division must not lose its slot to
+/// smaller bboxes that merely overlap the point (dense county borders).
+pub const REVERSE_CANDIDATES_PER_SUBTYPE_EXACT: u32 = 32;
+
 /// SQL query for reverse geocoding via the R*Tree spatial index
 /// (`divisions_reverse_rtree`, present in shards built after 2026-06).
 ///
@@ -349,23 +354,12 @@ pub const REVERSE_GEOCODE_SQL: &str = r#"
     ORDER BY area ASC, gers_id ASC
 "#;
 
+// Keep large polygon blobs out of the window sort. Rank row IDs first,
+// then read geometry only for the bounded set of candidates.
 pub const REVERSE_GEOCODE_RTREE_SQL_WKB: &str = r#"
     WITH candidates AS (
-        SELECT
-            d.gers_id,
-            d.subtype,
-            d.primary_name,
-            d.lat,
-            d.lon,
-            d.bbox_xmin,
-            d.bbox_ymin,
-            d.bbox_xmax,
-            d.bbox_ymax,
-            d.area,
-            d.country,
-            d.region,
-            d.wkb,
-            ROW_NUMBER() OVER (PARTITION BY d.subtype ORDER BY d.area ASC, d.gers_id ASC) AS rn
+        SELECT d.rowid AS id,
+            ROW_NUMBER() OVER (PARTITION BY d.subtype ORDER BY d.area, d.gers_id, d.rowid) AS rn
         FROM divisions_reverse_rtree r
         JOIN divisions_reverse d ON d.rowid = r.id
         WHERE r.xmin <= ?1 AND r.xmax >= ?1
@@ -376,40 +370,25 @@ pub const REVERSE_GEOCODE_RTREE_SQL_WKB: &str = r#"
     SELECT
         gers_id, subtype, primary_name, lat, lon,
         bbox_xmin, bbox_ymin, bbox_xmax, bbox_ymax, area, country, region, wkb
-    FROM candidates
-    WHERE rn <= ?3
-    ORDER BY area ASC, gers_id ASC
+    FROM candidates c JOIN divisions_reverse d ON d.rowid = c.id
+    WHERE c.rn <= ?3
+    ORDER BY area, gers_id, d.rowid
 "#;
 
 pub const REVERSE_GEOCODE_SQL_WKB: &str = r#"
     WITH candidates AS (
-        SELECT
-            gers_id,
-            subtype,
-            primary_name,
-            lat,
-            lon,
-            bbox_xmin,
-            bbox_ymin,
-            bbox_xmax,
-            bbox_ymax,
-            area,
-            country,
-            region,
-            wkb,
-            ROW_NUMBER() OVER (PARTITION BY subtype ORDER BY area ASC, gers_id ASC) AS rn
+        SELECT rowid AS id,
+            ROW_NUMBER() OVER (PARTITION BY subtype ORDER BY area, gers_id, rowid) AS rn
         FROM divisions_reverse
-        WHERE bbox_xmin <= ?1
-          AND bbox_xmax >= ?1
-          AND bbox_ymin <= ?2
-          AND bbox_ymax >= ?2
+        WHERE bbox_xmin <= ?1 AND bbox_xmax >= ?1
+          AND bbox_ymin <= ?2 AND bbox_ymax >= ?2
     )
     SELECT
         gers_id, subtype, primary_name, lat, lon,
         bbox_xmin, bbox_ymin, bbox_xmax, bbox_ymax, area, country, region, wkb
-    FROM candidates
-    WHERE rn <= ?3
-    ORDER BY area ASC, gers_id ASC
+    FROM candidates c JOIN divisions_reverse d ON d.rowid = c.id
+    WHERE c.rn <= ?3
+    ORDER BY area, gers_id, d.rowid
 "#;
 
 #[cfg(test)]

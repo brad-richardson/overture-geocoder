@@ -16,8 +16,8 @@ public API reference and `SPEC.md` for architecture details.
 - Forward shard selection: HEAD + location shards (coordinates or
   CF-IPCountry/CF-Region-Code headers; none of the headers with
   `ip_location=false`)
-- Reverse geocoding: coordinate-routed country shards (bbox containment)
-  with IP-country and HEAD fallbacks
+- Reverse geocoding uses country polygons where available, with a global
+  bounding-box fallback for incomplete coverage
 - GERS ID lookup via range reads against UUID-prefix-sharded parquet
 - Edge caching (Cache API): catalog/collection JSON, SQLite shards,
   parquet footers and row groups (id-index TTL bounded for patch runs)
@@ -63,8 +63,7 @@ Summary:
   — forward geocode; optional `lat`/`lon` override the IP-derived location
   bias; `ip_location=false` searches without the IP-derived location
 - `GET /reverse?lat=<f>&lon=<f>&format=json|geojson` — reverse geocode
-  (bbox-based containment over countries, regions, counties, and populated
-  localities)
+  countries, regions, counties and populated localities
 - `GET /id/:gers_id` — resolve a GERS ID to its bounding box
 - `GET /health` — verifies the catalog loads and a version exists
 

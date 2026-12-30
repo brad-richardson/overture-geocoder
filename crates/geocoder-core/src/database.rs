@@ -11,9 +11,10 @@ use crate::error::Result;
 use crate::geo::haversine_distance;
 use crate::query::{
     alt_name_quality, match_quality, prepare_fts_query, NormalizedQuery, BM25_TIEBREAK_WEIGHT,
-    REVERSE_CANDIDATES_PER_SUBTYPE, REVERSE_GEOCODE_RTREE_SQL, REVERSE_GEOCODE_RTREE_SQL_WKB,
-    REVERSE_GEOCODE_SQL, REVERSE_GEOCODE_SQL_WKB, SEARCH_DIVISIONS_SQL,
-    SEARCH_DIVISIONS_SQL_WEIGHTED, STATIC_IMPORTANCE_WEIGHT,
+    REVERSE_CANDIDATES_PER_SUBTYPE, REVERSE_CANDIDATES_PER_SUBTYPE_EXACT,
+    REVERSE_GEOCODE_RTREE_SQL, REVERSE_GEOCODE_RTREE_SQL_WKB, REVERSE_GEOCODE_SQL,
+    REVERSE_GEOCODE_SQL_WKB, SEARCH_DIVISIONS_SQL, SEARCH_DIVISIONS_SQL_WEIGHTED,
+    STATIC_IMPORTANCE_WEIGHT,
 };
 use crate::types::{
     DivisionRow, DivisionType, GeocoderQuery, GeocoderResult, HierarchyEntry, ReverseResult,
@@ -104,16 +105,14 @@ impl Database {
     /// Note: The database must NOT be in WAL mode (use journal_mode=DELETE
     /// when building).
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
-        use rusqlite::MAIN_DB;
-        use std::io::Cursor;
+        Self::from_reader(bytes, bytes.len())
+    }
 
+    /// Read directly into SQLite's allocation. On Workers the source can
+    /// live outside the wasm heap, avoiding an extra shard-sized copy.
+    pub fn from_reader(reader: impl std::io::Read, size: usize) -> Result<Self> {
         let mut conn = Connection::open_in_memory()?;
-        conn.deserialize_read_exact(
-            MAIN_DB,
-            Cursor::new(bytes),
-            bytes.len(),
-            true, // read_only
-        )?;
+        conn.deserialize_read_exact(rusqlite::MAIN_DB, reader, size, true)?;
 
         conn.execute_batch("PRAGMA temp_store = MEMORY;")?;
 
@@ -145,16 +144,11 @@ impl Database {
         })
     }
 
-    fn has_wkb(&self) -> bool {
+    /// HEAD and legacy shards lack the metadata flag and only support
+    /// bounding boxes. They cannot resolve overlapping country bounds.
+    pub fn has_wkb(&self) -> bool {
         *self.has_wkb.get_or_init(|| {
-            // O(1) metadata lookup instead of `WHERE wkb IS NOT NULL LIMIT 1`,
-            // which full-scans an all-NULL wkb column (today's universal
-            // production shape) on the latency-sensitive first request per
-            // shard. The builder writes `has_wkb` = "1" only when it actually
-            // stored non-NULL geometry (see build_shards.py reverse build);
-            // absent flag or missing metadata table => false. A hand-built
-            // shard carrying real wkb but no flag degrades safely to the bbox
-            // path (over-broad candidates, still correct) rather than scanning.
+            // Avoid a full scan of a potentially all-NULL column on cold load.
             self.conn
                 .query_row(
                     "SELECT value FROM metadata WHERE key = 'has_wkb'",
@@ -360,7 +354,7 @@ impl Database {
     /// This method expects a reverse geocoding shard (divisions_reverse table).
     /// Shards built with the `divisions_reverse_rtree` spatial index use an
     /// indexed lookup; legacy shards fall back to a bbox range scan.
-    /// If the shard carries an optional `wkb` column (future build), exact
+    /// When the builder flags the shard as carrying geometry,
     /// polygon containment is applied after the bbox candidate prefilter.
     pub fn reverse_geocode(&self, lat: f64, lon: f64) -> Result<Option<ReverseResult>> {
         let use_wkb = self.has_wkb();
@@ -372,65 +366,37 @@ impl Database {
         };
         let mut stmt = self.conn.prepare_cached(sql)?;
 
-        // lon is ?1, lat is ?2 (matching the SQL parameter order)
-        let division_rows: Vec<ReverseDivisionRow> = if use_wkb {
-            stmt.query_map(params![lon, lat, REVERSE_CANDIDATES_PER_SUBTYPE], |row| {
-                Ok(ReverseDivisionRow {
-                    gers_id: row.get(0)?,
-                    subtype: row.get(1)?,
-                    primary_name: row.get(2)?,
-                    lat: row.get(3)?,
-                    lon: row.get(4)?,
-                    bbox_xmin: row.get(5)?,
-                    bbox_ymin: row.get(6)?,
-                    bbox_xmax: row.get(7)?,
-                    bbox_ymax: row.get(8)?,
-                    area: row.get(9)?,
-                    country: row.get(10)?,
-                    region: row.get(11)?,
-                    wkb: row.get(12)?,
-                })
-            })?
-            .collect::<std::result::Result<Vec<_>, _>>()?
+        let limit = if use_wkb {
+            REVERSE_CANDIDATES_PER_SUBTYPE_EXACT
         } else {
-            stmt.query_map(params![lon, lat, REVERSE_CANDIDATES_PER_SUBTYPE], |row| {
-                Ok(ReverseDivisionRow {
-                    gers_id: row.get(0)?,
-                    subtype: row.get(1)?,
-                    primary_name: row.get(2)?,
-                    lat: row.get(3)?,
-                    lon: row.get(4)?,
-                    bbox_xmin: row.get(5)?,
-                    bbox_ymin: row.get(6)?,
-                    bbox_xmax: row.get(7)?,
-                    bbox_ymax: row.get(8)?,
-                    area: row.get(9)?,
-                    country: row.get(10)?,
-                    region: row.get(11)?,
-                    wkb: None,
-                })
-            })?
-            .collect::<std::result::Result<Vec<_>, _>>()?
+            REVERSE_CANDIDATES_PER_SUBTYPE
         };
-
-        if division_rows.is_empty() {
-            return Ok(None);
+        let mut rows = stmt.query(params![lon, lat, limit])?;
+        let mut filtered = Vec::new();
+        while let Some(row) = rows.next()? {
+            if use_wkb {
+                // Borrow each polygon directly from SQLite. Missing or unreadable
+                // geometry is never evidence that this shard contains the point.
+                let geometry = row.get_ref(12)?.as_blob().ok();
+                if geometry.and_then(|wkb| point_in_wkb(wkb, lat, lon)) != Some(true) {
+                    continue;
+                }
+            }
+            filtered.push(ReverseDivisionRow {
+                gers_id: row.get(0)?,
+                subtype: row.get(1)?,
+                primary_name: row.get(2)?,
+                lat: row.get(3)?,
+                lon: row.get(4)?,
+                bbox_xmin: row.get(5)?,
+                bbox_ymin: row.get(6)?,
+                bbox_xmax: row.get(7)?,
+                bbox_ymax: row.get(8)?,
+                area: row.get(9)?,
+                country: row.get(10)?,
+                region: row.get(11)?,
+            });
         }
-
-        let filtered: Vec<ReverseDivisionRow> = if use_wkb {
-            division_rows
-                .into_iter()
-                .filter(|row| {
-                    if let Some(wkb) = &row.wkb {
-                        point_in_wkb(wkb, lat, lon).unwrap_or(true)
-                    } else {
-                        true
-                    }
-                })
-                .collect()
-        } else {
-            division_rows
-        };
 
         if filtered.is_empty() {
             return Ok(None);
@@ -662,7 +628,6 @@ struct ReverseDivisionRow {
     area: f64,
     country: Option<String>,
     region: Option<String>,
-    wkb: Option<Vec<u8>>,
 }
 
 /// Sort hierarchy entries most-specific first by division-type priority.
@@ -749,163 +714,92 @@ fn reverse_hierarchy_is_coherent(
     }
 }
 
-fn read_u32_wkb(data: &[u8], offset: usize, little: bool) -> Option<u32> {
-    if data.len() < offset + 4 {
-        return None;
+/// Read plain 2D Polygon and MultiPolygon WKB without allocating rings.
+/// Validate the entire payload, even after a matching component, so a
+/// truncated or unsupported geometry cannot settle a country overlap.
+fn point_in_wkb(mut data: &[u8], lat: f64, lon: f64) -> Option<bool> {
+    fn read_u32(data: &mut &[u8], little: bool) -> Option<u32> {
+        let (bytes, rest) = data.split_first_chunk::<4>()?;
+        *data = rest;
+        Some(if little {
+            u32::from_le_bytes(*bytes)
+        } else {
+            u32::from_be_bytes(*bytes)
+        })
     }
-    let b = &data[offset..offset + 4];
-    Some(if little {
-        u32::from_le_bytes([b[0], b[1], b[2], b[3]])
-    } else {
-        u32::from_be_bytes([b[0], b[1], b[2], b[3]])
-    })
-}
 
-fn read_f64_wkb(data: &[u8], offset: usize, little: bool) -> Option<f64> {
-    if data.len() < offset + 8 {
-        return None;
+    fn header(data: &mut &[u8]) -> Option<(bool, u32)> {
+        let (order, rest) = data.split_first()?;
+        *data = rest;
+        let little = match order {
+            0 => false,
+            1 => true,
+            _ => return None,
+        };
+        Some((little, read_u32(data, little)?))
     }
-    let b = &data[offset..offset + 8];
-    Some(if little {
-        f64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]])
-    } else {
-        f64::from_be_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]])
-    })
-}
 
-fn point_in_ring(lon: f64, lat: f64, ring: &[(f64, f64)]) -> bool {
-    let mut inside = false;
-    let n = ring.len();
-    if n < 3 {
-        return false;
+    fn coordinate(data: &mut &[u8], little: bool) -> Option<f64> {
+        let (bytes, rest) = data.split_first_chunk::<8>()?;
+        *data = rest;
+        let value = if little {
+            f64::from_le_bytes(*bytes)
+        } else {
+            f64::from_be_bytes(*bytes)
+        };
+        value.is_finite().then_some(value)
     }
-    let mut j = n - 1;
-    for i in 0..n {
-        let (xi, yi) = ring[i];
-        let (xj, yj) = ring[j];
-        if (yi > lat) != (yj > lat) {
-            let xinters = (lat - yi) * (xj - xi) / (yj - yi) + xi;
-            if lon < xinters {
-                inside = !inside;
-            }
-        }
-        j = i;
-    }
-    inside
-}
 
-fn point_in_polygon_rings(lon: f64, lat: f64, rings: &[Vec<(f64, f64)>]) -> bool {
-    if rings.is_empty() {
-        return false;
-    }
-    if !point_in_ring(lon, lat, &rings[0]) {
-        return false;
-    }
-    for hole in &rings[1..] {
-        if point_in_ring(lon, lat, hole) {
-            return false;
-        }
-    }
-    true
-}
-
-fn point_in_wkb(wkb: &[u8], lat: f64, lon: f64) -> Option<bool> {
-    if wkb.len() < 9 {
-        return None;
-    }
-    let little = wkb[0] == 1;
-    if wkb[0] != 0 && wkb[0] != 1 {
-        return None;
-    }
-    // Only plain 2D WKB is parsed at the 16-byte XY stride below; a Z/M type
-    // (e.g. PolygonZ, 24 B/point) would misread coordinates while still
-    // satisfying the 2D bounds checks. Reject anything else (fails open).
-    let ty = read_u32_wkb(wkb, 1, little)?;
-    match ty {
-        3 => {
-            let mut offset = 5;
-            let num_rings = read_u32_wkb(wkb, offset, little)? as usize;
-            offset += 4;
-            // Every ring needs at least its 4-byte point count. Bound the
-            // attacker-controlled count before allocating or iterating.
-            if num_rings > wkb.len().saturating_sub(offset) / 4 {
+    let (order, kind) = header(&mut data)?;
+    let count = match kind {
+        3 => 1,
+        6 => read_u32(&mut data, order)?,
+        _ => return None,
+    };
+    let mut hit = false;
+    for _ in 0..count {
+        let little = if kind == 6 {
+            let (order, 3) = header(&mut data)? else {
+                return None;
+            };
+            order
+        } else {
+            order
+        };
+        let rings = read_u32(&mut data, little)?;
+        let mut inside = false;
+        for ring in 0..rings {
+            let points = read_u32(&mut data, little)?;
+            if points < 4 || points as usize > data.len() / 16 {
                 return None;
             }
-            let mut rings = Vec::with_capacity(num_rings);
-            for _ in 0..num_rings {
-                let num_points = read_u32_wkb(wkb, offset, little)? as usize;
-                offset += 4;
-                let points_len = num_points.checked_mul(16)?;
-                let points_end = offset.checked_add(points_len)?;
-                if wkb.len() < points_end {
-                    return None;
+            let first = (
+                coordinate(&mut data, little)?,
+                coordinate(&mut data, little)?,
+            );
+            let (mut x0, mut y0) = first;
+            let mut in_ring = false;
+            for _ in 1..points {
+                let x = coordinate(&mut data, little)?;
+                let y = coordinate(&mut data, little)?;
+                if (y > lat) != (y0 > lat) && lon < (lat - y) * (x0 - x) / (y0 - y) + x {
+                    in_ring = !in_ring;
                 }
-                let mut ring = Vec::with_capacity(num_points);
-                for _ in 0..num_points {
-                    let x = read_f64_wkb(wkb, offset, little)?;
-                    offset += 8;
-                    let y = read_f64_wkb(wkb, offset, little)?;
-                    offset += 8;
-                    ring.push((x, y));
-                }
-                rings.push(ring);
+                (x0, y0) = (x, y);
             }
-            Some(point_in_polygon_rings(lon, lat, &rings))
-        }
-        6 => {
-            let mut offset = 5;
-            let num_polys = read_u32_wkb(wkb, offset, little)? as usize;
-            offset += 4;
-            // Each nested polygon needs at least byte order + type.
-            if num_polys > wkb.len().saturating_sub(offset) / 5 {
+            if first != (x0, y0) {
                 return None;
             }
-            for _ in 0..num_polys {
-                if wkb.len() < offset + 5 {
-                    return None;
-                }
-                if wkb[offset] != 0 && wkb[offset] != 1 {
-                    return None;
-                }
-                let little2 = wkb[offset] == 1;
-                offset += 1;
-                let ty2 = read_u32_wkb(wkb, offset, little2)?;
-                offset += 4;
-                if ty2 != 3 {
-                    return None;
-                }
-                let num_rings = read_u32_wkb(wkb, offset, little2)? as usize;
-                offset += 4;
-                if num_rings > wkb.len().saturating_sub(offset) / 4 {
-                    return None;
-                }
-                let mut rings = Vec::with_capacity(num_rings);
-                for _ in 0..num_rings {
-                    let num_points = read_u32_wkb(wkb, offset, little2)? as usize;
-                    offset += 4;
-                    let points_len = num_points.checked_mul(16)?;
-                    let points_end = offset.checked_add(points_len)?;
-                    if wkb.len() < points_end {
-                        return None;
-                    }
-                    let mut ring = Vec::with_capacity(num_points);
-                    for _ in 0..num_points {
-                        let x = read_f64_wkb(wkb, offset, little2)?;
-                        offset += 8;
-                        let y = read_f64_wkb(wkb, offset, little2)?;
-                        offset += 8;
-                        ring.push((x, y));
-                    }
-                    rings.push(ring);
-                }
-                if point_in_polygon_rings(lon, lat, &rings) {
-                    return Some(true);
-                }
-            }
-            Some(false)
+            // First ring is the shell. Subsequent rings are holes.
+            inside = if ring == 0 {
+                in_ring
+            } else {
+                inside && !in_ring
+            };
         }
-        _ => None,
+        hit |= inside;
     }
+    data.is_empty().then_some(hit)
 }
 
 // Integration tests for Database are in crates/geocoder-core/tests/
@@ -1020,6 +914,14 @@ mod tests {
 
     #[test]
     fn point_in_wkb_rejects_malformed_lengths_and_byte_order() {
+        let shell = [(0., 0.), (2., 0.), (2., 2.), (0., 2.), (0., 0.)];
+        let polygon = polygon_wkb(&[&shell], true);
+        let mut truncated = multipolygon_wkb(&[polygon.clone(), polygon]);
+        truncated.pop();
+        assert_eq!(point_in_wkb(&truncated, 1., 1.), None);
+        let unclosed = polygon_wkb(&[&shell[..4]], true);
+        assert_eq!(point_in_wkb(&unclosed, 1., 1.), None);
+
         let mut huge_ring_count = vec![1];
         huge_ring_count.extend_from_slice(&3_u32.to_le_bytes());
         huge_ring_count.extend_from_slice(&u32::MAX.to_le_bytes());
@@ -1042,7 +944,7 @@ mod tests {
     fn point_in_wkb_rejects_z_polygon() {
         // A PolygonZ buffer (24 B/point) clears the 2D 16*n bounds check but
         // its coordinates parse to garbage at the XY stride. Only plain 2D
-        // types 3/6 are trusted; anything else must return None (fails open).
+        // types 3/6 are trusted; anything else must return None.
         let outer = [
             (0.0, 0.0, 1.0),
             (10.0, 0.0, 1.0),
@@ -1296,11 +1198,7 @@ mod tests {
         )
     }
 
-    /// `has_wkb` reads the builder's O(1) metadata flag, not the column: every
-    /// production shard declares `wkb` but leaves it all-NULL and writes no
-    /// flag, so has_wkb() must be false without a full-table NULL scan on cold
-    /// load. The metadata table present without a `has_wkb` row is the real
-    /// production shape.
+    /// Both HEAD and older country shards have an all-NULL geometry column.
     #[test]
     fn test_has_wkb_all_null_column_takes_non_wkb_path() {
         let schema = format!(
@@ -1351,6 +1249,61 @@ mod tests {
             db.has_wkb(),
             "a shard flagged has_wkb=1 must take the WKB containment path"
         );
+        assert_eq!(
+            db.reverse_geocode(0.05, 0.05).unwrap().unwrap().gers_id,
+            "loc-1"
+        );
+    }
+
+    #[test]
+    fn reverse_polygon_lookup_skips_invalid_rows_and_smaller_overlapping_boxes() {
+        for indexed in [false, true] {
+            let db = db_with(&format!(
+                r#"{REVERSE_SCHEMA}
+                CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                INSERT INTO metadata VALUES ('has_wkb', '1');
+                ALTER TABLE divisions_reverse ADD COLUMN wkb BLOB;
+                "#
+            ));
+            // (1.5, 1.5) is in every bbox but outside each triangle.
+            let triangle = polygon_wkb(&[&[(0., 0.), (2., 0.), (0., 2.), (0., 0.)]], true);
+            let square = polygon_wkb(&[&[(0., 0.), (2., 0.), (2., 2.), (0., 2.), (0., 0.)]], true);
+            for n in 0..12 {
+                let geometry = match n {
+                    0 => None,
+                    1 => Some(vec![1, 2]),
+                    11 => Some(square.clone()),
+                    _ => Some(triangle.clone()),
+                };
+                db.conn
+                    .execute(
+                        "INSERT INTO divisions_reverse VALUES
+                     (?1, ?2, 'county', 'District', 1, 1, 0, 0, 2, 2, ?3, NULL, 'BT', NULL, ?4)",
+                        params![
+                            n,
+                            format!("district-{n}"),
+                            if n == 11 { 4 } else { 2 },
+                            geometry
+                        ],
+                    )
+                    .unwrap();
+            }
+            if indexed {
+                db.conn.execute_batch(
+                    "CREATE VIRTUAL TABLE divisions_reverse_rtree USING rtree(id, xmin, xmax, ymin, ymax);
+                     INSERT INTO divisions_reverse_rtree
+                     SELECT rowid, bbox_xmin, bbox_xmax, bbox_ymin, bbox_ymax FROM divisions_reverse;"
+                ).unwrap();
+            }
+            assert_eq!(
+                db.reverse_geocode(1.5, 1.5).unwrap().unwrap().gers_id,
+                "district-11"
+            );
+            db.conn
+                .execute("UPDATE divisions_reverse SET wkb=NULL WHERE rowid=11", [])
+                .unwrap();
+            assert!(db.reverse_geocode(1.5, 1.5).unwrap().is_none());
+        }
     }
 
     /// A shard-side `has_wkb` = "0" (or any non-"1") must read as false so a
