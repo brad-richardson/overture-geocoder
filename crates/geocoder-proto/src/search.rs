@@ -641,7 +641,29 @@ impl Tables {
             "fuzzy.idx",
             "locality.idx",
         ];
-        let files = join_all(names.iter().map(|name| storage.read_all(name))).await;
+        // All the filenames are known once meta.json has arrived. In particular,
+        // neither the size checks nor the derived indexes need to wait for
+        // the previous group to be decoded.
+        let size_names = [dict_name, AREAS, FUZZY, LOCALITY, NUMBERS];
+        let mut extras = Vec::new();
+        if inline_df > 0 {
+            extras.extend(["skips.bin", "areas.bloom", "common.terms"]);
+        }
+        let pointer_rows = meta["pointer_rows"].as_u64().unwrap_or(0);
+        if pointer_rows > 0 {
+            extras.push("pointers.idx");
+        }
+        let has_names = meta["name_pages"].as_u64().unwrap_or(0) > 0;
+        if has_names {
+            extras.push("names.idx");
+        }
+        let (files, sizes, extra) = futures_util::future::join3(
+            join_all(names.iter().map(|name| storage.read_all(name))),
+            join_all(size_names.iter().map(|name| storage.size(name))),
+            join_all(extras.iter().map(|name| storage.read_all(name))),
+        )
+        .await;
+        let mut extra = extra.into_iter();
         let mut files = files.into_iter();
         let mut next = || files.next().expect("one result per name");
         let keys = |raw: Vec<u8>| -> Vec<u64> {
@@ -683,25 +705,12 @@ impl Tables {
         let areas_index = keys(next()?);
         let fuzzy_index = keys(next()?);
         let locality_index = keys(next()?);
-        let sizes = join_all(
-            [dict_name, AREAS, FUZZY, LOCALITY, NUMBERS]
-                .iter()
-                .map(|name| storage.size(name)),
-        )
-        .await;
         // The derived files, present when the inline dictionary is.
         let (mut skip_offsets, mut skip_starts, mut skip_values) =
             (Vec::new(), Vec::new(), Vec::new());
         let mut area_bloom = Vec::new();
         let mut common = HashSet::new();
         if inline_df > 0 {
-            let mut extra = join_all(
-                ["skips.bin", "areas.bloom", "common.terms"]
-                    .iter()
-                    .map(|name| storage.read_all(name)),
-            )
-            .await
-            .into_iter();
             let raw = extra.next().expect("three results")?;
             let count = u32::from_le_bytes(raw[..4].try_into().unwrap()) as usize;
             let (offsets, rest) = raw[4..].split_at(count * 8);
@@ -720,21 +729,20 @@ impl Tables {
                 .map(str::to_string)
                 .collect();
         }
-        let pointer_rows = meta["pointer_rows"].as_u64().unwrap_or(0);
         let pointer_index: Vec<u32> = if pointer_rows > 0 {
-            storage
-                .read_all("pointers.idx")
-                .await?
+            extra
+                .next()
+                .expect("pointer index")?
                 .chunks_exact(4)
                 .map(|row| u32::from_le_bytes(row.try_into().unwrap()))
                 .collect()
         } else {
             Vec::new()
         };
-        let name_index: Vec<u64> = if meta["name_pages"].as_u64().unwrap_or(0) > 0 {
-            storage
-                .read_all("names.idx")
-                .await?
+        let name_index: Vec<u64> = if has_names {
+            extra
+                .next()
+                .expect("name index")?
                 .chunks_exact(8)
                 .map(|row| u64::from_le_bytes(row.try_into().unwrap()))
                 .collect()
