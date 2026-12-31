@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       parts:
-        description: "audit, addresses, addresses-all, combined, all or space-separated parts (base streets divisions places-0 … buildings-7)"
+        description: "integrated, audit, addresses, addresses-all, combined, all or space-separated parts (base streets divisions places-0 … buildings-7)"
         default: all
         type: string
 
@@ -71,13 +71,19 @@ jobs:
         if: matrix.part == 'audit'
         shell: bash
         run: python -u -m scripts.proto_address_audit "$RUNNER_TEMP/audit" 2>&1 | tee "$RUNNER_TEMP/report.log"
+      - name: Forward integration tools
+        if: matrix.part == 'integrated'
+        run: |
+          zstd --version
+          python -m pip install -q requests
+          cargo build --manifest-path crates/Cargo.toml --locked --release -p geocoder-proto --bin proto-join --bin proto-names --bin proto-pointers
       - name: Address tools
-        if: startsWith(matrix.part, 'addresses')
+        if: startsWith(matrix.part, 'addresses') || matrix.part == 'integrated'
         run: |
           python -c 'import duckdb; duckdb.execute("INSTALL spatial; LOAD spatial")'
           cargo build --manifest-path crates/Cargo.toml --locked --release -p geocoder-proto --bin proto-numbers --bin proto-reverse
       - name: Fetch all address files
-        if: startsWith(matrix.part, 'addresses')
+        if: startsWith(matrix.part, 'addresses') || matrix.part == 'integrated'
         shell: bash
         run: python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" fetch 2>&1 | tee -a "$RUNNER_TEMP/report.log"
       - name: Count source rows and calculate nearest addresses
@@ -85,7 +91,7 @@ jobs:
         shell: bash
         run: python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" reference 2>&1 | tee -a "$RUNNER_TEMP/report.log"
       - name: Stream sorted addresses into house-number blocks
-        if: startsWith(matrix.part, 'addresses')
+        if: startsWith(matrix.part, 'addresses') || matrix.part == 'integrated'
         shell: bash
         run: python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" numbers 2>&1 | tee -a "$RUNNER_TEMP/report.log"
       - name: Assign divisions to address streets
@@ -101,37 +107,45 @@ jobs:
         shell: bash
         run: python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" check 2>&1 | tee -a "$RUNNER_TEMP/report.log"
       - name: Project, index and query
-        if: matrix.part != 'audit' && matrix.part != 'combined' && !startsWith(matrix.part, 'addresses')
+        if: matrix.part != 'audit' && matrix.part != 'integrated' && matrix.part != 'combined' && !startsWith(matrix.part, 'addresses')
         shell: bash
         run: |
           python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" 2>&1 | tee "$RUNNER_TEMP/report.log"
       - name: World divisions
         # The regional build gets spatial from its address export. This trial skips it.
-        if: matrix.part == 'combined'
+        if: matrix.part == 'combined' || matrix.part == 'integrated'
         shell: bash
         run: |
           python -c 'import duckdb; duckdb.execute("INSTALL spatial; LOAD spatial")'
           python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" divisions 2>&1 | tee -a "$RUNNER_TEMP/report.log"
       - name: World streets
-        if: matrix.part == 'combined'
+        if: matrix.part == 'combined' || matrix.part == 'integrated'
         shell: bash
         run: python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" streets 2>&1 | tee -a "$RUNNER_TEMP/report.log"
+      - name: Join stamped addresses to roads and postcodes
+        if: matrix.part == 'integrated'
+        shell: bash
+        run: python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" join 2>&1 | tee -a "$RUNNER_TEMP/report.log"
       - name: World base
-        if: matrix.part == 'combined'
+        if: matrix.part == 'combined' || matrix.part == 'integrated'
         shell: bash
         run: python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" base 2>&1 | tee -a "$RUNNER_TEMP/report.log"
       - name: World buildings
-        if: matrix.part == 'combined'
+        if: matrix.part == 'combined' || matrix.part == 'integrated'
         shell: bash
         run: python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" buildings 2>&1 | tee -a "$RUNNER_TEMP/report.log"
       - name: World places
-        if: matrix.part == 'combined'
+        if: matrix.part == 'combined' || matrix.part == 'integrated'
         shell: bash
         run: python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" places 2>&1 | tee -a "$RUNNER_TEMP/report.log"
       - name: World index
-        if: matrix.part == 'combined'
+        if: matrix.part == 'combined' || matrix.part == 'integrated'
         shell: bash
         run: python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" index 2>&1 | tee -a "$RUNNER_TEMP/report.log"
+      - name: Test the single forward index
+        if: matrix.part == 'integrated'
+        shell: bash
+        run: python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" check 2>&1 | tee -a "$RUNNER_TEMP/report.log"
       - if: always()
         name: Resource summary
         run: |

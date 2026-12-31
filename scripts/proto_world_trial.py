@@ -27,13 +27,13 @@ def plan(request, message):
     if not request:
         request = next((line.removeprefix("World trial:").strip()
                         for line in message.splitlines() if line.startswith("World trial:")), "")
-    if request in ("audit", "combined", "addresses", "addresses-all"):
+    if request in ("integrated", "audit", "combined", "addresses", "addresses-all"):
         return [request]
     if request == "all":
         return allowed
     parts = request.split()
     if not parts or not set(parts) <= set(allowed) or len(parts) != len(set(parts)):
-        raise ValueError(f"expected audit, addresses, addresses-all, combined, all or distinct parts from {allowed}")
+        raise ValueError(f"expected integrated, audit, addresses, addresses-all, combined, all or distinct parts from {allowed}")
     return parts
 
 
@@ -199,7 +199,7 @@ def combine(release, theme, work):
     rows = work / "rows.tsv"
     buildings = work / "buildings.tsv"
     if theme == "divisions":
-        work.mkdir()
+        work.mkdir(exist_ok=True)
         project(release, theme, work, prepare=True).rename(rows)
         print(f"COVERAGE divisions rows={count(rows)}")
         return
@@ -232,6 +232,10 @@ def combine(release, theme, work):
 
 
 def run(release, part, work, step=None):
+    if part == "integrated":
+        stage(f"integrated-{step}", sys.executable, "-u", "-m", "scripts.proto_integrated",
+              release, work, step)
+        return
     if part in ("addresses", "addresses-all"):
         stage(f"addresses-{step}", sys.executable, "-u", "-m", "scripts.proto_address_trial",
               release, work, step, part)

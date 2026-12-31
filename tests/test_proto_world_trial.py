@@ -9,6 +9,8 @@ def test_plan():
     assert plan("", "World trial: combined") == ["combined"]
     assert plan("", "World trial: addresses") == ["addresses"]
     assert plan("addresses-all", "") == ["addresses-all"]
+    assert plan("", "World trial: integrated") == ["integrated"]
+    assert plan("audit", "") == ["audit"]
     assert len(plan("all", "")) == 2 * PARTS + 3
     for request in ("", "base base", "places-8", "base\ninvalid", "all streets", "combined base", "addresses streets"):
         with pytest.raises(ValueError):

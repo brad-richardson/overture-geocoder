@@ -1,0 +1,169 @@
+"""One forward index built with the numbered-street address profile.
+
+Run via proto_world_trial.py. All steps share a disposable runner filesystem.
+"""
+import hashlib
+import json
+import shutil
+import subprocess
+import sys
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+from scripts import proto_address_trial as addresses
+from scripts.proto_world_trial import BIN, HERE, LIMITS, combine, count, local_server, stage, submitted_checks
+
+
+def source_queries(work):
+    # Sample current inputs before export. Use local names, no geographic
+    # hint, at most 50 per country. Log aggregates only.
+    db = addresses.database(work)
+    db.execute("LOAD spatial")
+    src = work / "source/*.parquet"
+    samples = db.execute("""
+        WITH sample AS (
+            SELECT id, country, trim(street) AS road, trim(number) AS house,
+                   coalesce(nullif(trim(address_levels[-1].value), ''), trim(postal_city)) AS town,
+                   st_x(geometry) AS lon, st_y(geometry) AS lat
+            FROM read_parquet(?)
+            WHERE hash(id) % 20000 = 0 AND trim(street) <> '' AND trim(number) <> ''
+        )
+        SELECT * FROM sample WHERE town <> '' AND country <> ''
+        QUALIFY row_number() OVER (PARTITION BY country ORDER BY hash(id), id) <= 50
+        ORDER BY country, id
+    """, [str(src)]).fetchall()
+    source, eligible = db.execute("""
+        SELECT count(*), count(*) FILTER (WHERE trim(street) <> '' AND trim(number) <> '')
+        FROM read_parquet(?)
+    """, [str(src)]).fetchone()
+    db.close()
+    if not samples or source != int((work / "source-count").read_text()):
+        raise ValueError("no sample or incomplete address source")
+    print(f"COVERAGE source={source} eligible={eligible} sampled={len(samples)}")
+    (work / "sample.json").write_text(json.dumps(samples))
+    return eligible
+
+
+def pack(path):
+    # Save space during the posting merge. Restore each chunk in order,
+    # discarding it immediately so a second whole file never has to fit.
+    pieces = path.parent / "pieces"
+    pieces.mkdir()
+    digest = hashlib.sha256()
+    with path.open("rb") as src:
+        i = 0
+        while chunk := src.read(256 << 20):
+            digest.update(chunk)
+            subprocess.run(["zstd", "-q", "-3", "-o", pieces / f"{i:06}.zst"], input=chunk, check=True)
+            i += 1
+    if not i:
+        raise ValueError("empty number blocks")
+    (pieces / "sha256").write_text(digest.hexdigest())
+    print(f"COVERAGE number_bytes={path.stat().st_size} compressed={sum(p.stat().st_size for p in pieces.glob('*.zst'))}")
+    path.unlink()
+
+
+def restore(path):
+    pieces = path.parent / "pieces"
+    with path.open("xb") as out:
+        for chunk in sorted(pieces.glob("*.zst")):
+            subprocess.run(["zstd", "-qdc", chunk], stdout=out, check=True)
+            chunk.unlink()
+    with path.open("rb") as src:
+        if hashlib.file_digest(src, "sha256").hexdigest() != (pieces / "sha256").read_text():
+            raise ValueError("number blocks changed during compression")
+    shutil.rmtree(pieces)
+
+
+def join(work, release):
+    rows = work / "rows.tsv"
+    streets = work / "streets.tsv"
+    stamped = work / "address-streets.tsv"
+    joined = work / "joined.tsv"
+    stage("stamp-addresses", "env", f"PYTHON={sys.executable}", f"STAMP_ARGS={' '.join(LIMITS)}",
+          "bash", HERE / "proto_stamp_all.sh", release, streets, stamped)
+    n = count(streets)
+    if count(stamped) != n:
+        raise ValueError("address street count changed while stamping")
+    streets.unlink()
+    expected = count(rows) + n + count(work / "postcodes.tsv")
+    stage("join", BIN / "proto-join", "--stamped", rows, stamped, work / "street-postcodes.tsv",
+          work / "postcodes.tsv", joined)
+    if count(joined) != expected:
+        raise ValueError("lost rows joining the address data")
+    joined.replace(rows)
+    for path in [stamped, work / "postcodes.tsv", work / "street-postcodes.tsv"]:
+        path.unlink()
+    print(f"COVERAGE joined={expected} address_streets={n}")
+
+
+def build(work):
+    rows, index = work / "rows.tsv", work / "index"
+    expected = count(rows)
+    print(f"COVERAGE rows={expected} bytes={rows.stat().st_size}")
+    stage("index", BIN / "proto-build", "--drop-input", rows, index)
+    if json.loads((index / "meta.json").read_text())["records"] != expected:
+        raise ValueError("record count changed during indexing")
+    restore(index / "numbers.bin")
+    stage("names", BIN / "proto-names", index)
+    stage("pointers", BIN / "proto-pointers", index)
+    print(f"COVERAGE index_bytes={sum(p.stat().st_size for p in index.iterdir() if p.is_file())}")
+
+
+def sample_checks(url, work):
+    from collections import Counter, defaultdict
+
+    totals = Counter()
+    countries = defaultdict(Counter)
+    for key, country, street, number, town, lon, lat in json.loads((work / "sample.json").read_text()):
+        query = urllib.parse.urlencode(dict(q=f"{street} {number}, {town}, {country}",
+                                             autocomplete="false", limit=10))
+        with urllib.request.urlopen(url + "/v2/search?" + query, timeout=60) as response:
+            features = json.load(response)["features"]
+        exact = near = 0
+        for i, f in enumerate(features, 1):
+            props = f["properties"]["geocoding"]
+            if props["layer"] != "address":
+                continue
+            x, y = f["geometry"]["coordinates"]
+            if not exact and f.get("id") == key:
+                exact = i
+            if not near and addresses.metres(lat, lon, y, x) <= 50:
+                near = i
+        scores = dict(n=1, id_first=int(exact == 1), id_ten=int(bool(exact)),
+                      near_first=int(near == 1), near_ten=int(bool(near)))
+        totals.update(scores)
+        countries[country].update(scores)
+    for name, counts in sorted(countries.items()) + [("all", totals)]:
+        print("SAMPLE", name, json.dumps(dict(counts)))
+
+
+def check(work):
+    with local_server(work / "index") as url:
+        sample_checks(url, work)
+        stage("suites", sys.executable, "-m", "scripts.proto_forward_checks", url)
+        submitted_checks(url, work)
+        stage("queries", sys.executable, HERE / "proto_trial_checks.py", url)
+
+
+def run(release, work, step):
+    if step == "fetch":
+        addresses.fetch(release, work)
+    elif step == "numbers":
+        eligible = source_queries(work)
+        addresses.numbers(work)
+        pack(work / "index/numbers.bin")
+        print(f"COVERAGE expected_addresses={eligible}")
+    elif step == "join":
+        join(work, release)
+    elif step == "index":
+        build(work)
+    elif step == "check":
+        check(work)
+    else:
+        combine(release, step, work)
+
+
+if __name__ == "__main__":
+    run(sys.argv[1], Path(sys.argv[2]), sys.argv[3])

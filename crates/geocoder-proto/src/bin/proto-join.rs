@@ -1,5 +1,5 @@
 //! Put the rows of index v9 together before `proto-build`:
-//! `proto-join <rows.tsv> <streets.tsv> <street-postcodes.tsv> <postcodes.tsv> <out.tsv>`.
+//! `proto-join [--stamped] <rows.tsv> <streets.tsv> <street-postcodes.tsv> <postcodes.tsv> <out.tsv>`.
 //!
 //! `rows.tsv` is every stamped row of an index (places, streets, buildings,
 //! divisions, address streets), for example the rows index v8 was built
@@ -19,6 +19,10 @@
 //!
 //! The postcode rows follow. An address street with no stamped row is left
 //! out and counted.
+//!
+//! With --stamped, rows.tsv holds the non-address themes and the second
+//! input is the stamped street file from this very export. Keep its exact
+//! number-block pointers, even where two stamps share a name and point.
 
 use std::collections::HashMap;
 use std::fs::File;
@@ -126,10 +130,14 @@ fn id_text(id: u128) -> String {
 }
 
 fn main() -> std::io::Result<()> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let stamped = args.first().is_some_and(|a| a == "--stamped");
+    if stamped {
+        args.remove(0);
+    }
     if args.len() != 5 {
         eprintln!(
-            "usage: proto-join <rows.tsv> <streets.tsv> <street-postcodes.tsv> <postcodes.tsv> <out.tsv>"
+            "usage: proto-join [--stamped] <rows.tsv> <streets.tsv> <street-postcodes.tsv> <postcodes.tsv> <out.tsv>"
         );
         std::process::exit(2);
     }
@@ -164,6 +172,12 @@ fn main() -> std::io::Result<()> {
             continue;
         };
         if fields[FIELD_KIND] == "address" && parse_pointer(fields[0]).is_some() {
+            if stamped {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "address rows supplied in both inputs",
+                ));
+            }
             let stamp = format!("{}\t{}\t{}", fields[4], fields[5], fields[FIELD_EXTRA]);
             // Two stamped rows that cannot be told apart: neither is used.
             let Some((lat, lon)) = cell(&fields) else {
@@ -205,27 +219,34 @@ fn main() -> std::io::Result<()> {
         let Some((offset, _)) = parse_pointer(fields[0]) else {
             continue;
         };
-        // Each stamped row answers once.
-        let found = cell(&fields).and_then(|(lat, lon)| {
-            [0i64, -1, 1]
-                .iter()
-                .flat_map(|dy| [0i64, -1, 1].iter().map(move |dx| (lat + dy, lon + dx)))
-                .find_map(|(lat, lon)| {
-                    stamps
-                        .get_mut(&street_key(fields[1], fields[6], lat, lon))
-                        .and_then(Option::take)
-                })
-        });
-        let Some(stamp) = found else {
-            unstamped += 1;
-            continue;
+        // With an independent, older export, recover the stamp by location.
+        // Fresh builds carry it on the input row itself.
+        let matched;
+        let (city, region, divisions) = if stamped {
+            (fields[4], fields[5], fields[FIELD_EXTRA])
+        } else {
+            let found = cell(&fields).and_then(|(lat, lon)| {
+                [0i64, -1, 1]
+                    .iter()
+                    .flat_map(|dy| [0i64, -1, 1].iter().map(move |dx| (lat + dy, lon + dx)))
+                    .find_map(|(lat, lon)| {
+                        stamps
+                            .get_mut(&street_key(fields[1], fields[6], lat, lon))
+                            .and_then(Option::take)
+                    })
+            });
+            let Some(stamp) = found else {
+                unstamped += 1;
+                continue;
+            };
+            matched = stamp;
+            let mut parts = matched.splitn(3, '\t');
+            (
+                parts.next().unwrap_or(""),
+                parts.next().unwrap_or(""),
+                parts.next().unwrap_or(""),
+            )
         };
-        let mut stamp = stamp.splitn(3, '\t');
-        let (city, region, divisions) = (
-            stamp.next().unwrap_or(""),
-            stamp.next().unwrap_or(""),
-            stamp.next().unwrap_or(""),
-        );
         streets += 1;
         let (name, alternate) = spelled_out(fields[6], fields[1]);
         let key = name_key(fields[6], fields[1]);
