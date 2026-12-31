@@ -16,6 +16,8 @@ from scripts.proto_world_trial import BIN, HERE, LIMITS, combine, count, local_s
 
 
 def source_queries(work):
+    from scripts.proto_forward_checks import match_targets
+
     # Sample current inputs before export. Use local names, no geographic
     # hint, at most 50 per country. Log aggregates only.
     db = addresses.database(work)
@@ -25,7 +27,8 @@ def source_queries(work):
         WITH sample AS (
             SELECT id, country, trim(street) AS road, trim(number) AS house,
                    coalesce(nullif(trim(address_levels[-1].value), ''), trim(postal_city)) AS town,
-                   st_x(geometry) AS lon, st_y(geometry) AS lat
+                   st_x(geometry) AS lon, st_y(geometry) AS lat,
+                   coalesce(trim(unit), '') <> '' AS has_unit
             FROM read_parquet(?)
             WHERE hash(id) % 20000 = 0 AND trim(street) <> '' AND trim(number) <> ''
         )
@@ -37,6 +40,7 @@ def source_queries(work):
         SELECT count(*), count(*) FILTER (WHERE trim(street) <> '' AND trim(number) <> '')
         FROM read_parquet(?)
     """, [str(src)]).fetchone()
+    match_targets(db, src, work / "matched.json")
     db.close()
     if not samples or source != int((work / "source-count").read_text()):
         raise ValueError("no sample or incomplete address source")
@@ -114,11 +118,8 @@ def build(work):
 def sample_checks(url, work):
     from collections import Counter, defaultdict
 
-    totals = Counter()
-    countries = defaultdict(Counter)
-    for key, country, street, number, town, lon, lat in json.loads((work / "sample.json").read_text()):
-        query = urllib.parse.urlencode(dict(q=f"{street} {number}, {town}, {country}",
-                                             autocomplete="false", limit=10))
+    def score(text, key, lat, lon):
+        query = urllib.parse.urlencode(dict(q=text, autocomplete="false", limit=10))
         with urllib.request.urlopen(url + "/v2/search?" + query, timeout=60) as response:
             features = json.load(response)["features"]
         exact = near = 0
@@ -131,18 +132,30 @@ def sample_checks(url, work):
                 exact = i
             if not near and addresses.metres(lat, lon, y, x) <= 50:
                 near = i
-        scores = dict(n=1, id_first=int(exact == 1), id_ten=int(bool(exact)),
-                      near_first=int(near == 1), near_ten=int(bool(near)))
-        totals.update(scores)
-        countries[country].update(scores)
-    for name, counts in sorted(countries.items()) + [("all", totals)]:
-        print("SAMPLE", name, json.dumps(dict(counts)))
+        return dict(n=1, id_first=int(exact == 1), id_ten=int(bool(exact)),
+                    near_first=int(near == 1), near_ten=int(bool(near)))
+
+    groups = defaultdict(Counter)
+    diagnostic = defaultdict(Counter)
+    for key, country, street, number, town, lon, lat, unit in json.loads((work / "sample.json").read_text()):
+        scores = score(f"{street} {number}, {town}, {country}", key, lat, lon)
+        for label in (country, "all", "unit" if unit else "no_unit"):
+            groups[label].update(scores)
+        # This diagnostic knows the field boundaries. Never use it to
+        # score normal queries or to choose among returned candidates.
+        if country in ("CO", "SK", "TW"):
+            compact = "".join(ch for ch in number if ch.isalnum())
+            diagnostic[country].update(score(f"{compact} {street}, {town}, {country}", key, lat, lon))
+    for label, counts in sorted(groups.items()):
+        print("SAMPLE", label, json.dumps(dict(counts)))
+    for country, counts in sorted(diagnostic.items()):
+        print("COMPACT_FIRST", country, json.dumps(dict(counts)))
 
 
 def check(work):
     with local_server(work / "index") as url:
         sample_checks(url, work)
-        stage("suites", sys.executable, "-m", "scripts.proto_forward_checks", url)
+        stage("suites", sys.executable, "-m", "scripts.proto_forward_checks", url, work / "matched.json")
         submitted_checks(url, work)
         stage("queries", sys.executable, HERE / "proto_trial_checks.py", url)
 
