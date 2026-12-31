@@ -78,6 +78,25 @@ def fetch_partition(release, root, theme, part):
     db.close()
 
 
+def submitted_checks(url, work):
+    """Score the same frozen name sample as the local comparison on the new build."""
+    cases = work / "submitted.json"
+    output = work / "scores.json"
+    with cases.open("w") as f:
+        subprocess.run([sys.executable, HERE / "proto_make_submitted_cases.py"], stdout=f, check=True)
+    stage("submitted", sys.executable, HERE / "proto_run_fair_typeahead.py",
+          cases, url, output, "autocomplete=false")
+    rows = json.loads(output.read_text())
+    expected = json.loads(cases.read_text())["cases"]
+    if not rows or [x["id"] for x in rows] != [c["id"] for c in expected]:
+        raise ValueError("incomplete submitted-name replay")
+    if any("error" in x for x in rows):
+        raise ValueError("submitted-name request failed")
+    hits = sum(bool(x["rank"]) for x in rows)
+    first = sum(x["rank"] == 1 for x in rows)
+    print(f"CHECK submitted={len(rows)} first={first} in_ten={hits} reads={sum(x['reads'] for x in rows)}")
+
+
 def check(index, expected, combined=False):
     meta = json.loads((index / "meta.json").read_text())
     if not expected or meta["records"] != expected:
@@ -113,6 +132,7 @@ def check(index, expected, combined=False):
             raise RuntimeError("none of the sampled records was searchable")
         if combined:
             stage("queries", sys.executable, HERE / "proto_trial_checks.py", url, "--no-addresses")
+            submitted_checks(url, index.parent)
     finally:
         server.terminate()
         server.wait(timeout=10)
@@ -221,12 +241,28 @@ def run(release, part, work, step=None):
     check(index, expected, combined)
 
 
+def memory():
+    # RSS counts reclaimable memory-mapped pages. Also sample how much
+    # memory Linux estimates is available without swapping on this runner.
+    fields = {}
+    for line in Path("/proc/meminfo").read_text().splitlines():
+        name, value = line.split(":", 1)
+        if name in ("MemAvailable", "SwapTotal", "SwapFree"):
+            fields[name] = int(value.split()[0]) // 1024
+    return fields["MemAvailable"], fields["SwapTotal"] - fields["SwapFree"]
+
+
 def measure(work, done):
     initial = low = shutil.disk_usage(work.parent).free
+    available, swap = memory()
     while True:
+        free, used = memory()
+        available = min(available, free)
+        swap = max(swap, used)
         low = min(low, shutil.disk_usage(work.parent).free)
         if done.wait(2):
-            print(f"PRESSURE disk_used_MiB={(initial-low)//2**20} min_free_MiB={low//2**20}")
+            print(f"PRESSURE disk_used_MiB={(initial-low)//2**20} min_free_MiB={low//2**20} "
+                  f"min_available_RAM_MiB={available} max_swap_used_MiB={swap}")
             return
 
 
