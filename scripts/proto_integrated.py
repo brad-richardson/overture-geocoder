@@ -152,7 +152,7 @@ def run(release, work, step):
         addresses.fetch(release, work)
     elif step == "numbers":
         eligible = source_queries(work)
-        addresses.numbers(work)
+        addresses.numbers(work, eligible)
         pack(work / "index/numbers.bin")
         print(f"COVERAGE expected_addresses={eligible}")
     elif step == "join":

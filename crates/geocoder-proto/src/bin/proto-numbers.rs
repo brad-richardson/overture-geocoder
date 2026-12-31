@@ -1,6 +1,6 @@
 //! Fold sorted addresses into address streets and a house-number table:
 //! `proto-numbers <addresses.sorted.tsv> <streets-out.tsv> <numbers.bin>
-//! [<postcodes-out.tsv> <street-postcodes-out.tsv>]`.
+//! [<postcodes-out.tsv> <street-postcodes-out.tsv> [<expected-addresses>]]`.
 //!
 //! Input columns (from `scripts/proto_export_addresses.py`): country, region,
 //! city, postcode, street, number, unit, lon, lat, id; sorted so that one
@@ -46,14 +46,19 @@ struct Postcode {
 
 fn main() -> std::io::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.len() != 3 && args.len() != 5 {
+    if !matches!(args.len(), 3 | 5 | 6) {
         eprintln!(
             "usage: proto-numbers <addresses.sorted.tsv> <streets-out.tsv> <numbers.bin> \
-             [<postcodes-out.tsv> <street-postcodes-out.tsv>]"
+             [<postcodes-out.tsv> <street-postcodes-out.tsv> [<expected-addresses>]]"
         );
         std::process::exit(2);
     }
-    let newer = args.len() == 5;
+    let newer = args.len() >= 5;
+    let expected = args
+        .get(5)
+        .map(|n| n.parse::<u64>())
+        .transpose()
+        .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidInput, err))?;
     let started = Instant::now();
     let input = BufReader::with_capacity(1 << 22, File::open(&args[0])?);
     let mut streets = BufWriter::with_capacity(1 << 22, File::create(&args[1])?);
@@ -193,6 +198,14 @@ fn main() -> std::io::Result<()> {
                 "[{:6.1}s] {total} addresses",
                 started.elapsed().as_secs_f64()
             );
+        }
+    }
+    if let Some(expected) = expected {
+        if total != expected {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("expected {expected} addresses, encoded {total}"),
+            ));
         }
     }
     if let Some(group) = current.take() {

@@ -126,7 +126,7 @@ def reference(work, sample_mod=150000, all_points=False):
           f"countries={countries} queries={len(cases)} sample_countries={len({s[0] for s in seeds})}")
 
 
-def numbers(work, all_points=False):
+def numbers(work, expected, all_points=False):
     # Keep one sorted run at a time, avoiding a second global, uncompressed copy.
     index = work / "index"
     index.mkdir()
@@ -139,7 +139,8 @@ def numbers(work, all_points=False):
     with subprocess.Popen(command, stdout=subprocess.PIPE) as producer:
         try:
             subprocess.run([BIN / "proto-numbers", "/dev/stdin", work / "streets.tsv",
-                            index / "numbers.bin", work / "postcodes.tsv", work / "street-postcodes.tsv"],
+                            index / "numbers.bin", work / "postcodes.tsv", work / "street-postcodes.tsv",
+                            str(expected)],
                            stdin=producer.stdout, check=True)
         finally:
             producer.stdout.close()
@@ -231,7 +232,7 @@ if __name__ == "__main__":
     elif step == "reference":
         reference(work, all_points=all_points)
     elif step == "numbers":
-        numbers(work, all_points)
+        numbers(work, json.loads((work / "reference.json").read_text())["kept"], all_points)
     elif step == "stamp":
         stamp(release, work)
     else:
