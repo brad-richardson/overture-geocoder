@@ -4,8 +4,12 @@ name: v2 world forward trial
 on:
   push:
     branches: [v2/local-iteration]
-    paths: [.github/workflows/v2-world-trial.yml]
   workflow_dispatch:
+    inputs:
+      parts:
+        description: "all or space-separated parts (base streets divisions places-0 … buildings-7)"
+        default: all
+        type: string
 
 permissions:
   contents: read
@@ -16,17 +20,26 @@ concurrency:
 
 jobs:
   release:
+    # On the experiment branch, opt in with a "World trial: base streets"
+    # line in the push tip's commit message. Never evaluate it as shell.
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, 'World trial:')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       release: ${{ steps.pin.outputs.release }}
+      parts: ${{ steps.pin.outputs.parts }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - id: pin
+        env:
+          PUSH_MESSAGE: ${{ github.event.head_commit.message }}
+          PARTS: ${{ inputs.parts }}
         shell: bash
         run: |
+          parts=$(python3 scripts/proto_world_trial.py plan)
+          echo "parts=$parts" >> "$GITHUB_OUTPUT"
           release=$(python3 scripts/proto_release_check.py --manifest "$RUNNER_TEMP/manifest.json")
           echo "release=$release" >> "$GITHUB_OUTPUT"
           cat "$RUNNER_TEMP/manifest.json"
@@ -38,11 +51,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [buildings-0, buildings-1, buildings-2, buildings-3,
-               buildings-4, buildings-5, buildings-6, buildings-7,
-               streets, base, divisions,
-               places-0, places-1, places-2, places-3,
-               places-4, places-5, places-6, places-7]
+        part: ${{ fromJSON(needs.release.outputs.parts) }}
     env:
       RELEASE: ${{ needs.release.outputs.release }}
       PART: ${{ matrix.part }}

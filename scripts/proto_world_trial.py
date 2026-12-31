@@ -5,6 +5,7 @@ Streets and base stay together. This does not publish a linked, stamped index.
 """
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -17,6 +18,20 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 BIN = HERE.parent / "crates/target/release"
 PARTS = 8
+
+
+def plan(request, message):
+    allowed = ["streets", "base", "divisions"]
+    allowed.extend(f"{theme}-{i}" for theme in ("places", "buildings") for i in range(PARTS))
+    if not request:
+        request = next((line.removeprefix("World trial:").strip()
+                        for line in message.splitlines() if line.startswith("World trial:")), "")
+    if request == "all":
+        return allowed
+    parts = request.split()
+    if not parts or not set(parts) <= set(allowed) or len(parts) != len(set(parts)):
+        raise ValueError(f"expected all or distinct parts from {allowed}")
+    return parts
 
 
 def select_files(files, part):
@@ -144,7 +159,9 @@ def measure(work, done):
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "partition":
+    if sys.argv[1] == "plan":
+        print(json.dumps(plan(os.getenv("PARTS"), os.getenv("PUSH_MESSAGE", ""))))
+    elif sys.argv[1] == "partition":
         fetch_partition(sys.argv[2], Path(sys.argv[3]), sys.argv[4], int(sys.argv[5]))
     else:
         work = Path(sys.argv[3])

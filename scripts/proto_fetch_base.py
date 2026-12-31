@@ -58,7 +58,7 @@ def main() -> int:
             ) TO '{target}.part' (FORMAT PARQUET, COMPRESSION ZSTD)
         """)
         Path(f"{target}.part").rename(target)
-        rows = db.sql(f"SELECT count(*) FROM '{target}'").fetchone()[0]
+        rows = db.sql(f"SELECT count(*) FROM '{target}'").fetchall()[0][0]
         print(f"{kind}: {rows:,} named rows in {time.time() - started:.0f}s", file=sys.stderr, flush=True)
     return 0
 

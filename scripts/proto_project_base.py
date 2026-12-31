@@ -71,8 +71,8 @@ def main() -> int:
             PARTITION BY lower(name), class, floor(lon / 0.2), floor(lat / 0.2)
             ORDER BY diag_km DESC, id) = 1
     """)
-    admitted = db.sql("SELECT count(*) FROM feature").fetchone()[0]
-    kept = db.sql("SELECT count(*) FROM kept").fetchone()[0]
+    admitted = db.sql("SELECT count(*) FROM feature").fetchall()[0][0]
+    kept = db.sql("SELECT count(*) FROM kept").fetchall()[0][0]
     print(f"admitted rows {admitted:,}, after dedupe {kept:,}", file=sys.stderr)
     for kind, count in db.sql("SELECT class, count(*) FROM kept GROUP BY 1 ORDER BY 2 DESC").fetchall():
         print(f"  {kind}: {count:,}", file=sys.stderr)
