@@ -6,8 +6,9 @@ import pytest
 def test_plan():
     assert plan("", "notes\n\nWorld trial: base streets") == ["base", "streets"]
     assert plan("places-0", "") == ["places-0"]
+    assert plan("", "World trial: combined") == ["combined"]
     assert len(plan("all", "")) == 2 * PARTS + 3
-    for request in ("", "base base", "places-8", "base\ninvalid", "all streets"):
+    for request in ("", "base base", "places-8", "base\ninvalid", "all streets", "combined base"):
         with pytest.raises(ValueError):
             plan(request, "")
 
@@ -21,3 +22,38 @@ def test_shards_cover_every_file_once():
     for files, part in [([1] * PARTS, 0), ([1], 0), (list(range(PARTS)), PARTS)]:
         with pytest.raises(ValueError):
             select_files(files, part)
+
+
+def test_combined_stages(monkeypatch, tmp_path):
+    from scripts import proto_world_trial as trial
+
+    monkeypatch.setattr(trial, "PARTS", 2)
+
+    def project(release, part, work, prepare=False):
+        if prepare:
+            (work / "stamp-cache").mkdir()
+        rows = work / "raw.tsv"
+        rows.write_text(part + "\n")
+        return rows
+
+    def stage(label, *args):
+        if label == "stamp":
+            _, _, _, _, _, _, src, dest, *opts = args
+            assert opts == (["--merge-streets"] if src.read_text() == "streets\n" else [])
+            dest.write_text("stamped " + src.read_text())
+        else:
+            assert label == "aliases"
+            buildings, src, dest = args[-3:]
+            assert buildings.read_text().splitlines() == ["stamped buildings-0", "stamped buildings-1"]
+            dest.write_text("joined " + src.read_text())
+
+    monkeypatch.setattr(trial, "project", project)
+    monkeypatch.setattr(trial, "stage", stage)
+    work = tmp_path / "world"
+    for step in ("divisions", "streets", "base", "buildings", "places"):
+        trial.run("test", "combined", work, step)
+    assert list(work.iterdir()) == [work / "rows.tsv"]
+    assert (work / "rows.tsv").read_text().splitlines() == [
+        "divisions", "stamped streets", "stamped base", "joined stamped places-0",
+        "joined stamped places-1", "stamped buildings-0", "stamped buildings-1",
+    ]

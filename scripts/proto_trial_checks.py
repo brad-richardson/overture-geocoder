@@ -33,7 +33,10 @@ def km(a, b, c, d):
 def main() -> int:
     base = sys.argv[1]
     failed = 0
-    for text, typeahead, kind, words, (lat, lon), reach in CHECKS:
+    cases = CHECKS
+    if "--no-addresses" in sys.argv[2:]:
+        cases = [case for case in cases if case[2] not in ("address", "postcode")]
+    for text, typeahead, kind, words, (lat, lon), reach in cases:
         params = {"q": text, "limit": "5", "autocomplete": "true" if typeahead else "false"}
         with urllib.request.urlopen(f"{base}/v2/forward?{urllib.parse.urlencode(params)}", timeout=60) as response:
             body = json.load(response)
@@ -52,7 +55,7 @@ def main() -> int:
             )
         failed += not ok
         print(f"{'ok  ' if ok else 'FAIL'} {text!r}: {shown}, {reads} reads")
-    print(f"{len(CHECKS) - failed} of {len(CHECKS)} right")
+    print(f"{len(cases) - failed} of {len(cases)} right")
     return 1 if failed else 0
 
 

@@ -26,11 +26,13 @@ def plan(request, message):
     if not request:
         request = next((line.removeprefix("World trial:").strip()
                         for line in message.splitlines() if line.startswith("World trial:")), "")
+    if request == "combined":
+        return ["combined"]
     if request == "all":
         return allowed
     parts = request.split()
     if not parts or not set(parts) <= set(allowed) or len(parts) != len(set(parts)):
-        raise ValueError(f"expected all or distinct parts from {allowed}")
+        raise ValueError(f"expected combined, all or distinct parts from {allowed}")
     return parts
 
 
@@ -76,7 +78,7 @@ def fetch_partition(release, root, theme, part):
     db.close()
 
 
-def check(index, expected):
+def check(index, expected, combined=False):
     meta = json.loads((index / "meta.json").read_text())
     if not expected or meta["records"] != expected:
         raise ValueError(f"projected {expected} rows, loaded {meta['records']}")
@@ -109,44 +111,114 @@ def check(index, expected):
         print(f"CHECK records={expected} postings={meta['postings']} sample_hits={hits}")
         if not hits:
             raise RuntimeError("none of the sampled records was searchable")
+        if combined:
+            stage("queries", sys.executable, HERE / "proto_trial_checks.py", url, "--no-addresses")
     finally:
         server.terminate()
         server.wait(timeout=10)
 
 
-def run(release, part, work):
-    work.mkdir()
+LIMITS = ["--threads", "4", "--memory-limit", "6GB"]
+
+
+def stage(label, *cmd):
+    subprocess.run(["/usr/bin/time", "-f", f"STAGE {label} %e s peak RSS %M KiB", *cmd], check=True)
+
+
+def project(release, part, work, prepare=False):
     root = work / "source"
     root.mkdir()
-    rows = work / "rows.tsv"
-    index = work / "index"
-    limits = ["--threads", "4", "--memory-limit", "6GB"]
-
-    def stage(label, *cmd):
-        subprocess.run(["/usr/bin/time", "-f", f"STAGE {label} %e s peak RSS %M KiB", *cmd], check=True)
-
+    rows = work / "raw.tsv"
     theme, _, number = part.partition("-")
-    args = ["--release", release, "--local-root", root, *limits]
+    args = ["--release", release, "--local-root", root, *LIMITS]
     if theme in ("places", "buildings"):
         stage("fetch", sys.executable, "-u", __file__, "partition", release, root, theme, number)
         if theme == "buildings":
             args = ["--release", release, "--extract-root", root]
     elif theme == "base":
         stage("fetch", sys.executable, HERE / "proto_fetch_base.py", "--release", release,
-              "--output-dir", root, *limits)
-        args = ["--base-dir", root, *limits]
+              "--output-dir", root, *LIMITS)
+        args = ["--base-dir", root, *LIMITS]
     else:
         sources = {"streets": ["theme=transportation/type=segment"],
                    "divisions": ["theme=divisions/type=division", "theme=divisions/type=division_area"]}
         stage("fetch", sys.executable, HERE / "proto_fetch_area.py", "--release", release,
-              "--out", root, "--bbox", "-180", "-90", "180", "90", *limits,
+              "--out", root, "--bbox", "-180", "-90", "180", "90", *LIMITS,
               *(arg for src in sources[theme] for arg in ("--only", src)))
     stage("project", sys.executable, HERE / f"proto_project_{theme}.py", *args, "--output", rows)
+    if prepare:
+        stage("outlines", sys.executable, HERE / "proto_stamp_divisions.py", "--prepare",
+              "--cache", work / "stamp-cache", "--local-root", root, "--release", release, *LIMITS)
     shutil.rmtree(root)
-    expected = int(subprocess.check_output(["wc", "-l", rows]).split()[0])
+    return rows
+
+
+def count(rows):
+    n = int(subprocess.check_output(["wc", "-l", rows]).split()[0])
+    if not n:
+        raise ValueError(f"empty projection: {rows}")
+    return n
+
+
+def append_rows(src, dest):
+    with src.open("rb") as f, dest.open("ab") as out:
+        shutil.copyfileobj(f, out, length=4 << 20)
+    src.unlink()
+
+
+def combine(release, theme, work):
+    # Only keep one source partition on disk. Streets must finish together:
+    # the same name can cross both source files and tile boundaries.
+    rows = work / "rows.tsv"
+    buildings = work / "buildings.tsv"
+    if theme == "divisions":
+        work.mkdir()
+        project(release, theme, work, prepare=True).rename(rows)
+        print(f"COVERAGE divisions rows={count(rows)}")
+        return
+    if theme not in ("streets", "base", "buildings", "places"):
+        raise ValueError(theme)
+    parts = ([f"{theme}-{i}" for i in range(PARTS)]
+             if theme in ("places", "buildings") else [theme])
+    for part in parts:
+        raw = project(release, part, work)
+        n = count(raw)
+        stamped = work / "stamped.tsv"
+        stage("stamp", "env", f"PYTHON={sys.executable}", f"STAMP_ARGS={' '.join(LIMITS)}",
+              "bash", HERE / "proto_stamp_all.sh", release, raw, stamped,
+              *(["--merge-streets"] if theme == "streets" else []))
+        raw.unlink()
+        if theme == "places":
+            joined = work / "joined.tsv"
+            stage("aliases", sys.executable, HERE / "proto_join_building_names.py",
+                  buildings, stamped, joined)
+            stamped.unlink()
+            stamped = joined
+        final = count(stamped)
+        if final > n or (theme != "streets" and final != n):
+            raise ValueError(f"{part}: {n} projected rows became {final}")
+        print(f"COVERAGE {part} raw={n} rows={final} bytes={stamped.stat().st_size}")
+        append_rows(stamped, buildings if theme == "buildings" else rows)
+    if theme == "places":
+        append_rows(buildings, rows)
+        shutil.rmtree(work / "stamp-cache")
+
+
+def run(release, part, work, step=None):
+    combined = part == "combined"
+    if combined and step != "index":
+        combine(release, step, work)
+        return
+    if combined:
+        rows = work / "rows.tsv"
+    else:
+        work.mkdir()
+        rows = project(release, part, work)
+    index = work / "index"
+    expected = count(rows)
     print(f"COVERAGE rows={expected} bytes={rows.stat().st_size}")
     stage("index", BIN / "proto-build", "--drop-input", rows, index)
-    check(index, expected)
+    check(index, expected, combined)
 
 
 def measure(work, done):
@@ -169,7 +241,7 @@ if __name__ == "__main__":
         monitor = threading.Thread(target=measure, args=(work, done))
         monitor.start()
         try:
-            run(sys.argv[1], sys.argv[2], work)
+            run(sys.argv[1], sys.argv[2], work, *sys.argv[4:])
         finally:
             done.set()
             monitor.join()

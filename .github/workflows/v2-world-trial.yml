@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       parts:
-        description: "all or space-separated parts (base streets divisions places-0 … buildings-7)"
+        description: "combined, all or space-separated parts (base streets divisions places-0 … buildings-7)"
         default: all
         type: string
 
@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: v2-world-trial
+  group: v2-world-trial-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
@@ -47,7 +47,7 @@ jobs:
   index:
     needs: release
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 345
     strategy:
       fail-fast: false
       matrix:
@@ -68,9 +68,34 @@ jobs:
           python -m pip install -q duckdb==2.0.1
           cargo build --manifest-path crates/Cargo.toml --locked --release -p geocoder-proto --bin proto-build -p geocoder-local --bin geocoder-local
       - name: Project, index and query
+        if: matrix.part != 'combined'
         shell: bash
         run: |
           python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" 2>&1 | tee "$RUNNER_TEMP/report.log"
+      - name: World divisions
+        if: matrix.part == 'combined'
+        shell: bash
+        run: python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" divisions 2>&1 | tee -a "$RUNNER_TEMP/report.log"
+      - name: World streets
+        if: matrix.part == 'combined'
+        shell: bash
+        run: python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" streets 2>&1 | tee -a "$RUNNER_TEMP/report.log"
+      - name: World base
+        if: matrix.part == 'combined'
+        shell: bash
+        run: python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" base 2>&1 | tee -a "$RUNNER_TEMP/report.log"
+      - name: World buildings
+        if: matrix.part == 'combined'
+        shell: bash
+        run: python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" buildings 2>&1 | tee -a "$RUNNER_TEMP/report.log"
+      - name: World places
+        if: matrix.part == 'combined'
+        shell: bash
+        run: python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" places 2>&1 | tee -a "$RUNNER_TEMP/report.log"
+      - name: World index
+        if: matrix.part == 'combined'
+        shell: bash
+        run: python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" index 2>&1 | tee -a "$RUNNER_TEMP/report.log"
       - if: always()
         name: Resource summary
         run: |
