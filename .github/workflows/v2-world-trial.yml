@@ -1,0 +1,74 @@
+# Isolated world sizing run. Each runner builds a disposable forward index.
+# No R2 access, deployment, or change to the monthly candidate workflow.
+name: v2 world forward trial
+on:
+  push:
+    branches: [v2/local-iteration]
+    paths: [.github/workflows/v2-world-trial.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v2-world-trial
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      release: ${{ steps.pin.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: pin
+        shell: bash
+        run: |
+          release=$(python3 scripts/proto_release_check.py --manifest "$RUNNER_TEMP/manifest.json")
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          cat "$RUNNER_TEMP/manifest.json"
+
+  index:
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [buildings-0, buildings-1, buildings-2, buildings-3,
+               buildings-4, buildings-5, buildings-6, buildings-7,
+               streets, base, divisions,
+               places-0, places-1, places-2, places-3,
+               places-4, places-5, places-6, places-7]
+    env:
+      RELEASE: ${{ needs.release.outputs.release }}
+      PART: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Tools
+        run: |
+          nproc; free -h; df -h /
+          python -m pip install -q duckdb==2.0.1
+          cargo build --manifest-path crates/Cargo.toml --locked --release -p geocoder-proto --bin proto-build -p geocoder-local --bin geocoder-local
+      - name: Project, index and query
+        shell: bash
+        run: |
+          python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" 2>&1 | tee "$RUNNER_TEMP/report.log"
+      - if: always()
+        name: Resource summary
+        run: |
+          {
+            echo "### $PART, release $RELEASE at $GITHUB_SHA"
+            echo '~~~'
+            grep -E 'STAGE|COVERAGE|PRESSURE|CHECK|done:|work files|error:' "$RUNNER_TEMP/report.log" || true
+            df -h / | tail -1
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
