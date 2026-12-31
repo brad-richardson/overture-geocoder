@@ -197,20 +197,42 @@ fn take_u32(from: &mut impl Read, what: &str) -> Result<u32, String> {
 
 const RUN_ROW_BYTES: usize = 4 + ENTRY_BYTES;
 
-/// One sorted run being merged: its next row, read ahead.
+// A sorted run can be a GiB. Release its disk space as postings are
+// written, without changing the ordering or needing a sparse filesystem.
+// Only the next piece of each run is open during the merge.
+const PIECE_ROWS: usize = (32 << 20) / RUN_ROW_BYTES;
+
 struct Run {
-    file: BufReader<File>,
+    pieces: std::vec::IntoIter<(PathBuf, usize)>,
+    current: Option<(PathBuf, BufReader<File>, usize)>,
     next: Option<(u32, [u8; ENTRY_BYTES])>,
 }
 
 impl Run {
     fn advance(&mut self) -> Result<(), String> {
-        self.next = take::<RUN_ROW_BYTES>(&mut self.file)?.map(|raw| {
-            (
-                u32::from_le_bytes(raw[..4].try_into().unwrap()),
-                raw[4..].try_into().unwrap(),
-            )
-        });
+        if matches!(self.current, Some((_, _, 0))) {
+            let (path, file, _) = self.current.take().unwrap();
+            drop(file);
+            io(
+                std::fs::remove_file(path),
+                "remove consumed posting run piece",
+            )?;
+        }
+        if self.current.is_none() {
+            let Some((path, count)) = self.pieces.next() else {
+                self.next = None;
+                return Ok(());
+            };
+            let file = io(File::open(&path), "open posting run piece")?;
+            self.current = Some((path, BufReader::with_capacity(1 << 20, file), count));
+        }
+        let (_, file, remaining) = self.current.as_mut().unwrap();
+        let raw = need::<RUN_ROW_BYTES>(file, "posting run piece")?;
+        *remaining -= 1;
+        self.next = Some((
+            u32::from_le_bytes(raw[..4].try_into().unwrap()),
+            raw[4..].try_into().unwrap(),
+        ));
         Ok(())
     }
 }
@@ -263,21 +285,30 @@ fn write_fuzzy_run(
 /// Sorts one run by term (records stay in order within a term) and writes it.
 fn write_run(
     work: &mut Work,
-    runs: &mut Vec<String>,
+    runs: &mut Vec<Run>,
     buffer: &mut Vec<(u32, [u8; ENTRY_BYTES])>,
+    piece_rows: usize,
 ) -> Result<(), String> {
     if buffer.is_empty() {
         return Ok(());
     }
     buffer.sort_by_key(|(rank, _)| *rank);
-    let name = format!("run-{:05}", runs.len());
-    let mut out = work.write(&name)?;
-    for (rank, entry) in buffer.iter() {
-        put(&mut out, &rank.to_le_bytes())?;
-        put(&mut out, entry)?;
+    let mut pieces = Vec::new();
+    for (piece, rows) in buffer.chunks(piece_rows).enumerate() {
+        let name = format!("run-{:05}-{piece:05}", runs.len());
+        let mut out = work.write(&name)?;
+        for (rank, entry) in rows {
+            put(&mut out, &rank.to_le_bytes())?;
+            put(&mut out, entry)?;
+        }
+        io(out.flush(), "flush posting run piece")?;
+        pieces.push((work.path(&name), rows.len()));
     }
-    io(out.flush(), "flush run")?;
-    runs.push(name);
+    runs.push(Run {
+        pieces: pieces.into_iter(),
+        current: None,
+        next: None,
+    });
     buffer.clear();
     work.measure();
     Ok(())
@@ -742,7 +773,7 @@ pub fn build_with(
 
     // Pass 3: every record's entries, in runs sorted by term. Within a term
     // a run keeps record order, and a later run holds later records.
-    let mut runs: Vec<String> = Vec::new();
+    let mut runs = Vec::new();
     {
         let mut metas = work.read("metas")?;
         let mut doc_counts = work.read("doc-counts")?;
@@ -854,10 +885,10 @@ pub fn build_with(
                 buffer.push((rank[id], encoded));
             }
             if buffer.len() >= options.run_entries {
-                write_run(&mut work, &mut runs, &mut buffer)?;
+                write_run(&mut work, &mut runs, &mut buffer, PIECE_ROWS)?;
             }
         }
-        write_run(&mut work, &mut runs, &mut buffer)?;
+        write_run(&mut work, &mut runs, &mut buffer, PIECE_ROWS)?;
     }
     drop(rank);
     drop(has_alternates);
@@ -886,19 +917,14 @@ pub fn build_with(
     let mut fuzzy_buffer: Vec<FuzzyRow> = Vec::new();
     let mut fuzzy_runs: Vec<String> = Vec::new();
     let mut fuzzy_rows = 0usize;
-    let mut merging: Vec<Run> = Vec::with_capacity(runs.len());
+    let mut merging = runs;
     // The smallest (term, run) first: a later run holds later records.
     let mut heap: BinaryHeap<std::cmp::Reverse<(u32, usize)>> = BinaryHeap::new();
-    for (at, name) in runs.iter().enumerate() {
-        let mut run = Run {
-            file: work.read(name)?,
-            next: None,
-        };
+    for (at, run) in merging.iter_mut().enumerate() {
         run.advance()?;
         if let Some((first, _)) = run.next {
             heap.push(std::cmp::Reverse((first, at)));
         }
-        merging.push(run);
     }
     let mut list: Vec<u8> = Vec::new();
     for (ordinal, id) in sorted.iter().enumerate() {
@@ -1016,9 +1042,6 @@ pub fn build_with(
     write_fuzzy_run(&mut work, &mut fuzzy_runs, &mut fuzzy_buffer)?;
     drop((postings, dict, dict_index, fuzzy_buffer, merging, list));
     work.measure();
-    for name in &runs {
-        io(std::fs::remove_file(work.path(name)), "remove run")?;
-    }
     let terms_total = terms.len();
     drop((terms, sorted, df));
 
@@ -1278,6 +1301,40 @@ mod tests {
 
     /// The same rows in another order give the same index, byte for byte:
     /// the stages before the build write their rows in no fixed order.
+    #[test]
+    fn posting_pieces_are_consumed_in_stable_order_and_freed() {
+        let dir = std::env::temp_dir().join(format!("proto-run-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let mut work = Work {
+            dir: dir.clone(),
+            peak: 0,
+        };
+        let mut rows = vec![
+            (3, [1; ENTRY_BYTES]),
+            (1, [2; ENTRY_BYTES]),
+            (3, [3; ENTRY_BYTES]),
+            (3, [4; ENTRY_BYTES]),
+            (2, [5; ENTRY_BYTES]),
+        ];
+        let mut runs = Vec::new();
+        write_run(&mut work, &mut runs, &mut rows, 2).unwrap();
+        let mut run = runs.pop().unwrap();
+        for (i, expected) in [(1, 2), (2, 5), (3, 1), (3, 3), (3, 4)]
+            .into_iter()
+            .enumerate()
+        {
+            run.advance().unwrap();
+            assert_eq!(
+                run.next.map(|(term, bytes)| (term, bytes[0])),
+                Some(expected)
+            );
+            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 3 - i / 2);
+        }
+        run.advance().unwrap();
+        assert!(run.next.is_none());
+        std::fs::remove_dir(dir).unwrap();
+    }
+
     #[test]
     fn the_order_of_the_input_rows_does_not_matter() {
         let mut rows: Vec<String> = Vec::new();
