@@ -11,7 +11,7 @@ import subprocess
 import sys
 import urllib.parse
 import urllib.request
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 
 from scripts.proto_world_trial import BIN, HERE, LIMITS, count, local_server, stage
@@ -65,54 +65,68 @@ def nearest(lat, lon, rows):
                 ids=sorted(key for d, key in distances if d <= best + 1e-6))
 
 
-def reference(work, sample_mod=150000):
+def reference(work, sample_mod=150000, all_points=False):
     db = database(work)
     db.execute("LOAD spatial")
     db.execute(f"""
         CREATE VIEW source AS
         SELECT id, country, round(st_y(geometry), 7) AS y, round(st_x(geometry), 7) AS x,
-               street IS NOT NULL AND trim(street) <> '' AND
-               number IS NOT NULL AND trim(number) <> '' AS eligible
+               coalesce(trim(street), '') <> '' AS has_street,
+               coalesce(trim(number), '') <> '' AS has_number
         FROM read_parquet('{work}/source/*.parquet')
     """)
-    total, kept, countries = db.execute("""
-        SELECT count(*), count(*) FILTER (WHERE eligible),
-               count(DISTINCT country) FILTER (WHERE eligible) FROM source
-    """).fetchone()
+    for street, number, rows in db.execute("""
+        SELECT has_street, has_number, count(*) FROM source GROUP BY ALL ORDER BY 1,2
+    """).fetchall():
+        print(f"COVERAGE street={street} number={number} rows={rows}")
+    where = "TRUE" if all_points else "has_street AND has_number"
+    db.execute(f"CREATE VIEW eligible AS SELECT * FROM source WHERE {where}")
+    total = db.execute("SELECT count(*) FROM source").fetchone()[0]
+    kept, countries = db.execute("SELECT count(*), count(DISTINCT country) FROM eligible").fetchone()
     if total != int((work / "source-count").read_text()) or not kept:
         raise ValueError("source count mismatch or no eligible addresses")
     # Exact and 8 m north probes. Each seed is at least .001 degrees
     # inside its .005 degree square. Below 80 degrees latitude, even the
     # nearest longitude boundary is over 19 m away. No closer point can
     # be outside that square. Read *all* eligible points in those squares.
+    # Oversample rare missing-field combinations in the all-points
+    # trial. These checks test coverage, not the distribution of traffic.
     db.execute("""
         CREATE TABLE seeds AS
         SELECT country, y, x, floor(y*200) AS cy, floor(x*200) AS cx
-        FROM source WHERE eligible AND hash(id) % ? = 0 AND abs(y) < 80
+        FROM eligible WHERE hash(id) % (
+            CASE WHEN has_street AND has_number THEN ?
+                 WHEN has_street THEN ? WHEN has_number THEN ? ELSE ? END
+        ) = 0 AND abs(y) < 80
           AND y*200 - floor(y*200) BETWEEN 0.2 AND 0.8
           AND x*200 - floor(x*200) BETWEEN 0.2 AND 0.8
-        ORDER BY id LIMIT 2000
-    """, [sample_mod])
+        QUALIFY row_number() OVER (PARTITION BY has_street, has_number ORDER BY hash(id))
+            <= CASE WHEN has_street AND has_number THEN 2000 ELSE 250 END
+        ORDER BY id
+    """, [sample_mod, max(1, sample_mod // 3), max(1, sample_mod // 15), max(1, sample_mod // 100)])
     seeds = db.execute("SELECT * FROM seeds").fetchall()
     if not seeds:
         raise ValueError("empty reference sample")
     points = defaultdict(list)
-    for key, lat, lon, cy, cx in db.execute("""
-        SELECT id, y, x, cy, cx FROM source
+    shapes = {}
+    for key, lat, lon, cy, cx, street, number in db.execute("""
+        SELECT id, y, x, cy, cx, has_street, has_number FROM eligible
         JOIN (SELECT DISTINCT cy, cx FROM seeds)
           ON floor(y*200) = cy AND floor(x*200) = cx
-        WHERE eligible
     """).fetchall():
+        shapes[str(key)] = (street, number)
         points[cy, cx].append((str(key), lat, lon))
     db.close()
     cases = [nearest(y + offset, x, points[cy, cx])
              for _, y, x, cy, cx in seeds for offset in (0, 0.000072)]
+    for case in cases:
+        case["shapes"] = {key: shapes[key] for key in case["ids"]}
     (work / "reference.json").write_text(json.dumps(dict(kept=kept, cases=cases)))
-    print(f"COVERAGE source={total} eligible={kept} no_street_or_number={total-kept} "
+    print(f"COVERAGE source={total} eligible={kept} excluded={total-kept} "
           f"countries={countries} queries={len(cases)} sample_countries={len({s[0] for s in seeds})}")
 
 
-def numbers(work):
+def numbers(work, all_points=False):
     # Keep one sorted run at a time, avoiding a second global, uncompressed copy.
     index = work / "index"
     index.mkdir()
@@ -120,6 +134,8 @@ def numbers(work):
                "--source", work / "source/*.parquet", "--output", "-",
                "--temp", work / "sort", "--threads", "4", "--memory", "6GB",
                "--run-rows", "20000000"]
+    if all_points:
+        command.append("--all-points")
     with subprocess.Popen(command, stdout=subprocess.PIPE) as producer:
         try:
             subprocess.run([BIN / "proto-numbers", "/dev/stdin", work / "streets.tsv",
@@ -161,8 +177,12 @@ def matches(case, body):
     feature = body["features"][0]
     address = feature["properties"]["geocoding"]
     lon, lat = feature["geometry"]["coordinates"]
-    return (address["layer"] == "address" and address.get("id") in case["ids"]
-            and bool(address.get("street")) and bool(address.get("housenumber"))
+    if address.get("id") not in case["ids"]:
+        return False
+    street, number = case["shapes"][address["id"]]
+    return (address["layer"] == "address"
+            and address["type"] == ("house" if number else "address")
+            and bool(address.get("street")) == street and bool(address.get("housenumber")) == number
             # Server uses 111,320 m per degree and rounds to cm. The spherical
             # reference differs by up to 9 mm at the farthest (8 m) probe.
             and abs(address["distance"] * 1000 - case["metres"]) <= 0.015
@@ -178,6 +198,7 @@ def check(work):
     print(f"CHECK reverse_points={size//12} index_bytes={sum(p.stat().st_size for p in index.iterdir() if p.is_file())}")
     reads = []
     wrong = 0
+    kinds = Counter()
     with local_server(index) as url:
         for case in ref["cases"]:
             params = urllib.parse.urlencode(dict(lat=case["lat"], lon=case["lon"], layer="address",
@@ -189,6 +210,11 @@ def check(work):
                 if wrong < 5:
                     print(f"mismatch at probe {len(reads)}: {body['debug']}")
                 wrong += 1
+            else:
+                key = body["features"][0]["id"]
+                kinds[tuple(case["shapes"][key])] += 1
+    for (street, number), n in sorted(kinds.items()):
+        print(f"CHECK street={street} number={number} correct={n}")
     reads.sort()
     print(f"CHECK reverse_queries={len(reads)} wrong={wrong} reads_p50={reads[len(reads)//2]} "
           f"reads_p95={reads[math.ceil(0.95*len(reads))-1]}")
@@ -197,11 +223,16 @@ def check(work):
 
 
 if __name__ == "__main__":
-    release, folder, step = sys.argv[1:]
+    release, folder, step, mode = sys.argv[1:]
+    all_points = mode == "addresses-all"
     work = Path(folder)
     if step == "fetch":
         fetch(release, work)
+    elif step == "reference":
+        reference(work, all_points=all_points)
+    elif step == "numbers":
+        numbers(work, all_points)
     elif step == "stamp":
         stamp(release, work)
     else:
-        {"reference": reference, "numbers": numbers, "index": build, "check": check}[step](work)
+        {"index": build, "check": check}[step](work)

@@ -8,8 +8,8 @@ lon, lat, id. Sorted by (country, region, city-or-postcode, street), each
 compared case-insensitively, then by street as written, number, unit and
 id, so that the order is the same on every run
 (docs/plans/2026-12-24-v2-tie-rules.md). Rows without a street or a number
-are left out: a street with no numbers is already covered by the road
-streets.
+are left out by default. The --all-points reverse experiment includes
+these rows without inventing either field.
 
 The sort is done in runs: the rows of one country, or of a range of regions
 of a large country, are sorted and appended, in the order of the key. A run
@@ -31,6 +31,8 @@ def main() -> None:
     parser.add_argument("--source", required=True, help="glob of address parquet files")
     parser.add_argument("--output", required=True, help="TSV path, or - to stream to stdout")
     parser.add_argument("--temp", required=True)
+    parser.add_argument("--all-points", action="store_true",
+                        help="include incomplete points for the reverse-only trial")
     parser.add_argument("--memory", default="24GB")
     parser.add_argument("--threads", type=int, default=12)
     parser.add_argument("--run-rows", type=int, default=40_000_000,
@@ -49,6 +51,8 @@ def main() -> None:
                         THEN coalesce({clean.format("address_levels[1].value")}, '')
                         ELSE '' END"""
     kept = "street IS NOT NULL AND number IS NOT NULL AND trim(street) <> '' AND trim(number) <> ''"
+    if args.all_points:
+        kept = "TRUE"
     # The runs: countries in key order (a row without a country last, as
     # ORDER BY puts it); a country over the limit is cut where its regions
     # change.

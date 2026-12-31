@@ -131,7 +131,13 @@ fn main() -> std::io::Result<()> {
             place.to_lowercase(),
             fields[4].to_lowercase()
         );
-        if current.as_ref().is_some_and(|group| group.key != key) {
+        // In the all-points reverse trial a blank street is unknown. Keep
+        // its own coordinates for containment, rather than treating every
+        // unnamed address in a locality as a single enormous street.
+        if current
+            .as_ref()
+            .is_some_and(|group| group.key != key || fields[4].is_empty())
+        {
             flush(current.take().unwrap(), &mut streets, &mut numbers)?;
         }
         let group = current.get_or_insert_with(|| Group {

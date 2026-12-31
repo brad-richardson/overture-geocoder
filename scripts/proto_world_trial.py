@@ -27,13 +27,13 @@ def plan(request, message):
     if not request:
         request = next((line.removeprefix("World trial:").strip()
                         for line in message.splitlines() if line.startswith("World trial:")), "")
-    if request in ("combined", "addresses"):
+    if request in ("combined", "addresses", "addresses-all"):
         return [request]
     if request == "all":
         return allowed
     parts = request.split()
     if not parts or not set(parts) <= set(allowed) or len(parts) != len(set(parts)):
-        raise ValueError(f"expected addresses, combined, all or distinct parts from {allowed}")
+        raise ValueError(f"expected addresses, addresses-all, combined, all or distinct parts from {allowed}")
     return parts
 
 
@@ -232,9 +232,9 @@ def combine(release, theme, work):
 
 
 def run(release, part, work, step=None):
-    if part == "addresses":
+    if part in ("addresses", "addresses-all"):
         stage(f"addresses-{step}", sys.executable, "-u", "-m", "scripts.proto_address_trial",
-              release, work, step)
+              release, work, step, part)
         return
     combined = part == "combined"
     if combined and step != "index":

@@ -8,6 +8,7 @@ def test_plan():
     assert plan("places-0", "") == ["places-0"]
     assert plan("", "World trial: combined") == ["combined"]
     assert plan("", "World trial: addresses") == ["addresses"]
+    assert plan("addresses-all", "") == ["addresses-all"]
     assert len(plan("all", "")) == 2 * PARTS + 3
     for request in ("", "base base", "places-8", "base\ninvalid", "all streets", "combined base", "addresses streets"):
         with pytest.raises(ValueError):
@@ -65,7 +66,8 @@ def test_reverse_source_check():
 
     case = nearest(51.000072, 4.0, [("a", 51, 4), ("b", 51, 4), ("further", 51.001, 4)])
     assert case["ids"] == ["a", "b"]
-    props = dict(id="b", layer="address", housenumber="2", street="Test", distance=0.00802)
+    case["shapes"] = {"a": [True, True], "b": [True, True]}
+    props = dict(id="b", type="house", layer="address", housenumber="2", street="Test", distance=0.00802)
     body = {"debug": {"certain": True}, "features": [
         {"geometry": {"coordinates": [4, 51]}, "properties": {"geocoding": props}},
     ]}

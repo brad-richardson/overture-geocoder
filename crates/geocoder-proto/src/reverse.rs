@@ -524,6 +524,23 @@ fn found_from_record(line: &str, lat: f64, lon: f64, distance_m: f64) -> Option<
     })
 }
 
+/// A source point can have a number but no street, or a unit but no
+/// number. Keep missing fields absent and never use a unit as a number.
+fn fill_address(found: &mut Found, row: &crate::numbers::NumberRow) {
+    found.street = std::mem::take(&mut found.name);
+    let suffix = if row.number.is_empty() && row.written.is_empty() {
+        found.kind = "unnumbered".into();
+        &row.unit
+    } else {
+        found.housenumber = row.label();
+        &found.housenumber
+    };
+    found.name = format!("{} {suffix}", found.street).trim().to_owned();
+    found.postcode = row.postcode.clone();
+    found.id = row.id.clone();
+    found.brand.clear();
+}
+
 /// The nearest records and address points of the wanted layers within the
 /// radius, nearest first.
 pub async fn reverse<S: Storage>(
@@ -646,12 +663,7 @@ pub async fn reverse<S: Storage>(
                 }) else {
                     continue;
                 };
-                street.street = street.name.clone();
-                street.housenumber = row.label();
-                street.name = format!("{} {}", street.street, street.housenumber);
-                street.postcode = row.postcode.clone();
-                street.id = row.id.clone();
-                street.brand = String::new();
+                fill_address(&mut street, row);
                 found.push(street);
             }
         }
@@ -736,12 +748,7 @@ pub async fn by_id<S: Storage>(
                 };
                 let block = reader.read(NUMBERS, offset, length).await?;
                 if let Some(row) = decode_block_v2(&block).into_iter().find(|row| row.id == id) {
-                    street.street = street.name.clone();
-                    street.housenumber = row.label();
-                    street.name = format!("{} {}", street.street, street.housenumber);
-                    street.postcode = row.postcode.clone();
-                    street.id = row.id.clone();
-                    street.brand = String::new();
+                    fill_address(&mut street, &row);
                     street.lat = row.lat;
                     street.lon = row.lon;
                     reader.stats.certain = true;
@@ -902,6 +909,42 @@ mod tests {
     use crate::fs::FsStorage;
     use crate::numbers::BlockWriter;
     use futures_executor::block_on;
+
+    #[test]
+    fn incomplete_address_points_do_not_invent_numbers_or_streets() {
+        for (street, number, unit, label, kind) in [
+            ("Main", "12", "A", "Main 12 A", "house"),
+            ("", "12", "", "12", "house"),
+            ("Main", "", "A", "Main A", "address"),
+            ("", "", "", "", "address"),
+        ] {
+            let mut found = Found {
+                name: street.into(),
+                kind: "address".into(),
+                locality: "Town".into(),
+                ..Found::default()
+            };
+            let mut block = BlockWriter::default();
+            block.push(
+                number,
+                unit,
+                "001",
+                1.,
+                2.,
+                "11111111-1111-1111-1111-111111111111",
+            );
+            fill_address(&mut found, &decode_block_v2(&block.finish())[0]);
+            let feature = crate::api::feature(&found, true);
+            let props = &feature["properties"]["geocoding"];
+            assert_eq!(props["type"], kind);
+            assert_eq!(props["name"], label);
+            assert!(!props["label"].as_str().unwrap().starts_with(','));
+            assert_eq!(props["layer"], "address");
+            assert_eq!(props.get("street").is_none(), street.is_empty());
+            assert_eq!(props.get("housenumber").is_none(), number.is_empty());
+            assert_eq!(props["postcode"], "001");
+        }
+    }
 
     /// A small generator, the same on every run.
     struct Dice(u64);

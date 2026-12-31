@@ -322,6 +322,7 @@ fn error(status: u16, code: &str, message: &str) -> (u16, Value, u64, u64) {
 fn type_and_layer(found: &Found) -> (&'static str, &'static str) {
     match found.kind.as_str() {
         "address" => ("house", "address"),
+        "unnumbered" => ("address", "address"),
         "street" => ("street", "street"),
         "building" => ("building", "building"),
         "postcode" => ("postcode", "postcode"),
@@ -369,7 +370,9 @@ pub fn feature(found: &Found, with_distance: bool) -> Value {
         .join(" ");
     for part in [place.as_str(), found.country.as_str()] {
         if !part.is_empty() && part != found.name {
-            label.push_str(", ");
+            if !label.is_empty() {
+                label.push_str(", ");
+            }
             label.push_str(part);
         }
     }
