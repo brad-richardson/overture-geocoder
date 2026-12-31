@@ -7,8 +7,9 @@ def test_plan():
     assert plan("", "notes\n\nWorld trial: base streets") == ["base", "streets"]
     assert plan("places-0", "") == ["places-0"]
     assert plan("", "World trial: combined") == ["combined"]
+    assert plan("", "World trial: addresses") == ["addresses"]
     assert len(plan("all", "")) == 2 * PARTS + 3
-    for request in ("", "base base", "places-8", "base\ninvalid", "all streets", "combined base"):
+    for request in ("", "base base", "places-8", "base\ninvalid", "all streets", "combined base", "addresses streets"):
         with pytest.raises(ValueError):
             plan(request, "")
 
@@ -57,3 +58,20 @@ def test_combined_stages(monkeypatch, tmp_path):
         "divisions", "stamped streets", "stamped base", "joined stamped places-0",
         "joined stamped places-1", "stamped buildings-0", "stamped buildings-1",
     ]
+
+
+def test_reverse_source_check():
+    from scripts.proto_address_trial import matches, nearest
+
+    case = nearest(51.000072, 4.0, [("a", 51, 4), ("b", 51, 4), ("further", 51.001, 4)])
+    assert case["ids"] == ["a", "b"]
+    props = dict(id="b", layer="address", housenumber="2", street="Test", distance=0.00802)
+    body = {"debug": {"certain": True}, "features": [
+        {"geometry": {"coordinates": [4, 51]}, "properties": {"geocoding": props}},
+    ]}
+    assert matches(case, body)
+    props["id"] = "further"
+    assert not matches(case, body)
+    props["id"] = "a"
+    body["debug"]["certain"] = False
+    assert not matches(case, body)

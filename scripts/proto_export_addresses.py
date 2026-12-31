@@ -19,6 +19,8 @@ and not of the whole theme.
 
 import argparse
 import os
+import sys
+from contextlib import nullcontext
 import time
 
 import duckdb
@@ -27,7 +29,7 @@ import duckdb
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--source", required=True, help="glob of address parquet files")
-    parser.add_argument("--output", required=True)
+    parser.add_argument("--output", required=True, help="TSV path, or - to stream to stdout")
     parser.add_argument("--temp", required=True)
     parser.add_argument("--memory", default="24GB")
     parser.add_argument("--threads", type=int, default=12)
@@ -62,9 +64,11 @@ def main() -> None:
             runs[-1] = (country, last[1], low, last[3] + rows)
         else:
             runs.append((country, low, low, rows))
-    part = f"{args.output}.run"
+    stream = args.output == "-"
+    part = f"{args.temp if stream else args.output}.run"
+    log = sys.stderr if stream else sys.stdout
     written = 0
-    with open(args.output, "wb") as output:
+    with (nullcontext(sys.stdout.buffer) if stream else open(args.output, "wb")) as output:
         for country, low, high, rows in runs:
             con.execute(
                 f"""
@@ -96,8 +100,8 @@ def main() -> None:
             written += rows
     if os.path.exists(part):
         os.remove(part)
-    print(f"{written:,} rows in {len(runs)} runs, the largest {max((run[3] for run in runs), default=0):,}")
-    print(f"wrote {args.output} in {time.time() - started:.0f}s")
+    print(f"{written:,} rows in {len(runs)} runs, the largest {max((run[3] for run in runs), default=0):,}", file=log)
+    print(f"wrote {args.output} in {time.time() - started:.0f}s", file=log)
 
 
 if __name__ == "__main__":

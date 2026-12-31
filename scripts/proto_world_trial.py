@@ -13,6 +13,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+from contextlib import contextmanager
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -26,13 +27,13 @@ def plan(request, message):
     if not request:
         request = next((line.removeprefix("World trial:").strip()
                         for line in message.splitlines() if line.startswith("World trial:")), "")
-    if request == "combined":
-        return ["combined"]
+    if request in ("combined", "addresses"):
+        return [request]
     if request == "all":
         return allowed
     parts = request.split()
     if not parts or not set(parts) <= set(allowed) or len(parts) != len(set(parts)):
-        raise ValueError(f"expected combined, all or distinct parts from {allowed}")
+        raise ValueError(f"expected addresses, combined, all or distinct parts from {allowed}")
     return parts
 
 
@@ -97,10 +98,8 @@ def submitted_checks(url, work):
     print(f"CHECK submitted={len(rows)} first={first} in_ten={hits} reads={sum(x['reads'] for x in rows)}")
 
 
-def check(index, expected, combined=False):
-    meta = json.loads((index / "meta.json").read_text())
-    if not expected or meta["records"] != expected:
-        raise ValueError(f"projected {expected} rows, loaded {meta['records']}")
+@contextmanager
+def local_server(index):
     url = "http://127.0.0.1:8790"
     server = subprocess.Popen([BIN / "geocoder-local", "--index", index, "--listen", "127.0.0.1:8790"])
     try:
@@ -114,6 +113,17 @@ def check(index, expected, combined=False):
                 time.sleep(1)
         else:
             raise RuntimeError("no health response")
+        yield url
+    finally:
+        server.terminate()
+        server.wait(timeout=10)
+
+
+def check(index, expected, combined=False):
+    meta = json.loads((index / "meta.json").read_text())
+    if not expected or meta["records"] != expected:
+        raise ValueError(f"projected {expected} rows, loaded {meta['records']}")
+    with local_server(index) as url:
         # Exercise actual lookup against IDs in this shard, even when the
         # sample contains common names or rows without searchable tokens.
         hits = 0
@@ -133,9 +143,6 @@ def check(index, expected, combined=False):
         if combined:
             stage("queries", sys.executable, HERE / "proto_trial_checks.py", url, "--no-addresses")
             submitted_checks(url, index.parent)
-    finally:
-        server.terminate()
-        server.wait(timeout=10)
 
 
 LIMITS = ["--threads", "4", "--memory-limit", "6GB"]
@@ -225,6 +232,10 @@ def combine(release, theme, work):
 
 
 def run(release, part, work, step=None):
+    if part == "addresses":
+        stage(f"addresses-{step}", sys.executable, "-u", "-m", "scripts.proto_address_trial",
+              release, work, step)
+        return
     combined = part == "combined"
     if combined and step != "index":
         combine(release, step, work)

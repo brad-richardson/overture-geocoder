@@ -1,13 +1,13 @@
-# Isolated world sizing run. Each runner builds a disposable forward index.
+# Isolated world sizing run. Each runner builds a disposable index.
 # No R2 access, deployment, or change to the monthly candidate workflow.
-name: v2 world forward trial
+name: v2 world index trial
 on:
   push:
     branches: [v2/local-iteration]
   workflow_dispatch:
     inputs:
       parts:
-        description: "combined, all or space-separated parts (base streets divisions places-0 … buildings-7)"
+        description: "addresses, combined, all or space-separated parts (base streets divisions places-0 … buildings-7)"
         default: all
         type: string
 
@@ -67,8 +67,37 @@ jobs:
           nproc; free -h; df -h /
           python -m pip install -q duckdb==2.0.1
           cargo build --manifest-path crates/Cargo.toml --locked --release -p geocoder-proto --bin proto-build -p geocoder-local --bin geocoder-local
+      - name: Address tools
+        if: matrix.part == 'addresses'
+        run: |
+          python -c 'import duckdb; duckdb.execute("INSTALL spatial; LOAD spatial")'
+          cargo build --manifest-path crates/Cargo.toml --locked --release -p geocoder-proto --bin proto-numbers --bin proto-reverse
+      - name: Fetch all address files
+        if: matrix.part == 'addresses'
+        shell: bash
+        run: python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" fetch 2>&1 | tee -a "$RUNNER_TEMP/report.log"
+      - name: Count source rows and calculate nearest addresses
+        if: matrix.part == 'addresses'
+        shell: bash
+        run: python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" reference 2>&1 | tee -a "$RUNNER_TEMP/report.log"
+      - name: Stream sorted addresses into house-number blocks
+        if: matrix.part == 'addresses'
+        shell: bash
+        run: python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" numbers 2>&1 | tee -a "$RUNNER_TEMP/report.log"
+      - name: Assign divisions to address streets
+        if: matrix.part == 'addresses'
+        shell: bash
+        run: python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" stamp 2>&1 | tee -a "$RUNNER_TEMP/report.log"
+      - name: Build address street records and reverse points
+        if: matrix.part == 'addresses'
+        shell: bash
+        run: python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" index 2>&1 | tee -a "$RUNNER_TEMP/report.log"
+      - name: Verify the address-only reverse API
+        if: matrix.part == 'addresses'
+        shell: bash
+        run: python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" check 2>&1 | tee -a "$RUNNER_TEMP/report.log"
       - name: Project, index and query
-        if: matrix.part != 'combined'
+        if: matrix.part != 'combined' && matrix.part != 'addresses'
         shell: bash
         run: |
           python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" 2>&1 | tee "$RUNNER_TEMP/report.log"
