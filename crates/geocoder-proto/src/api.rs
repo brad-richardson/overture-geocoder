@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use serde_json::{json, Value};
 
 use crate::search::{Index, Query, Storage};
+use crate::viewbox::Viewbox;
 
 /// What a request path asks for. The Worker and the local server both
 /// decide by this one function, so a route that works in one is not a 404
@@ -87,13 +88,26 @@ async fn forward_as<S: Storage>(
             0,
         );
     };
+    let viewbox = match params.get("viewbox") {
+        None => None,
+        Some(_) if params.contains_key("proximity") => {
+            return error(400, "invalid_request", "use either viewbox or proximity");
+        }
+        Some(raw) => {
+            let Some(bounds) = Viewbox::parse(raw) else {
+                return error(400, "invalid_request", "viewbox must be west,south,east,north with valid coordinates and positive area");
+            };
+            Some(bounds)
+        }
+    };
     let proximity = params.get("proximity").and_then(|value| {
         let (lon, lat) = value.split_once(',')?;
         Some((lon.trim().parse().ok()?, lat.trim().parse().ok()?))
     });
     let query = Query {
         text,
-        proximity,
+        proximity: viewbox.map(Viewbox::center).or(proximity),
+        viewbox,
         autocomplete: params
             .get("autocomplete")
             .is_none_or(|value| value != "false"),
@@ -238,6 +252,9 @@ async fn forward_as<S: Storage>(
         if let Some((lon, lat)) = query.proximity {
             asked["lon"] = json!(lon);
             asked["lat"] = json!(lat);
+        }
+        if let Some(viewbox) = viewbox {
+            asked["viewbox"] = json!(viewbox.bounds());
         }
         let mut body = collection(features, asked, data_version);
         if params.get("debug").is_some_and(|value| value == "1") {

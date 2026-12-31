@@ -175,6 +175,8 @@ pub struct Query<'a> {
     pub text: &'a str,
     /// (longitude, latitude)
     pub proximity: Option<(f64, f64)>,
+    /// When set, proximity is the center used for retrieval and distances.
+    pub viewbox: Option<crate::viewbox::Viewbox>,
     pub autocomplete: bool,
     pub limit: usize,
 }
@@ -551,6 +553,65 @@ pub struct Index<S> {
     /// Record lines handed to `fetch_records` for made-up record numbers:
     /// the name table's rows, so they are scored exactly like any record.
     given_lines: RefCell<HashMap<u32, String>>,
+}
+
+/// For complete, unqualified names, nearby features of different kinds sharing a
+/// name provide a small tie-break. Limit the effect of duplicate listings.
+/// Only use already verified candidates, so this adds no storage reads.
+fn corroborate(hits: &mut [Hit], text: &str) {
+    let words = crate::text::tokens_as_written(text);
+    if words.is_empty() {
+        return;
+    }
+    // A venue may also name its entrance, visitor center or a tour.
+    // Require the complete phrase and independent categories so copies
+    // of one listing cannot vote for each other.
+    let mut related = Vec::new();
+    let mut exact = Vec::new();
+    for (i, hit) in hits.iter().enumerate() {
+        if !matches!(hit.kind.as_str(), "poi" | "building") {
+            continue;
+        }
+        let name = crate::text::tokens_as_written(&hit.name);
+        if name == words {
+            exact.push(i);
+        }
+        if name.windows(words.len()).any(|w| w == words) {
+            related.push(i);
+        }
+    }
+    if exact.is_empty() {
+        return;
+    }
+    for i in exact {
+        let h = &hits[i];
+        let mut kinds = HashSet::new();
+        for &j in &related {
+            let other = &hits[j];
+            if other.category != h.category
+                && haversine_km(h.lat, h.lon, other.lat, other.lon) <= 1.0
+            {
+                kinds.insert(&other.category);
+                if kinds.len() == 2 {
+                    break;
+                }
+            }
+        }
+        hits[i].score += 0.05 * kinds.len() as f64;
+    }
+    // Minor streets named after a landmark often outscore the feature by
+    // just a few hundredths. Require a competing whole-name match.
+    for h in hits {
+        if h.kind == "street"
+            && matches!(
+                h.category.as_str(),
+                "residential" | "unclassified" | "track" | "path" | "service"
+            )
+            && crate::text::tokens_as_written(&h.name) == words
+        {
+            h.score -= 0.04;
+        }
+    }
 }
 
 fn haversine_km(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
@@ -2962,7 +3023,13 @@ impl<S: Storage> Index<S> {
             country_codes.extend(areas.iter().filter_map(|area| area.country_code));
         }
         let has_parent = !region_codes.is_empty() || !country_codes.is_empty() || !areas.is_empty();
-        let points: Vec<Spot> = match query.proximity {
+        // A destination named in the query outranks the displayed map.
+        let proximity = if query.viewbox.is_some() && !areas.is_empty() {
+            None
+        } else {
+            query.proximity
+        };
+        let points: Vec<Spot> = match proximity {
             Some((lon, lat)) => vec![Spot::Near(lon, lat)],
             // A division the query named: read long lists inside it, or
             // around its centre if it is a whole region or country.
@@ -3169,8 +3236,11 @@ impl<S: Storage> Index<S> {
                     let wide_parent = areas
                         .iter()
                         .any(|area| area.region_code.is_some() || area.country_code.is_some());
-                    let also_top = (*stands_for == Driver::Prefix
-                        || (wide_parent && query.proximity.is_none()))
+                    // A viewbox asks for local suggestions and still allows
+                    // navigation to a distant landmark by its full name.
+                    let also_top = (query.viewbox.is_some()
+                        || *stands_for == Driver::Prefix
+                        || (wide_parent && proximity.is_none()))
                         && !points.is_empty()
                         && layout.top_entries() > 0;
                     // Whether the top of the list is read too is known
@@ -3264,9 +3334,14 @@ impl<S: Storage> Index<S> {
                         pre += 0.3;
                     }
                 }
-                if let Some((lon, lat)) = query.proximity {
+                if let Some((lon, lat)) = proximity {
                     let distance = haversine_km(lat, lon, entry.lat(), entry.lon());
-                    pre += 1.5 * 5.0 / (5.0 + distance);
+                    pre += match query.viewbox {
+                        Some(view) => {
+                            1.5 * view.weight(entry.lon(), entry.lat(), 5.0 / (5.0 + distance))
+                        }
+                        None => 1.5 * 5.0 / (5.0 + distance),
+                    };
                 }
                 let candidate = Candidate {
                     entry,
@@ -3409,6 +3484,13 @@ impl<S: Storage> Index<S> {
                     size = size.max(first - first_step);
                 }
             }
+        }
+        if !query.autocomplete
+            && query.proximity.is_none()
+            && mode == Mode::Strict
+            && hits.iter().all(|h| h.numbered == Numbered::No)
+        {
+            corroborate(&mut hits, query.text);
         }
         // "1600 Pennsylvania Avenue, Washington DC": the address is on
         // "Pennsylvania Avenue Northwest", so the street called exactly
@@ -3711,10 +3793,10 @@ impl<S: Storage> Index<S> {
             if division {
                 // "Ora" is three letters of "Orange County": not yet a
                 // reason to put a county above what is nearby.
-                // With a place to search near, what is near still comes
-                // before a far country half typed ("Baba" near Poznań is
-                // not Barbados): the old, steeper power.
-                let power = if query.proximity.is_some() {
+                // A point favors what is near over a distant country
+                // half typed. A viewport still supports global navigation
+                // so it keeps the global completion curve.
+                let power = if query.proximity.is_some() && query.viewbox.is_none() {
                     2.0
                 } else {
                     self.typing_power.get()
@@ -3780,7 +3862,11 @@ impl<S: Storage> Index<S> {
                 } else {
                     0.30
                 };
-                score += weight * 5.0 / (5.0 + distance);
+                match query.viewbox {
+                    Some(_) if locality_matched => {}
+                    Some(view) => score += weight * view.weight(lon, lat, 5.0 / (5.0 + distance)),
+                    None => score += weight * 5.0 / (5.0 + distance),
+                }
             }
             if !seen.insert(id.clone()) {
                 // Already a hit under another reading of the query: keep the
