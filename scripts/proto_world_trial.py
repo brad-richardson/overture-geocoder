@@ -27,13 +27,13 @@ def plan(request, message):
     if not request:
         request = next((line.removeprefix("World trial:").strip()
                         for line in message.splitlines() if line.startswith("World trial:")), "")
-    if request in ("combined", "addresses", "addresses-all"):
+    if request in ("audit", "combined", "addresses", "addresses-all"):
         return [request]
     if request == "all":
         return allowed
     parts = request.split()
     if not parts or not set(parts) <= set(allowed) or len(parts) != len(set(parts)):
-        raise ValueError(f"expected addresses, addresses-all, combined, all or distinct parts from {allowed}")
+        raise ValueError(f"expected audit, addresses, addresses-all, combined, all or distinct parts from {allowed}")
     return parts
 
 

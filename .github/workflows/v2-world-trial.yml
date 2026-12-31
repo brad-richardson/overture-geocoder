@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       parts:
-        description: "addresses, addresses-all, combined, all or space-separated parts (base streets divisions places-0 … buildings-7)"
+        description: "audit, addresses, addresses-all, combined, all or space-separated parts (base streets divisions places-0 … buildings-7)"
         default: all
         type: string
 
@@ -67,6 +67,10 @@ jobs:
           nproc; free -h; df -h /
           python -m pip install -q duckdb==2.0.1
           cargo build --manifest-path crates/Cargo.toml --locked --release -p geocoder-proto --bin proto-build -p geocoder-local --bin geocoder-local
+      - name: Compare two public address releases
+        if: matrix.part == 'audit'
+        shell: bash
+        run: python -u -m scripts.proto_address_audit "$RUNNER_TEMP/audit" 2>&1 | tee "$RUNNER_TEMP/report.log"
       - name: Address tools
         if: startsWith(matrix.part, 'addresses')
         run: |
@@ -97,7 +101,7 @@ jobs:
         shell: bash
         run: python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" check 2>&1 | tee -a "$RUNNER_TEMP/report.log"
       - name: Project, index and query
-        if: matrix.part != 'combined' && !startsWith(matrix.part, 'addresses')
+        if: matrix.part != 'audit' && matrix.part != 'combined' && !startsWith(matrix.part, 'addresses')
         shell: bash
         run: |
           python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" 2>&1 | tee "$RUNNER_TEMP/report.log"
