@@ -73,9 +73,12 @@ jobs:
         run: |
           python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" 2>&1 | tee "$RUNNER_TEMP/report.log"
       - name: World divisions
+        # The regional build gets spatial from its address export. This trial skips it.
         if: matrix.part == 'combined'
         shell: bash
-        run: python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" divisions 2>&1 | tee -a "$RUNNER_TEMP/report.log"
+        run: |
+          python -c 'import duckdb; duckdb.execute("INSTALL spatial; LOAD spatial")'
+          python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" divisions 2>&1 | tee -a "$RUNNER_TEMP/report.log"
       - name: World streets
         if: matrix.part == 'combined'
         shell: bash
