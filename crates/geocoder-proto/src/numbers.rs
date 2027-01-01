@@ -56,14 +56,21 @@ pub struct NumberRow {
 }
 
 impl NumberRow {
-    /// The number as shown in a result.
-    pub fn label(&self) -> String {
-        let number = if self.written.is_empty() {
+    /// Number without a unit, preserving the source spelling.
+    pub fn house_label(&self) -> String {
+        if self.written.is_empty() {
             self.number.to_uppercase()
         } else {
             self.written.clone()
-        };
-        if self.unit.is_empty() {
+        }
+    }
+
+    /// Display text. The structured fields keep these components separate.
+    pub fn label(&self) -> String {
+        let number = self.house_label();
+        if number.is_empty() {
+            self.unit.clone()
+        } else if self.unit.is_empty() {
             number
         } else {
             format!("{number} {}", self.unit)
@@ -199,6 +206,11 @@ impl BlockWriter {
 
 /// A block of the newer form (index v9 on).
 pub fn decode_block_v2(raw: &[u8]) -> Vec<NumberRow> {
+    checked_decode_block_v2(raw).unwrap_or_default()
+}
+
+/// Reject incomplete blocks instead of accepting the prefix before a bad row.
+pub fn checked_decode_block_v2(raw: &[u8]) -> Result<Vec<NumberRow>, String> {
     let mut rows = Vec::new();
     let text = |raw: &[u8], at: &mut usize, mask: u8| -> Option<(String, bool)> {
         let first = *raw.get(*at)?;
@@ -206,51 +218,56 @@ pub fn decode_block_v2(raw: &[u8]) -> Vec<NumberRow> {
         let value = raw.get(*at + 1..*at + 1 + length)?;
         *at += 1 + length;
         Some((
-            String::from_utf8_lossy(value).into_owned(),
+            std::str::from_utf8(value).ok()?.to_owned(),
             first & !mask != 0,
         ))
     };
     let Some(count) = raw.get(..2) else {
-        return rows;
+        return Err("truncated postcode table".into());
     };
     let count = usize::from(u16::from_le_bytes([count[0], count[1]]));
     let mut at = 2;
     let mut postcodes = Vec::with_capacity(count);
     for _ in 0..count {
         let Some((postcode, _)) = text(raw, &mut at, 0xff) else {
-            return rows;
+            return Err("truncated postcode table".into());
         };
         postcodes.push(postcode);
     }
     while at < raw.len() {
         let Some((number, has_written)) = text(raw, &mut at, 0x7f) else {
-            break;
+            return Err("truncated number row".into());
         };
         let written = if has_written {
             match text(raw, &mut at, 0xff) {
                 Some((written, _)) => written,
-                None => break,
+                None => return Err("truncated written number".into()),
             }
         } else {
             String::new()
         };
         let Some((unit, _)) = text(raw, &mut at, 0xff) else {
-            break;
+            return Err("truncated number row".into());
         };
         let place = if count < 255 {
-            let Some(place) = raw.get(at) else { break };
+            let Some(place) = raw.get(at) else {
+                return Err("missing postcode slot".into());
+            };
             at += 1;
             usize::from(*place)
         } else {
             let Some(place) = raw.get(at..at + 2) else {
-                break;
+                return Err("truncated number row".into());
             };
             at += 2;
             usize::from(u16::from_le_bytes([place[0], place[1]]))
         };
         let Some(tail) = raw.get(at..at + 24) else {
-            break;
+            return Err("truncated number row".into());
         };
+        if place > count {
+            return Err("invalid postcode slot".into());
+        }
         at += 24;
         rows.push(NumberRow {
             number,
@@ -266,7 +283,10 @@ pub fn decode_block_v2(raw: &[u8]) -> Vec<NumberRow> {
             id: id_text(&tail[8..24]),
         });
     }
-    rows
+    if rows.is_empty() {
+        return Err("empty number block".into());
+    }
+    Ok(rows)
 }
 
 pub fn decode_block(raw: &[u8]) -> Vec<NumberRow> {

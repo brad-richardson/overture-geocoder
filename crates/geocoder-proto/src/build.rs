@@ -120,6 +120,8 @@ pub struct BuildOptions {
     /// Delete the input rows once the records are written. They are not
     /// read after that, and they are the largest file on the disk.
     pub drop_input: bool,
+    /// Trial codec. Keep raw TSV output by default.
+    pub snappy_records: bool,
 }
 
 impl BuildOptions {
@@ -128,6 +130,7 @@ impl BuildOptions {
             work: out.join("build-work"),
             run_entries: 32 << 20,
             drop_input: false,
+            snappy_records: false,
         }
     }
 }
@@ -438,6 +441,7 @@ pub fn build_with(
     let mut records = staging.create("records.bin")?;
     let mut record_offsets: Vec<u64> = Vec::with_capacity(records_total / RECORD_BLOCK + 2);
     let mut records_bytes = 0u64;
+    let mut block = Vec::new();
 
     for doc in 0..records_total {
         let raw = need::<16>(&mut order, "order")?;
@@ -453,9 +457,13 @@ pub fn build_with(
         if doc % RECORD_BLOCK == 0 {
             record_offsets.push(records_bytes);
         }
-        io(records.write_all(line.as_bytes()), "write record")?;
-        io(records.write_all(b"\n"), "write record")?;
-        records_bytes += line.len() as u64 + 1;
+        block.extend_from_slice(line.as_bytes());
+        block.push(b'\n');
+        if (doc + 1).is_multiple_of(RECORD_BLOCK) || doc + 1 == records_total {
+            records_bytes +=
+                crate::records::write_block(&mut records, &block, options.snappy_records)?;
+            block.clear();
+        }
 
         let cell = cell_of_morton(code);
         if cells.last().map(|(last, _)| *last) != Some(cell) {
@@ -1146,7 +1154,7 @@ pub fn build_with(
         area_rows: area_rows.len(),
         work_peak_bytes: work.peak,
     };
-    let meta = serde_json::json!({
+    let mut meta = serde_json::json!({
         "schema": "geocoder-proto-index-v1",
         "fuzzy_rows": stats.fuzzy_rows,
         "fuzzy_row_bytes": FUZZY_WIDE_ROW_BYTES,
@@ -1164,6 +1172,14 @@ pub fn build_with(
         "entry_bytes": ENTRY_BYTES,
         "chunk_entries": CHUNK_ENTRIES,
     });
+    // Separate processes derive names and tables before final compaction.
+    if crate::text::one_form() {
+        meta["forms"] = serde_json::json!(2);
+        meta["numbers"] = serde_json::json!(2);
+    }
+    if options.snappy_records {
+        meta["records_codec"] = serde_json::json!(crate::records::CODEC);
+    }
     let mut meta_file = staging.create("meta.json")?;
     put(&mut meta_file, format!("{meta:#}\n").as_bytes())?;
     io(meta_file.flush(), "write meta")?;

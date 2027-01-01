@@ -375,6 +375,7 @@ dependencies = [
  "futures-util",
  "memmap2",
  "serde_json",
+ "snap",
  "unicode-normalization",
 ]
 

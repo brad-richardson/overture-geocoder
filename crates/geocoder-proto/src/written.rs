@@ -16,6 +16,12 @@
 /// `kept_at_end`: the index has postcodes (v9), and one that ends the query
 /// ("Keizersgracht 109, 1015 CJ") is what says where: it stays.
 pub fn without_postcode(text: &str, kept_at_end: bool) -> Option<String> {
+    split_postcode(text, kept_at_end).map(|(text, _)| text)
+}
+
+/// Keep the skipped token for checking the final house, even when the town
+/// is a better index key than the postcode.
+pub(crate) fn split_postcode(text: &str, kept_at_end: bool) -> Option<(String, String)> {
     let words: Vec<&str> = text.split_whitespace().collect();
     let digits = |word: &str| {
         let bare = word.trim_matches(|ch: char| !ch.is_alphanumeric());
@@ -55,10 +61,76 @@ pub fn without_postcode(text: &str, kept_at_end: bool) -> Option<String> {
                 .chain(&words[at + drop..])
                 .copied()
                 .collect();
-            return Some(kept.join(" "));
+            return Some((
+                kept.join(" "),
+                crate::numbers::postcode_key(&words[at..at + drop].concat()),
+            ));
         }
     }
     None
+}
+
+/// A bounded extra reading for numbered streets in Colombia and dual house
+/// numbers in Slovakia. Require the explicit country and comma boundaries
+/// so two numbers in an arbitrary street name never get glued together.
+pub(crate) struct Multipart<'a> {
+    pub street: &'a str,
+    pub number: &'a str,
+    pub locality: &'a str,
+    pub country: &'static str,
+}
+
+pub(crate) fn multipart(text: &str) -> Option<Multipart<'_>> {
+    let (address, locality) = text.split_once(',')?;
+    let (town, country) = locality.rsplit_once(',')?;
+    if town.trim().is_empty() {
+        return None;
+    }
+    let digits = |part: &str| !part.is_empty() && part.bytes().all(|c| c.is_ascii_digit());
+    let numbered = |part: &str| {
+        let stem = part
+            .strip_suffix(|c: char| c.is_ascii_alphabetic())
+            .unwrap_or(part);
+        digits(stem) && stem.len() <= 3
+    };
+    let address = address.trim();
+    let (before, last) = address.rsplit_once(char::is_whitespace)?;
+    let (country, street, number) = if country.trim().eq_ignore_ascii_case("SK") {
+        let (first, second) = last.split_once('/')?;
+        if !digits(first) || first.len() > 6 || !digits(second) || second.len() > 5 {
+            return None;
+        }
+        ("SK", before.trim_end(), last)
+    } else if country.trim().eq_ignore_ascii_case("CO") {
+        let (street, first) = before.trim_end().rsplit_once(char::is_whitespace)?;
+        let mut tokens = street.split_whitespace();
+        let kind = tokens.next()?.to_ascii_uppercase();
+        if !matches!(kind.as_str(), "CL" | "KR" | "DG" | "AV" | "TV")
+            || !numbered(tokens.next()?)
+            || tokens
+                .next()
+                .is_some_and(|d| !matches!(d.to_ascii_uppercase().as_str(), "S" | "N" | "E" | "O"))
+            || tokens.next().is_some()
+            || !numbered(first)
+            || !digits(last)
+            || last.len() > 3
+        {
+            return None;
+        }
+        (
+            "CO",
+            street.trim_end(),
+            address[street.len()..].trim_start(),
+        )
+    } else {
+        return None;
+    };
+    Some(Multipart {
+        street,
+        number,
+        locality,
+        country,
+    })
 }
 
 const KANJI_DIGITS: [&str; 20] = [
@@ -310,6 +382,28 @@ pub fn number_and_unit(number: &str) -> Option<(&str, &str)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn multipart_requires_a_known_shape_and_explicit_country() {
+        let parts = multipart("KR 9B S 12A 3, Bogotá, co").unwrap();
+        assert_eq!(
+            (parts.street, parts.number, parts.country),
+            ("KR 9B S", "12A 3", "CO")
+        );
+        for other in [
+            "Main Street 12 34, Boulder, CO",
+            "CL 7 12 34, Bogotá",
+            "CL 7 12 34, Quito, EC",
+            "CL 7 12 34 56, Bogotá, CO",
+            "CL 7 12 34567, Bogotá, CO",
+            "Hlavná 123, Mesto, SK",
+            "Hlavná 12/34, Mesto, CZ",
+            "Hlavná 12/34/56, Mesto, SK",
+            "Hlavná 12/34, , SK",
+        ] {
+            assert!(multipart(other).is_none(), "{other}");
+        }
+    }
 
     #[test]
     fn a_postcode_before_the_town_is_left_out() {

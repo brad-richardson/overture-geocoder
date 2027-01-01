@@ -41,6 +41,7 @@ pub mod format;
 pub mod fs;
 pub mod numbers;
 pub mod patience;
+pub mod records;
 pub mod reverse;
 pub mod search;
 pub mod text;

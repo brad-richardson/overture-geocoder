@@ -51,13 +51,14 @@ fn io<T>(result: std::io::Result<T>, what: &str) -> Result<T, String> {
 /// its house numbers are, keyed by record number. Returns the row count.
 pub fn write_pointers(dir: &Path) -> Result<u64, String> {
     use crate::search::{POINTER_PAGE_ROWS, POINTER_ROW};
-    let file = io(File::open(dir.join("records.bin")), "records.bin")?;
-    // Safety: the index is not modified while this runs.
-    let records = unsafe { io(Mmap::map(&file), "records.bin")? };
+    let mut records = crate::records::Scan::open(dir)?;
     let mut rows = BufWriter::new(io(File::create(dir.join("pointers.bin")), "pointers.bin")?);
     let mut index = BufWriter::new(io(File::create(dir.join("pointers.idx")), "pointers.idx")?);
     let mut count = 0u64;
-    for (doc, line) in records.split(|&byte| byte == b'\n').enumerate() {
+    let mut next_doc = 0u32;
+    while let Some((_, line)) = records.next_line()? {
+        let doc = next_doc;
+        next_doc += 1;
         // The id is the first field; only address streets' ids start "n:".
         if !line.starts_with(b"n:") {
             continue;
@@ -75,10 +76,10 @@ pub fn write_pointers(dir: &Path) -> Result<u64, String> {
             continue;
         };
         if count.is_multiple_of(POINTER_PAGE_ROWS as u64) {
-            io(index.write_all(&(doc as u32).to_le_bytes()), "pointers.idx")?;
+            io(index.write_all(&doc.to_le_bytes()), "pointers.idx")?;
         }
         let mut row = [0u8; POINTER_ROW];
-        row[..4].copy_from_slice(&(doc as u32).to_le_bytes());
+        row[..4].copy_from_slice(&doc.to_le_bytes());
         row[4..8].copy_from_slice(&(length as u32).to_le_bytes());
         row[8..].copy_from_slice(&offset.to_le_bytes());
         io(rows.write_all(&row), "pointers.bin")?;
@@ -105,11 +106,13 @@ pub fn write_pointers(dir: &Path) -> Result<u64, String> {
 pub fn write_names(dir: &Path) -> Result<u64, String> {
     use crate::search::{NAME_MIN_PROMINENCE, NAME_PAGE};
     use crate::text::{hash64, tokenize_query};
-    let file = io(File::open(dir.join("records.bin")), "records.bin")?;
-    // Safety: the index is not modified while this runs.
-    let records = unsafe { io(Mmap::map(&file), "records.bin")? };
+    let meta: serde_json::Value =
+        serde_json::from_slice(&io(std::fs::read(dir.join("meta.json")), "meta.json")?)
+            .map_err(|error| format!("meta.json: {error}"))?;
+    crate::text::set_one_form(meta["forms"].as_u64() == Some(2));
+    let mut records = crate::records::Scan::open(dir)?;
     let mut entries: Vec<(u64, Vec<u8>)> = Vec::new();
-    for line in records.split(|&byte| byte == b'\n') {
+    while let Some((_, line)) = records.next_line()? {
         let Ok(text) = std::str::from_utf8(line) else {
             continue;
         };

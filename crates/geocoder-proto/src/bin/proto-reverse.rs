@@ -1,6 +1,5 @@
 //! Write the reverse files of a built index: `proto-reverse <index-dir>`.
-//! They are made from `records.bin` and `numbers.bin`; nothing else of the
-//! index changes.
+//! They are made from `meta.json`, `records.bin` and `numbers.bin`.
 
 use std::path::Path;
 use std::time::Instant;

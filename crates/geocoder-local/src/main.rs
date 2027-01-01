@@ -32,6 +32,7 @@ struct Args {
     listen: String,
     /// Where v1's id index is asked (its public `/id/` route).
     id_index: String,
+    id_version: Option<String>,
     defaults: HashMap<String, String>,
 }
 
@@ -51,10 +52,11 @@ fn parse_args() -> Result<Args, String> {
     let listen = values
         .remove("listen")
         .unwrap_or_else(|| "127.0.0.1:8798".into());
+    let id_version = values.remove("id-version");
     let id_index = values
         .remove("id-index")
         .unwrap_or_else(|| "https://geocoder.bradr.dev/id/".into());
-    // `--set ordinals=0&completions=2`: parameters every query gets unless
+    // `--set ordinals=0&completions=2`: parameters each diagnostic forward query gets unless
     // it gives its own, to run a test set with a switch thrown.
     let defaults = values
         .remove("set")
@@ -71,6 +73,7 @@ fn parse_args() -> Result<Args, String> {
         index: PathBuf::from(index),
         listen,
         id_index,
+        id_version,
         defaults,
     })
 }
@@ -208,7 +211,7 @@ fn main() {
                     block_on(forward(&view, &params))
                 }
                 Route::Search => {
-                    let mut params: HashMap<String, String> = args.defaults.clone();
+                    let mut params = HashMap::new();
                     params.extend(
                         url.query_pairs()
                             .map(|(key, value)| (key.into_owned(), value.into_owned())),
@@ -228,8 +231,16 @@ fn main() {
                         &data_version,
                     ))
                 }
+                Route::Id(_) if url.query().is_some_and(|q| !q.is_empty()) => (
+                    400,
+                    json!({"error":"invalid_request", "message":"unsupported parameter"}),
+                    0,
+                    0,
+                ),
                 Route::Id(id) => {
-                    if plausible_id(id) {
+                    if plausible_id(id) && args.id_index.is_empty() {
+                        (501, json!({"error": "id_index_disabled"}), 0, 0)
+                    } else if plausible_id(id) {
                         match ask_id_index(&args.id_index, id) {
                             Ok(Some(v1)) => block_on(id_answer(
                                 &FsStorage::new(&args.index),
@@ -237,6 +248,7 @@ fn main() {
                                 id,
                                 &v1,
                                 &data_version,
+                                args.id_version.as_deref(),
                             )),
                             Ok(None) => (
                                 404,

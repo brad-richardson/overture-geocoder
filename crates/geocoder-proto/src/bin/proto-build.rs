@@ -3,6 +3,7 @@
 //! `--work <dir>`: where the build keeps its work files (default: inside the
 //! output directory). `--run-entries <n>`: posting entries per sorted run.
 //! `--drop-input`: delete the rows file once the records are written.
+//! `--snappy-records`: compress each 64-row record block independently.
 //! `--build-only`: stop after the build proper; `proto-accel` and
 //! `proto-tables` then derive the remaining files, which lets that be a
 //! separate job that holds only the dictionary and the postings.
@@ -22,9 +23,11 @@ fn main() {
     let mut run_entries: Option<usize> = None;
     let mut drop_input = false;
     let mut build_only = false;
+    let mut snappy_records = false;
     while args.first().is_some_and(|flag| flag.starts_with("--")) {
         let flag = args.remove(0);
         match flag.as_str() {
+            "--snappy-records" => snappy_records = true,
             "--drop-input" => drop_input = true,
             "--build-only" => build_only = true,
             "--work" if !args.is_empty() => work = Some(args.remove(0)),
@@ -34,7 +37,7 @@ fn main() {
     }
     if args.len() != 2 {
         eprintln!(
-            "usage: proto-build [--v8] [--work <dir>] [--run-entries <n>] [--drop-input] [--build-only] <rows.tsv> <output-dir>"
+            "usage: proto-build [--v8] [--work <dir>] [--run-entries <n>] [--drop-input] [--build-only] [--snappy-records] <rows.tsv> <output-dir>"
         );
         std::process::exit(2);
     }
@@ -51,6 +54,7 @@ fn main() {
         options.run_entries = entries;
     }
     options.drop_input = drop_input;
+    options.snappy_records = snappy_records;
     let staging = geocoder_proto::build::LocalFolder(out.to_path_buf());
     geocoder_proto::text::set_one_form(!older);
     let started = Instant::now();

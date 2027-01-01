@@ -18,7 +18,7 @@ inputs() {
   case $1 in
     accel) echo "terms.dict postings.bin areas.bin meta.json" ;;
     names | pointers) echo "records.bin meta.json" ;;
-    reverse) echo "records.bin numbers.bin" ;;
+    reverse) echo "records.bin numbers.bin meta.json" ;;
     tables) echo "cells.idx records.idx meta.json" ;;
     *) echo "unknown step: $1 (one of: $steps)" >&2; return 2 ;;
   esac

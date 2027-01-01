@@ -98,7 +98,7 @@
   <footer>
     Times are measured in your browser, from sending the question to having the answer.
     Nothing you type is stored by this page; it is sent only to the two geocoders.<br>
-    v1: <code>https://geocoder.bradr.dev/search?q=…</code><br>
+    v1: <code>/v1/search?q=…</code><br>
     v2: <code>https://geocoder-v2.bradr.dev/v2/forward?q=…</code>
   </footer>
 </main>
@@ -222,7 +222,7 @@
     // The text goes after "#", which browsers never send to a server.
     history.replaceState(null, "", "#q=" + encodeURIComponent(text));
     const q = encodeURIComponent(text);
-    ask("v1", "https://geocoder.bradr.dev/search?limit=5&q=" + q, (body) => (body.results || []).map((r) => ({
+    ask("v1", "/v1/search?limit=5&q=" + q, (body) => (body.results || []).map((r) => ({
       name: r.name, kind: r.type, where: [r.region, r.country].filter(Boolean).join(" · "), lat: r.lat, lon: r.lon,
     })), mine);
     clearTimeout(waiting);

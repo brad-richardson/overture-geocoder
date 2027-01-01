@@ -75,6 +75,22 @@ pub async fn search_answer<S: Storage>(
     forward_as(index, params, Some(data_version)).await
 }
 
+/// Validate before letting the Worker apply any diagnostic cache controls.
+pub fn supported_parameters(route: Route<'_>, params: &HashMap<String, String>) -> bool {
+    params.keys().all(|key| match route {
+        Route::Search => matches!(
+            key.as_str(),
+            "q" | "viewbox" | "proximity" | "lat" | "lon" | "limit" | "autocomplete" | "debug"
+        ),
+        Route::Reverse => matches!(
+            key.as_str(),
+            "lat" | "lon" | "limit" | "radius" | "layer" | "debug"
+        ),
+        Route::Id(_) => false,
+        _ => true,
+    })
+}
+
 async fn forward_as<S: Storage>(
     index: &Index<S>,
     params: &HashMap<String, String>,
@@ -88,6 +104,32 @@ async fn forward_as<S: Storage>(
             0,
         );
     };
+    // The contract route must never silently drop a filter or use a
+    // diagnostic ranking switch. The comparison route retains its knobs.
+    if contract.is_some() {
+        if text.trim().is_empty() {
+            return error(400, "invalid_request", "q must contain text");
+        }
+        if !supported_parameters(Route::Search, params) {
+            return error(400, "invalid_request", "unsupported search parameter");
+        }
+        if params
+            .get("limit")
+            .is_some_and(|s| !matches!(s.parse::<usize>(), Ok(1..=40)))
+        {
+            return error(400, "invalid_request", "limit must be between 1 and 40");
+        }
+        if params
+            .get("autocomplete")
+            .is_some_and(|s| !matches!(s.as_str(), "true" | "false" | "1" | "0"))
+        {
+            return error(
+                400,
+                "invalid_request",
+                "autocomplete must be true, false, 1 or 0",
+            );
+        }
+    }
     let viewbox = match params.get("viewbox") {
         None => None,
         Some(_) if params.contains_key("proximity") => {
@@ -100,17 +142,46 @@ async fn forward_as<S: Storage>(
             Some(bounds)
         }
     };
-    let proximity = params.get("proximity").and_then(|value| {
-        let (lon, lat) = value.split_once(',')?;
-        Some((lon.trim().parse().ok()?, lat.trim().parse().ok()?))
-    });
+    let pair = |lon: &str, lat: &str| {
+        let lon = lon.trim().parse::<f64>().ok()?;
+        let lat = lat.trim().parse::<f64>().ok()?;
+        ((-180.0..=180.0).contains(&lon) && (-90.0..=90.0).contains(&lat)).then_some((lon, lat))
+    };
+    let proximity = match (
+        params.get("lon"),
+        params.get("lat"),
+        params.get("proximity"),
+    ) {
+        (None, None, None) => None,
+        (None, None, Some(raw)) => match raw.split_once(',').and_then(|(x, y)| pair(x, y)) {
+            Some(point) => Some(point),
+            None => {
+                return error(
+                    400,
+                    "invalid_request",
+                    "proximity must be longitude,latitude",
+                )
+            }
+        },
+        (Some(lon), Some(lat), None) if viewbox.is_none() => match pair(lon, lat) {
+            Some(point) => Some(point),
+            None => return error(400, "invalid_request", "invalid longitude or latitude"),
+        },
+        _ => {
+            return error(
+                400,
+                "invalid_request",
+                "use a lat/lon pair, proximity or viewbox",
+            )
+        }
+    };
     let query = Query {
         text,
         proximity: viewbox.map(Viewbox::center).or(proximity),
         viewbox,
         autocomplete: params
             .get("autocomplete")
-            .is_none_or(|value| value != "false"),
+            .is_none_or(|value| !matches!(value.as_str(), "false" | "0")),
         limit: params
             .get("limit")
             .and_then(|value| value.parse().ok())
@@ -238,6 +309,7 @@ async fn forward_as<S: Storage>(
                     country: hit.country.clone(),
                     postcode: hit.postcode.clone(),
                     housenumber: hit.housenumber.clone(),
+                    unit: hit.unit.clone(),
                     street: hit.street.clone(),
                     lat: hit.lat,
                     lon: hit.lon,
@@ -248,7 +320,8 @@ async fn forward_as<S: Storage>(
                 one
             })
             .collect();
-        let mut asked = json!({"text": text, "limit": query.limit});
+        let mut asked =
+            json!({"text": text, "limit": query.limit, "autocomplete": query.autocomplete});
         if let Some((lon, lat)) = query.proximity {
             asked["lon"] = json!(lon);
             asked["lat"] = json!(lat);
@@ -384,6 +457,7 @@ pub fn feature(found: &Found, with_distance: bool) -> Value {
         }
     };
     text("housenumber", &found.housenumber);
+    text("unit", &found.unit);
     text("street", &found.street);
     text("postcode", &found.postcode);
     text("city", locality);
@@ -439,6 +513,9 @@ pub async fn reverse_answer<S: Storage>(
     params: &HashMap<String, String>,
     data_version: &str,
 ) -> (u16, Value, u64, u64) {
+    if !supported_parameters(Route::Reverse, params) {
+        return error(400, "invalid_request", "unsupported reverse parameter");
+    }
     let number = |name: &str| params.get(name).map(|value| value.trim().parse::<f64>());
     let lat = match number("lat") {
         Some(Ok(lat)) if (-90.0..=90.0).contains(&lat) => lat,
@@ -533,12 +610,35 @@ pub async fn reverse_answer<S: Storage>(
     }
 }
 
+fn canonical_id(id: &str) -> String {
+    let compact = id.replace('-', "");
+    if compact.len() == 32 && compact.bytes().all(|b| b.is_ascii_hexdigit()) {
+        let h = compact.to_ascii_lowercase();
+        return format!(
+            "{}-{}-{}-{}-{}",
+            &h[..8],
+            &h[8..12],
+            &h[12..16],
+            &h[16..20],
+            &h[20..]
+        );
+    }
+    id.to_owned()
+}
+
 /// Whether a path segment can be an Overture id: letters, digits and "-".
 pub fn plausible_id(id: &str) -> bool {
     (2..=64).contains(&id.len())
         && id
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+}
+
+/// Never search a different release for an ID. A V1 cache hit can outlive
+/// the active index, and historical IDs are intentionally locator-only.
+pub fn can_enrich_id(v1: &Value, expected: Option<&str>) -> bool {
+    expected.is_some_and(|v| !v.is_empty() && Some(v) == v1["data_version"].as_str())
+        && v1["exists_in_current_release"] == true
 }
 
 /// `GET /v2/id/:id`, from what v1's id index says of the id (`v1`: the body
@@ -551,6 +651,7 @@ pub async fn id_answer<S: Storage>(
     id: &str,
     v1: &Value,
     data_version: &str,
+    expected_id_version: Option<&str>,
 ) -> (u16, Value, u64, u64) {
     let corner = |name: &str| v1["bbox"][name].as_f64();
     let (Some(west), Some(south), Some(east), Some(north)) = (
@@ -567,13 +668,31 @@ pub async fn id_answer<S: Storage>(
     };
     let (mut reads, mut bytes) = (0, 0);
     let mut held: Option<Found> = None;
-    if let Some(tables) = tables {
+    // A release pin at build time cannot prevent cached or fallback V1
+    // responses from a different generation. Retain their locator only.
+    let aligned = can_enrich_id(v1, expected_id_version);
+    let canonical = canonical_id(id);
+    if !v1["id"]
+        .as_str()
+        .is_some_and(|value| canonical_id(value) == canonical)
+        || !(-180.0..=180.0).contains(&west)
+        || !(-180.0..=180.0).contains(&east)
+        || !(-90.0..=90.0).contains(&south)
+        || !(south..=90.0).contains(&north)
+    {
+        return error(502, "id_index_unreadable", "unexpected id or invalid bbox");
+    }
+    if let Some(tables) = tables.filter(|_| aligned) {
         match reverse::by_id(
             storage,
             tables,
-            id,
+            &canonical,
             (south + north) / 2.0,
-            (west + east) / 2.0,
+            if west <= east {
+                (west + east) / 2.0
+            } else {
+                ((west + east) / 2.0).rem_euclid(360.0) - 180.0
+            },
         )
         .await
         {
@@ -596,9 +715,9 @@ pub async fn id_answer<S: Storage>(
         Some(found) => feature(found, false),
         None => json!({
             "type": "Feature",
-            "id": id,
+            "id": canonical,
             "geometry": Value::Null,
-            "properties": {"geocoding": {"id": id}},
+            "properties": {"geocoding": {"id": canonical}},
         }),
     };
     one["bbox"] = json!([west, south, east, north]);
@@ -606,7 +725,7 @@ pub async fn id_answer<S: Storage>(
     for (ours, theirs) in [
         ("overture_type", "feature_type"),
         ("overture_theme", "theme"),
-        ("overture_release", "last_seen_release"),
+        ("last_seen_release", "last_seen_release"),
         ("overture_path", "overture_path"),
         ("exists_in_current_release", "exists_in_current_release"),
     ] {
@@ -614,12 +733,12 @@ pub async fn id_answer<S: Storage>(
             one["properties"]["geocoding"][ours] = v1[theirs].clone();
         }
     }
-    (
-        200,
-        collection(vec![one], json!({"id": id}), data_version),
-        reads,
-        bytes,
-    )
+    let mut body = collection(vec![one], json!({"id": id}), data_version);
+    if let Some(version) = v1["data_version"].as_str() {
+        body["geocoding"]["id_index_version"] = json!(version);
+    }
+    body["geocoding"]["id_result"] = json!(if held.is_some() { "feature" } else { "locator" });
+    (200, body, reads, bytes)
 }
 
 #[cfg(test)]

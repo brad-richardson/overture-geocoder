@@ -285,8 +285,6 @@ const TYPO_FILE: &str = "fuzzy.bin";
 const TYPOS_OBJECT_SUFFIX: &str = "#typos";
 /// How long the lookup object gets before its reads go to R2 instead.
 const LOOKUP_WAIT_MS: u64 = 400;
-/// The live v1, for the one-hostname rehearsal's `/v1/*` paths. Read only.
-const V1_ORIGIN: &str = "https://geocoder.bradr.dev";
 /// After it has failed or been too slow twice in a row, this isolate leaves
 /// it alone this long (`geocoder_proto::patience`). One late answer only
 /// stops the asking for the rest of that query: an object that was asleep
@@ -1030,6 +1028,24 @@ fn json(status: u16, body: &serde_json::Value) -> Result<Response> {
     Ok(response)
 }
 
+/// Only load reverse files for reverse requests or a verified V1 pair.
+async fn reverse_tables(
+    storage: &R2Storage,
+    prefix: &str,
+) -> std::result::Result<Option<Rc<ReverseTables>>, String> {
+    if let Some(tables) = REVERSE.with(|slot| {
+        slot.borrow()
+            .as_ref()
+            .filter(|(loaded, _)| loaded == prefix)
+            .map(|(_, tables)| tables.clone())
+    }) {
+        return Ok(tables);
+    }
+    let tables = ReverseTables::load(storage).await?.map(Rc::new);
+    REVERSE.with(|slot| *slot.borrow_mut() = Some((prefix.to_owned(), tables.clone())));
+    Ok(tables)
+}
+
 #[event(fetch)]
 async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
     console_error_panic_hook::set_once();
@@ -1059,7 +1075,7 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
             headers.set(
                 "Content-Security-Policy",
                 "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; \
-                 connect-src 'self' https://geocoder.bradr.dev; base-uri 'none'; form-action 'none'",
+                 connect-src 'self'; base-uri 'none'; form-action 'none'",
             )?;
             return Ok(response);
         }
@@ -1095,8 +1111,22 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
             }
         }
     }
+    if matches!(wanted, Route::Id(id) if !plausible_id(id)) {
+        return json(
+            400,
+            &serde_json::json!({"error": "invalid_request", "message": "not an Overture id"}),
+        );
+    }
+    let origin = env
+        .var("V1_ORIGIN")
+        .map(|v| v.to_string())
+        .unwrap_or_default();
+    let origin = origin.trim_end_matches('/');
+    if origin.is_empty() && matches!(wanted, Route::V1(_) | Route::Id(_)) {
+        return json(501, &serde_json::json!({"error":"id_index_disabled"}));
+    }
     if let Route::V1(rest) = wanted {
-        let mut target = format!("{V1_ORIGIN}{rest}");
+        let mut target = format!("{origin}{rest}");
         if let Some(query) = url.query() {
             target.push('?');
             target.push_str(query);
@@ -1124,6 +1154,12 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
         .query_pairs()
         .map(|(key, value)| (key.into_owned(), value.into_owned()))
         .collect();
+    if !geocoder_proto::api::supported_parameters(wanted, &params) {
+        return json(
+            400,
+            &serde_json::json!({"error":"invalid_request", "message":"unsupported parameter"}),
+        );
+    }
     let host = url.host_str().map(str::to_string);
     // One lookup object per index version, named by it: a new index never
     // reads an old dictionary.
@@ -1186,48 +1222,52 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
         _ => None,
     };
     if wanted == Route::Reverse || id.is_some() {
-        let held = REVERSE.with(|slot| {
-            slot.borrow()
-                .as_ref()
-                .filter(|(loaded, _)| *loaded == prefix)
-                .map(|(_, tables)| tables.clone())
-        });
-        let tables = match held {
-            Some(tables) => tables,
-            None => match ReverseTables::load(&storage).await {
-                Ok(tables) => {
-                    let tables = tables.map(Rc::new);
-                    REVERSE.with(|slot| {
-                        *slot.borrow_mut() = Some((prefix.clone(), tables.clone()));
-                    });
-                    tables
-                }
-                Err(message) => {
-                    return json(
-                        503,
-                        &serde_json::json!({"error": "storage_unavailable", "message": message}),
-                    )
-                }
-            },
-        };
         let version = prefix.trim_end_matches('/');
         let (status, body, reads, bytes) = match id {
-            None => reverse_answer(&storage, tables.as_deref(), &params, version).await,
-            Some(id) if !plausible_id(&id) => (
-                400,
-                serde_json::json!({"error": "invalid_request", "message": "not an Overture id"}),
-                0,
-                0,
-            ),
+            None => match reverse_tables(&storage, &prefix).await {
+                Ok(tables) => reverse_answer(&storage, tables.as_deref(), &params, version).await,
+                Err(message) => (
+                    503,
+                    serde_json::json!({"error":"storage_unavailable","message":message}),
+                    0,
+                    0,
+                ),
+            },
             // v1's id index, asked through v1's public route; v1 is only read.
             Some(id) => {
                 let mut upstream =
-                    worker::Fetch::Url(worker::Url::parse(&format!("{V1_ORIGIN}/id/{id}"))?)
+                    worker::Fetch::Url(worker::Url::parse(&format!("{origin}/id/{id}"))?)
                         .send()
                         .await?;
                 match upstream.status_code() {
                     200 => match upstream.json::<serde_json::Value>().await {
-                        Ok(v1) => id_answer(&storage, tables.as_deref(), &id, &v1, version).await,
+                        Ok(v1) => {
+                            // Bind this pin to the active immutable prefix. A rollback
+                            // or prefix-only switch invalidates it automatically.
+                            let pin = env
+                                .var("V1_ID_PIN")
+                                .map(|v| v.to_string())
+                                .unwrap_or_default();
+                            let expected = pin
+                                .split_once('@')
+                                .filter(|(name, _)| *name == version)
+                                .map(|(_, build)| build);
+                            let tables = if geocoder_proto::api::can_enrich_id(&v1, expected) {
+                                match reverse_tables(&storage, &prefix).await {
+                                    Ok(tables) => tables,
+                                    Err(message) => {
+                                        return json(
+                                            503,
+                                            &serde_json::json!({"error":"storage_unavailable","message":message}),
+                                        )
+                                    }
+                                }
+                            } else {
+                                None
+                            };
+                            id_answer(&storage, tables.as_deref(), &id, &v1, version, expected)
+                                .await
+                        }
                         Err(_) => (
                             502,
                             serde_json::json!({"error": "id_index_unreadable"}),

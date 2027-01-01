@@ -9,9 +9,9 @@ Works against the local server and against the Worker (run locally with
 may then answer 503, but never 404, and what is checked before the index
 is read (parameters, unknown paths, methods) must answer as always.
 
-Asks v1's public id route once (for an id nobody has), through the server.
+Unless --id-disabled is set, asks v1's public id route once (for an id nobody has), through the server.
 
-Usage: python scripts/proto_route_smoke.py http://127.0.0.1:8790 [--no-index]
+Usage: python scripts/proto_route_smoke.py http://127.0.0.1:8790 [--no-index] [--id-disabled]
 """
 from __future__ import annotations
 
@@ -30,6 +30,9 @@ CASES = [
     ("/v2/forward", {400}, "invalid_request", False),
     ("/v2/search?q=amsterdam", {200}, "contract", False),
     ("/v2/search?q=amsterdam&limit=1&debug=1", {200}, "contract", False),
+    ("/v2/search?q=Main&countrycode=NZ", {400}, "invalid_request", True),
+    ("/v2/search?q=Main&lat=10", {400}, "invalid_request", False),
+    ("/v2/search?q=Main&proximity=bad", {400}, "invalid_request", False),
     ("/v2/search", {400}, "invalid_request", False),
     ("/v2/reverse?lat=52.37&lon=4.89", {200}, "contract", False),
     ("/v2/reverse?lat=52.37&lon=4.89&limit=3&radius=0.5&layer=address,poi", {200}, "contract", False),
@@ -84,6 +87,8 @@ def main() -> int:
     no_index = "--no-index" in sys.argv[2:]
     failed = 0
     for path, statuses, check, before_index in CASES:
+        if "--id-disabled" in sys.argv[2:] and path == f"/v2/id/{NOBODY}":
+            statuses, check = {501}, "id_index_disabled"
         status, body = ask(base + path)
         allowed = set(statuses)
         if no_index and not before_index:
