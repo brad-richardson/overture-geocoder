@@ -1,10 +1,41 @@
 //! Optional autocomplete tier. One sparse directory and one range-readable
 //! file of self-contained Snappy pages. Nothing here runs on submit.
 use crate::format::{split_row, FIELD_EXTRA, FIELD_KIND};
-use crate::search::{haversine_km, Hit, Numbered, Query};
+use crate::search::{haversine_km, Hit, Numbered, Query, Storage};
+use futures_util::lock::Mutex;
 use std::collections::HashSet;
+use std::rc::Rc;
 
 pub(crate) use crate::text::prefix_key as key;
+
+/// Shared by requests for one immutable version. Serialize cold loads, remember
+/// an absent tier, and retry storage failures on the next request.
+#[derive(Default)]
+pub struct Cache(Mutex<Option<Option<Rc<Directory>>>>);
+
+impl Cache {
+    pub(crate) async fn load<S: Storage>(
+        &self,
+        storage: &S,
+    ) -> Result<Option<Rc<Directory>>, String> {
+        let mut slot = self.0.lock().await;
+        if let Some(loaded) = slot.as_ref() {
+            return Ok(loaded.clone());
+        }
+        let meta: serde_json::Value = serde_json::from_slice(&storage.read_all("meta.json").await?)
+            .map_err(|e| e.to_string())?;
+        let loaded = match meta.get("suggestions") {
+            None if meta.is_object() => None,
+            Some(version) if version == VERSION => Some(Rc::new(Directory::parse(
+                &storage.read_all("suggest.idx").await?,
+            )?)),
+            _ => return Err("unsupported suggestion index".into()),
+        };
+        *slot = Some(loaded.clone());
+        Ok(loaded)
+    }
+}
+
 pub(crate) const VERSION: &str = "prefix-v1";
 const MAX_RAW: usize = 512 * 1024;
 
@@ -15,14 +46,6 @@ pub(crate) struct Directory {
 }
 
 impl Directory {
-    pub(crate) fn bytes(&self) -> usize {
-        self.leaves
-            .iter()
-            .chain(&self.summaries)
-            .map(|p| std::mem::size_of::<Page>() + p.0.len())
-            .sum()
-    }
-
     pub(crate) fn parse(bytes: &[u8]) -> Result<Self, String> {
         let mut leaves: Vec<Page> = Vec::new();
         let mut summaries: Vec<Page> = Vec::new();

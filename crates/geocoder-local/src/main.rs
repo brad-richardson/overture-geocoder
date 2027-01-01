@@ -19,8 +19,8 @@ use std::time::Instant;
 
 use futures_executor::block_on;
 use geocoder_proto::api::{
-    forward, id_answer, parameters, plausible_id, response_headers, reverse_answer, route,
-    search_answer, Route,
+    autocomplete_answer, forward, id_answer, parameters, plausible_id, response_headers,
+    reverse_answer, route, search_answer, Route,
 };
 use geocoder_proto::fs::FsStorage;
 use geocoder_proto::reverse::ReverseTables;
@@ -202,6 +202,7 @@ fn main() {
     };
     eprintln!("geocoder-local listening on http://{}", args.listen);
 
+    let suggestions = geocoder_proto::suggest::Cache::default();
     for request in server.incoming_requests() {
         let started = Instant::now();
         let parsed = url::Url::parse(&format!("http://local{}", request.url()))
@@ -235,6 +236,14 @@ fn main() {
                     // Worker does.
                     let view = Index::new(FsStorage::new(&args.index), Rc::clone(&tables));
                     block_on(forward(&view, &options))
+                }
+                route @ (Route::Search | Route::Autocomplete) if route.suggestions(params) => {
+                    block_on(autocomplete_answer(
+                        &FsStorage::new(&args.index),
+                        &suggestions,
+                        params,
+                        &data_version,
+                    ))
                 }
                 Route::Search => {
                     let view = Index::new(FsStorage::new(&args.index), Rc::clone(&tables));

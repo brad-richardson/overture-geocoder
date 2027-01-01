@@ -407,7 +407,9 @@ pub struct Tables {
     pointer_rows: u64,
     /// First key of each page of `names.bin`. Empty when the index has none.
     name_index: Vec<u64>,
-    suggestions: Option<crate::suggest::Directory>,
+    // Used only by the diagnostic prefix route. Public autocomplete can
+    // run without opening these tables at all.
+    suggestions: Option<crate::suggest::Cache>,
 }
 
 const BLOOM_PROBES: u64 = 5;
@@ -433,10 +435,6 @@ impl Tables {
             ),
             ("pointer index", self.pointer_index.len() * 4),
             ("name index", self.name_index.len() * 8),
-            (
-                "suggestion index",
-                self.suggestions.as_ref().map_or(0, |d| d.bytes()),
-            ),
         ]
     }
 
@@ -807,14 +805,6 @@ impl Tables {
         if has_names {
             extras.push("names.idx");
         }
-        let tiered = match meta.get("suggestions") {
-            None => false,
-            Some(version) if version == crate::suggest::VERSION => true,
-            Some(_) => return Err("unsupported suggestion index".into()),
-        };
-        if tiered {
-            extras.push("suggest.idx");
-        }
         let (files, sizes, extra) = futures_util::future::join3(
             join_all(names.iter().map(|name| storage.read_all(name))),
             join_all(size_names.iter().map(|name| storage.size(name))),
@@ -941,13 +931,9 @@ impl Tables {
             pointer_index,
             pointer_rows,
             name_index,
-            suggestions: if tiered {
-                Some(crate::suggest::Directory::parse(
-                    &extra.next().expect("suggest.idx")?,
-                )?)
-            } else {
-                None
-            },
+            suggestions: meta
+                .get("suggestions")
+                .map(|_| crate::suggest::Cache::default()),
         })
     }
 }
@@ -2136,12 +2122,16 @@ impl<S: Storage> Index<S> {
         self.failure.borrow_mut().take();
         self.stopped.set(false);
         self.name_answer.set(false);
-        let hits = if let Some(directory) = self
+        let hits = if let Some(cache) = self
             .tables
             .suggestions
             .as_ref()
             .filter(|_| query.autocomplete)
         {
+            let directory = cache
+                .load(&self.storage)
+                .await?
+                .ok_or("missing suggestion index")?;
             let key = crate::suggest::key(query.text);
             if let Some((offset, len)) = directory
                 .find(&key)

@@ -15,8 +15,8 @@ use futures_util::future::{join_all, select, Either, FutureExt, LocalBoxFuture, 
 use futures_util::StreamExt;
 
 use geocoder_proto::api::{
-    forward, id_answer, parameters, plausible_id, response_headers, reverse_answer,
-    route as path_route, search_answer, Route,
+    autocomplete_answer, forward, id_answer, parameters, plausible_id, response_headers,
+    reverse_answer, route as path_route, search_answer, Route,
 };
 use geocoder_proto::reverse::ReverseTables;
 use geocoder_proto::search::{Index, Storage, Tables};
@@ -31,6 +31,8 @@ thread_local! {
     /// The in-memory tables of the index named by `INDEX_PREFIX`, loaded by
     /// the first request an isolate serves.
     static TABLES: RefCell<Option<(String, Rc<Tables>)>> = const { RefCell::new(None) };
+    /// Opening autocomplete never loads the full search tables.
+    static SUGGESTIONS: RefCell<Option<(String, Rc<geocoder_proto::suggest::Cache>)>> = const { RefCell::new(None) };
     /// The sparse indexes of the reverse files of the index named; `None`
     /// inside: that index has no reverse files.
     static REVERSE: RefCell<Option<(String, Option<Rc<ReverseTables>>)>> = const { RefCell::new(None) };
@@ -1056,6 +1058,15 @@ async fn reverse_tables(
     Ok(tables)
 }
 
+fn flush_edge(storage: &Net, ctx: &Context) {
+    let writes = std::mem::take(&mut *storage.edge_writes.borrow_mut());
+    if !writes.is_empty() {
+        ctx.wait_until(async move {
+            geocoder_proto::search::join_all(writes).await;
+        });
+    }
+}
+
 #[event(fetch)]
 async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
     console_error_panic_hook::set_once();
@@ -1211,6 +1222,51 @@ async fn serve(req: Request, env: Env, ctx: Context) -> Result<Response> {
         return json(status, &body);
     }
     let host = url.host_str().map(str::to_string);
+    if wanted.suggestions(&params) {
+        let storage = R2Storage::new(
+            env.bucket("INDEX_BUCKET")?,
+            prefix.clone(),
+            &params,
+            host.as_deref(),
+            None,
+            None,
+        );
+        let (cache, cold) = SUGGESTIONS.with(|slot| {
+            let mut slot = slot.borrow_mut();
+            if let Some((_, cache)) = slot.as_ref().filter(|(version, _)| version == &prefix) {
+                return (Rc::clone(cache), false);
+            }
+            let cache = Rc::new(geocoder_proto::suggest::Cache::default());
+            *slot = Some((prefix.clone(), Rc::clone(&cache)));
+            (cache, true)
+        });
+        // Keep the shared directory load alive if the next keystroke cancels
+        // the request that started it. Each request can issue at most one page read.
+        let (task, answer) = async move {
+            let result =
+                autocomplete_answer(&storage, &cache, &params, prefix.trim_end_matches('/')).await;
+            (result, storage)
+        }
+        .remote_handle();
+        ctx.wait_until(task);
+        let ((status, body, reads, bytes), storage) = answer.await;
+        flush_edge(&storage.net, &ctx);
+        let mut response = json(status, &body)?;
+        let headers = response.headers_mut();
+        headers.set("X-Storage-Reads", &reads.to_string())?;
+        headers.set("X-Storage-Bytes", &bytes.to_string())?;
+        headers.set(
+            "X-Query-Ms",
+            &Date::now().as_millis().saturating_sub(started).to_string(),
+        )?;
+        if diagnostics {
+            headers.set("X-Answered-By", "suggest")?;
+            headers.set("X-Cold", if cold { "1" } else { "0" })?;
+            headers.set("X-Memory-Mb", &memory_mb().to_string())?;
+            headers.set("X-Cache-Hits", &storage.cached.get().to_string())?;
+        }
+        return Ok(response);
+    }
     // One lookup object per index version, named by it: a new index never
     // reads an old dictionary.
     let lookup = env
@@ -1517,12 +1573,7 @@ async fn serve(req: Request, env: Env, ctx: Context) -> Result<Response> {
     let ((status, body, reads, bytes), index) = answer.await;
     let finished = Date::now().as_millis();
     let storage = &index.storage().net;
-    let writes = std::mem::take(&mut *storage.edge_writes.borrow_mut());
-    if !writes.is_empty() {
-        ctx.wait_until(async move {
-            geocoder_proto::search::join_all(writes).await;
-        });
-    }
+    flush_edge(storage, &ctx);
     let late: Vec<LateCall> = LOOKUP_LATE.with(|calls| std::mem::take(&mut *calls.borrow_mut()));
     if !late.is_empty() {
         ctx.wait_until(async move {

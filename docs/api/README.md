@@ -8,19 +8,23 @@ Set `V2` to the origin of a V2 server. These routes run separately from producti
 
 ```sh
 V2=http://127.0.0.1:8798
-curl -G "$V2/v2/search" --data-urlencode 'q=Amst' -d 'limit=5'
+curl -G "$V2/v2/autocomplete" --data-urlencode 'q=Amst' -d 'limit=5'
 curl -G "$V2/v2/search" --data-urlencode 'q=Keizersgracht 109 Amsterdam' \
-  -d 'autocomplete=false' -d 'layer=address'
+  -d 'layer=address'
 ```
 
-Suggestions are on by default. When `geocoding.mode` is `suggest`, the server checks prefixes of division names, major roads and selected POIs. It includes aliases for prominent divisions and keeps only the primary name for smaller divisions. Short prefixes use a limited candidate list. A local filter can eliminate all candidates even if the full index contains a match. Debounce requests, discard stale responses and always let the user submit with `autocomplete=false`. This runs full search (`geocoding.mode=search`), including addresses, postcodes, buildings and less prominent places. Use `layer=address` to exclude street fallbacks.
+Use **`/v2/autocomplete` while typing** (default 5, maximum 10). The response reports `geocoding.mode=suggest`. Suggestions cover divisions, major roads and selected POIs. Prominent divisions include aliases. Short prefixes use a limited candidate list, so a local filter can remove every candidate even if the full index contains a match. Debounce requests and discard stale responses. If this index lacks suggestions the route returns HTTP 501 with `autocomplete_disabled`. A storage failure returns 503.
+
+Use **`/v2/search` on submit** (default 10, maximum 40). Always allow submission, even after an empty suggestion list. This runs full search (`geocoding.mode=search`), including addresses, postcodes, buildings and less prominent places. Use `layer=address` to exclude street fallbacks.
+
+Clients using the earlier experimental default for typing should change paths. On `/v2/search` the deprecated `autocomplete=true` or `1` selects suggestions with the same limits and errors as `/v2/autocomplete`. False or `0` is equivalent to omitting the flag. The dedicated route rejects this flag. Both paths share the filters below.
 
 Send `q` as nonblank text with at most 200 Unicode characters and 24 normalized search terms. Unspaced scripts may produce several overlapping terms per word. Send each parameter once. Use comma-separated lists for layers and division subtypes. Unsupported parameters such as `lang` and `countrycode` return HTTP 400.
 
 ## Location and filters
 
 ```sh
-curl -G "$V2/v2/search" --data-urlencode 'q=Cambridge' -d 'autocomplete=false' \
+curl -G "$V2/v2/search" --data-urlencode 'q=Cambridge' \
   -d 'types=locality' -d 'bbox=-71.2,42.3,-71,42.5'
 curl -G "$V2/v2/search" --data-urlencode 'q=Main' -d 'layer=street,poi' \
   -d 'viewbox=-71.2,42.3,-71,42.5'

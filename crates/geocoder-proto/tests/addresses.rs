@@ -74,9 +74,9 @@ fn house_matches_the_requested_postcode_and_number_components() {
     let storage = FsStorage::new(&dir);
     let tables = block_on(Tables::load(&storage)).unwrap();
     let index = Index::new(storage, Rc::new(tables));
-    let search = |text: &str, autocomplete| {
+    let search = |text: &str, explicit| {
         let mut params = HashMap::from([("q".to_string(), text.to_string())]);
-        if !autocomplete {
+        if explicit {
             params.insert("autocomplete".into(), "false".into());
         }
         let (status, data, _, _) = block_on(search_answer(&index, &params, "fixture"));
@@ -88,7 +88,7 @@ fn house_matches_the_requested_postcode_and_number_components() {
             .map(|f| f["properties"]["geocoding"].clone())
             .collect::<Vec<_>>()
     };
-    for typing in [false, true] {
+    for explicit in [false, true] {
         for q in [
             "12 Main Street 01234",
             "10 Main Street 01235",
@@ -102,13 +102,13 @@ fn house_matches_the_requested_postcode_and_number_components() {
             "16b Main Street 01234",
             "18b Main Street 01234",
         ] {
-            let results = search(q, typing);
+            let results = search(q, explicit);
             assert!(
                 results.iter().all(|r| r["layer"] != "address"),
                 "{q}: {results:?}"
             );
         }
-        let hit = &search("14 Main Street 01235", typing)[0];
+        let hit = &search("14 Main Street 01235", explicit)[0];
         assert_eq!(hit["postcode"], "01235");
         assert_eq!(hit["housenumber"], "14");
         assert_eq!(hit["unit"], "B");
@@ -123,7 +123,7 @@ fn house_matches_the_requested_postcode_and_number_components() {
             ("CL 7 12 34, Bogotá, CO", "12 34"),
             ("CL 7 1 234, Bogotá, CO", "1 234"),
         ] {
-            let results = search(q, typing);
+            let results = search(q, explicit);
             assert_eq!(results[0]["housenumber"], n, "{q}: {results:?}");
         }
     }

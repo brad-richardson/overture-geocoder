@@ -29,14 +29,23 @@ CASES = [
     ("/health", {200}, None, True),
     ("/v2/forward?q=amsterdam", {200}, "collection", False),
     ("/v2/forward", {400}, "invalid_request", False),
+    ("/v2/autocomplete?q=Amst", {200, 501}, "suggest", False),
+    ("/v2/autocomplete?q=Amst&bbox=4,51,6,53&types=locality&limit=10&debug=1", {200, 501}, "suggest", False),
+    ("/v2/search?q=Amst&autocomplete=true", {200, 501}, "suggest", False),
+    ("/v2/search?q=Amst&autocomplete=1", {200, 501}, "suggest", False),
+    ("/v2/autocomplete?q=Amst&autocomplete=false", {400}, "invalid_request", True),
+    ("/v2/autocomplete?q=Amst&limit=11", {400}, "invalid_request", True),
+    ("/v2/search?q=Amst&autocomplete=true&limit=11", {400}, "invalid_request", True),
+    ("/v2/autocomplete?q=Amst&layer=poi&layer=street", {400}, "invalid_request", True),
+    ("/v2/autocomplete?q=Amst&bbox=1,1,1,2", {400}, "invalid_request", True),
     ("/v2/search?q=amsterdam", {200}, "contract", False),
     ("/v2/search?q=amsterdam&limit=1&debug=1", {200}, "contract", False),
     ("/v2/search?q=Amsterdam&types=locality&bbox=4,51,6,53", {200}, "contract", False),
     ("/v2/search?q=Main&layer=street&bbox=4,51,6,53", {200}, "contract", False),
-    ("/v2/search?q=Main&bbox=1,1,1,2", {400}, "invalid_request", False),
+    ("/v2/search?q=Main&bbox=1,1,1,2", {400}, "invalid_request", True),
     ("/v2/search?q=Main&countrycode=NZ", {400}, "invalid_request", True),
-    ("/v2/search?q=Main&lat=10", {400}, "invalid_request", False),
-    ("/v2/search?q=Main&proximity=bad", {400}, "invalid_request", False),
+    ("/v2/search?q=Main&lat=10", {400}, "invalid_request", True),
+    ("/v2/search?q=Main&proximity=bad", {400}, "invalid_request", True),
     ("/v2/search", {400}, "invalid_request", True),
     ("/v2/search?q=Amsterdam&layer=poi&layer=street", {400}, "invalid_request", True),
     ("/v2/search?q=" + "a" * 201, {400}, "invalid_request", True),
@@ -74,6 +83,8 @@ def ask(url: str, method: str = "GET") -> tuple[int, bytes, HTTPMessage]:
 def wrong(status: int, body: bytes, headers: HTTPMessage, check: str | None) -> str | None:
     if headers.get("Access-Control-Allow-Origin") != "*":
         return "no browser access"
+    if check == "suggest" and status == 501:
+        check = "autocomplete_disabled"
     if status >= 400:
         if headers.get_content_type() != "application/json":
             return "wrong error content type"
@@ -94,10 +105,10 @@ def wrong(status: int, body: bytes, headers: HTTPMessage, check: str | None) -> 
         parsed = json.loads(body)
     except ValueError:
         return "the body is not JSON"
-    if check in ("collection", "contract"):
+    if check in ("collection", "contract", "suggest"):
         if parsed.get("type") != "FeatureCollection" or not isinstance(parsed.get("features"), list):
             return "not a FeatureCollection"
-        if check == "contract":
+        if check in ("contract", "suggest"):
             block = parsed.get("geocoding")
             if not isinstance(block, dict) or "version" not in block or "query" not in block:
                 return "no geocoding block with version and query"
@@ -105,8 +116,10 @@ def wrong(status: int, body: bytes, headers: HTTPMessage, check: str | None) -> 
                 return "header and result data versions disagree"
             if not block.get("licence") or not block.get("attribution"):
                 return "missing attribution"
-            if "text" in block["query"] and block.get("mode") not in ("suggest", "search"):
-                return "missing search mode"
+            if "text" in block["query"]:
+                mode = "suggest" if check == "suggest" else "search"
+                if block.get("mode") != mode or block["query"].get("autocomplete") != (mode == "suggest"):
+                    return f"expected {mode} mode"
             for feature in parsed["features"]:
                 inner = feature.get("properties", {}).get("geocoding")
                 if not isinstance(inner, dict) or "type" not in inner or "label" not in inner:
@@ -145,6 +158,7 @@ def main() -> int:
         ("POST", "/v2/reverse", 405),
         ("HEAD", "/v2/search", 400),
         ("OPTIONS", "/v2/search", 204),
+        ("OPTIONS", "/v2/autocomplete", 204),
         ("OPTIONS", "/v2/reverse", 204),
         ("OPTIONS", f"/v2/id/{NOBODY}", 204),
     ]

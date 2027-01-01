@@ -16,78 +16,32 @@ paths:
   /v2/search:
     get:
       operationId: search
-      summary: Suggest completions or search submitted text
+      summary: Search submitted text
       description: |
-        On indexes with selective suggestions, a prefix of a name or alias can match
-        divisions, major streets and selected POIs. Smaller divisions keep primary names only. Other layers can return
-        an empty list. Submit with autocomplete=false for a full search,
-        including house numbers. Omit all location hints for worldwide ranking.
-        Choose at most one soft preference from proximity, a lat/lon pair or viewbox.
-        A hard bbox can accompany a point preference and otherwise supplies its center.
-        An empty collection means no candidates were returned. Results are bounded
-        and may omit matching features.
+        Search the full index, including addresses and postcodes. The response reports
+        geocoding.mode=search by default. Use /v2/autocomplete while typing.
+        Omit location hints for worldwide ranking. Choose at most one soft preference
+        from proximity, a lat/lon pair or viewbox. A hard bbox can accompany a point
+        preference and otherwise supplies its center. Results are bounded and can be empty.
       parameters:
-        - name: q
-          in: query
-          required: true
-          description: Nonblank text with at most 24 normalized terms. Unspaced scripts may generate overlapping terms.
-          schema: {type: string, minLength: 1, maxLength: 200, pattern: '\S'}
-          example: Keizersgracht 109 Amsterdam
-        - name: autocomplete
-          in: query
-          description: Use false on submit. The server also accepts 1 and 0 for true and false.
-          schema: {type: boolean, default: true}
-          example: false
+        - $ref: '#/components/parameters/ForwardQ'
+        - $ref: '#/components/parameters/ForwardLayer'
+        - $ref: '#/components/parameters/ForwardTypes'
+        - $ref: '#/components/parameters/ForwardProximity'
+        - $ref: '#/components/parameters/ForwardLat'
+        - $ref: '#/components/parameters/ForwardLon'
+        - $ref: '#/components/parameters/ForwardViewbox'
+        - $ref: '#/components/parameters/Bbox'
         - name: limit
           in: query
           schema: {type: integer, minimum: 1, maximum: 40, default: 10}
-        - name: layer
+        - name: autocomplete
           in: query
-          description: Restrict layers. An address-only search excludes fallback streets.
-          style: form
-          explode: false
-          schema:
-            type: array
-            minItems: 1
-            items: {$ref: '#/components/schemas/Layer'}
-          example: [address, street]
-        - name: types
-          in: query
+          deprecated: true
           description: |
-            Filter division subtypes. Implies layer=division and rejects other layers.
-            The subtype appears in category. Both spellings of neighborhood are accepted.
-          style: form
-          explode: false
-          schema:
-            type: array
-            minItems: 1
-            items:
-              type: string
-              enum: [country, dependency, region, county, localadmin, locality, macrohood, neighborhood, neighbourhood, microhood]
-        - name: proximity
-          in: query
-          description: Prefer results near longitude,latitude.
-          style: form
-          explode: false
-          schema: {$ref: '#/components/schemas/Position'}
-          example: [4.89, 52.37]
-        - name: lat
-          in: query
-          description: Set together with lon as an alternative to proximity.
-          schema: {$ref: '#/components/schemas/Latitude'}
-        - name: lon
-          in: query
-          description: Set together with lat as an alternative to proximity.
-          schema: {$ref: '#/components/schemas/Longitude'}
-        - name: viewbox
-          in: query
-          description: |
-            Prefer results in a positive-area west,south,east,north box.
-            West greater than east crosses the antimeridian. Cannot combine with bbox.
-          style: form
-          explode: false
-          schema: {$ref: '#/components/schemas/Box'}
-        - $ref: '#/components/parameters/Bbox'
+            True or 1 aliases /v2/autocomplete, including its default limit of 5,
+            maximum of 10 and 501 response. False or 0 submits the query.
+          schema: {type: boolean, default: false}
       responses:
         '200':
           description: Ranked features. Inspect layer to distinguish a house from a street fallback.
@@ -124,6 +78,66 @@ paths:
                         match: strict
         '400': {$ref: '#/components/responses/Invalid'}
         '429': {$ref: '#/components/responses/Limited'}
+        '501': {$ref: '#/components/responses/AutocompleteDisabled'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /v2/autocomplete:
+    get:
+      operationId: autocomplete
+      summary: Suggest features while typing
+      description: |
+        Return geocoding.mode=suggest for prefixes of division names, major streets
+        and selected POIs. Smaller divisions keep primary names only. Common prefixes
+        use a limited list before filtering. Other layers can return no suggestions.
+        Always allow submission to /v2/search even with zero suggestions.
+        Omit location hints for worldwide ranking. Choose at most one soft preference
+        from proximity, a lat/lon pair or viewbox. A hard bbox can accompany a point
+        preference and otherwise supplies its center. Results are bounded and can be empty.
+      parameters:
+        - $ref: '#/components/parameters/ForwardQ'
+        - $ref: '#/components/parameters/ForwardLayer'
+        - $ref: '#/components/parameters/ForwardTypes'
+        - $ref: '#/components/parameters/ForwardProximity'
+        - $ref: '#/components/parameters/ForwardLat'
+        - $ref: '#/components/parameters/ForwardLon'
+        - $ref: '#/components/parameters/ForwardViewbox'
+        - $ref: '#/components/parameters/Bbox'
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 10, default: 5}
+      responses:
+        '200':
+          description: Selective prefix matches.
+          headers:
+            X-Data-Version: {$ref: '#/components/headers/DataVersion'}
+          content:
+            application/geo+json:
+              schema: {$ref: '#/components/schemas/Results'}
+              example:
+                type: FeatureCollection
+                geocoding:
+                  version: 0.1.0
+                  data_version: example-index
+                  attribution: © OpenStreetMap contributors, Overture Maps Foundation
+                  licence: https://docs.overturemaps.org/attribution/
+                  mode: suggest
+                  query: {text: Amst, autocomplete: true, limit: 5}
+                features:
+                  - type: Feature
+                    id: 10000000-0000-4000-8000-000000000000
+                    geometry: {type: Point, coordinates: [4.89, 52.37]}
+                    properties:
+                      geocoding:
+                        id: 10000000-0000-4000-8000-000000000000
+                        layer: division
+                        type: city
+                        category: locality
+                        name: Amsterdam
+                        label: Amsterdam, NL
+                        country_code: NL
+                        match: prefix
+        '400': {$ref: '#/components/responses/Invalid'}
+        '429': {$ref: '#/components/responses/Limited'}
+        '501': {$ref: '#/components/responses/AutocompleteDisabled'}
         '503': {$ref: '#/components/responses/Unavailable'}
   /v2/reverse:
     get:
@@ -257,6 +271,65 @@ paths:
         '503': {$ref: '#/components/responses/Unavailable'}
 components:
   parameters:
+    ForwardQ:
+      name: q
+      in: query
+      required: true
+      description: Nonblank text with at most 24 normalized terms. Unspaced scripts may generate overlapping terms.
+      schema: {type: string, minLength: 1, maxLength: 200, pattern: '\S'}
+      example: Keizersgracht 109 Amsterdam
+    ForwardLayer:
+      name: layer
+      in: query
+      description: Restrict layers. An address-only search excludes fallback streets.
+      style: form
+      explode: false
+      schema:
+        type: array
+        minItems: 1
+        items: {$ref: '#/components/schemas/Layer'}
+      example: [address, street]
+    ForwardTypes:
+      name: types
+      in: query
+      description: |
+        Filter division subtypes. Implies layer=division and rejects other layers.
+        The subtype appears in category. Both spellings of neighborhood are accepted.
+      style: form
+      explode: false
+      schema:
+        type: array
+        minItems: 1
+        items:
+          type: string
+          enum: [country, dependency, region, county, localadmin, locality, macrohood, neighborhood, neighbourhood, microhood]
+    ForwardProximity:
+      name: proximity
+      in: query
+      description: Prefer results near longitude,latitude.
+      style: form
+      explode: false
+      schema: {$ref: '#/components/schemas/Position'}
+      example: [4.89, 52.37]
+    ForwardLat:
+      name: lat
+      in: query
+      description: Set together with lon as an alternative to proximity.
+      schema: {$ref: '#/components/schemas/Latitude'}
+    ForwardLon:
+      name: lon
+      in: query
+      description: Set together with lat as an alternative to proximity.
+      schema: {$ref: '#/components/schemas/Longitude'}
+    ForwardViewbox:
+      name: viewbox
+      in: query
+      description: |
+        Prefer results in a positive-area west,south,east,north box.
+        West greater than east crosses the antimeridian. Cannot combine with bbox.
+      style: form
+      explode: false
+      schema: {$ref: '#/components/schemas/Box'}
     Bbox:
       name: bbox
       in: query
@@ -289,6 +362,12 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
           example: {error: rate_limited, message: Rate limit exceeded}
+    AutocompleteDisabled:
+      description: This index has no suggestions. Submitted search remains available.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          example: {error: autocomplete_disabled, message: this index has no suggestions}
     Disabled:
       description: Requested division or ID service is disabled.
       content:

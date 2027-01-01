@@ -42,14 +42,25 @@ def sample(path, count):
     return groups
 
 
-def check(url, layer, items, length):
+def check(url, layer, items, length, baseline=False, mixed_nearby=False):
+    endpoint = "/v2/search?autocomplete=true&" if baseline else "/v2/autocomplete?"
     hits, reads, sizes, rounds = 0, [], [], []
     for _, target, name, point in sorted(items):
-        query = urllib.parse.urlencode(dict(q=name[:length], layer=layer, proximity=point, limit=5, debug=1))
-        with urllib.request.urlopen(f"{url}/v2/search?{query}", timeout=30) as response:
+        params = dict(q=name[:length], limit=5, debug=1)
+        if mixed_nearby:
+            # Roughly two km along a meridian. Deterministic across builds.
+            lon, lat = map(float, point.split(","))
+            lat += 0.018 if lat <= 89.982 else -0.018
+            params["proximity"] = f"{lon},{lat}"
+        else:
+            params.update(layer=layer, proximity=point)
+        query = urllib.parse.urlencode(params)
+        with urllib.request.urlopen(url + endpoint + query, timeout=30) as response:
             body = json.load(response)
         hits += any(f.get("id") == target for f in body["features"])
         cost = body["debug"]
+        if not baseline and body["geocoding"].get("mode") != "suggest":
+            raise RuntimeError("expected selective suggestions")
         if body["geocoding"].get("mode") == "suggest" and cost["reads"] > 1:
             raise RuntimeError("suggestion used multiple reads")
         reads.append(cost["reads"])
@@ -64,6 +75,9 @@ if __name__ == "__main__":
     parser.add_argument("records", type=Path)
     parser.add_argument("url")
     parser.add_argument("--count", type=int, default=100)
+    parser.add_argument("--baseline", action="store_true", help="use the old shared search route on a pre-split server")
+    parser.add_argument("--mixed-nearby", action="store_true",
+                        help="mix layers and bias about 2 km from the target")
     args = parser.parse_args()
     if args.count < 1:
         parser.error("count must be positive")
@@ -72,5 +86,5 @@ if __name__ == "__main__":
         parser.error("no eligible records")
     for (layer, band), items in sorted(samples.items()):
         for length in (6, 10):
-            result = check(args.url.rstrip("/"), layer, items, length)
+            result = check(args.url.rstrip("/"), layer, items, length, args.baseline, args.mixed_nearby)
             print(layer, band, length, json.dumps(result), flush=True)

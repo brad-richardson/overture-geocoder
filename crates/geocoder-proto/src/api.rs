@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use serde_json::{json, Value};
 
-use crate::search::{Index, Query, Storage};
+use crate::search::{Hit, Index, Query, Storage};
 use crate::viewbox::Viewbox;
 
 /// What a request path asks for. The Worker and the local server both
@@ -22,6 +22,8 @@ pub enum Route<'a> {
     Forward,
     /// `/v2/search`: the contract's shape.
     Search,
+    /// `/v2/autocomplete`: selective prefix suggestions.
+    Autocomplete,
     /// `/v2/reverse`
     Reverse,
     /// `/v2/id/<id>`: what follows the prefix, not yet checked.
@@ -41,6 +43,7 @@ pub fn route(path: &str) -> Route<'_> {
         "/robots.txt" => Route::Robots,
         "/v2/forward" | "/proto/v2/forward" => Route::Forward,
         "/v2/search" => Route::Search,
+        "/v2/autocomplete" => Route::Autocomplete,
         "/v2/reverse" => Route::Reverse,
         "/diag" => Route::Diag,
         "/v1/search" | "/v1/reverse" | "/v1/health" => Route::V1(&path[3..]),
@@ -58,7 +61,20 @@ pub fn route(path: &str) -> Route<'_> {
 
 impl Route<'_> {
     pub fn is_contract(self) -> bool {
-        matches!(self, Self::Search | Self::Reverse | Self::Id(_))
+        matches!(
+            self,
+            Self::Search | Self::Autocomplete | Self::Reverse | Self::Id(_)
+        )
+    }
+
+    /// Keep the explicit old switch as an alias. Route it before opening
+    /// the large search tables, just like a direct autocomplete request.
+    pub fn suggestions(self, params: &HashMap<String, String>) -> bool {
+        self == Self::Autocomplete
+            || (self == Self::Search
+                && params
+                    .get("autocomplete")
+                    .is_some_and(|v| matches!(v.as_str(), "true" | "1")))
     }
 
     /// The browser comparison and V1 proxy belong to the trial deployment.
@@ -98,8 +114,8 @@ pub fn parameters<'a>(
     {
         return Err("debug must be 0 or 1");
     }
-    if route == Route::Search {
-        validate_text(params.get("q").ok_or("q is required")?)?;
+    if matches!(route, Route::Search | Route::Autocomplete) {
+        parse_query(route, &params)?;
     }
     Ok(params)
 }
@@ -166,20 +182,157 @@ pub async fn forward<S: Storage>(
     forward_as(index, params, None).await
 }
 
-/// `GET /v2/search`: the same search, answered in the contract's shape (as
-/// reverse and id lookup are). `data_version` names the index.
+/// Submitted search. The HTTP adapters dispatch the legacy suggestion
+/// flag earlier so it can share the same cache as the dedicated endpoint.
 pub async fn search_answer<S: Storage>(
     index: &Index<S>,
     params: &HashMap<String, String>,
     data_version: &str,
 ) -> (u16, Value, u64, u64) {
+    if Route::Search.suggestions(params) {
+        return autocomplete_answer(
+            index.storage(),
+            &crate::suggest::Cache::default(),
+            params,
+            data_version,
+        )
+        .await;
+    }
     forward_as(index, params, Some(data_version)).await
+}
+
+fn search_collection(
+    hits: &[Hit],
+    query: &Query<'_>,
+    params: &HashMap<String, String>,
+    data_version: &str,
+) -> Value {
+    let features = hits
+        .iter()
+        .map(|hit| {
+            let found = Found {
+                id: hit.id.clone(),
+                name: hit.name.clone(),
+                // A street standing in for an address is a street.
+                kind: if hit.category == "street" && hit.kind == "address" {
+                    "street".to_string()
+                } else {
+                    hit.kind.clone()
+                },
+                category: hit.category.clone(),
+                brand: hit.brand.clone(),
+                locality: hit.locality.clone(),
+                region: hit.region.clone(),
+                country: hit.country.clone(),
+                postcode: hit.postcode.clone(),
+                housenumber: hit.housenumber.clone(),
+                unit: hit.unit.clone(),
+                street: hit.street.clone(),
+                lat: hit.lat,
+                lon: hit.lon,
+                distance_m: hit.distance_km.unwrap_or(0.0) * 1000.0,
+            };
+            let mut one = feature(&found, hit.distance_km.is_some());
+            if hit.kind == "division" {
+                if let Some(extent) = Viewbox::parse(&hit.extra) {
+                    one["bbox"] = json!(extent.bounds());
+                }
+            }
+            one["properties"]["geocoding"]["match"] = json!(hit.match_kind);
+            one
+        })
+        .collect();
+    let mut asked =
+        json!({"text": query.text, "limit": query.limit, "autocomplete": query.autocomplete});
+    if let Some((lon, lat)) = query.proximity {
+        asked["lon"] = json!(lon);
+        asked["lat"] = json!(lat);
+    }
+    if let Some(viewbox) = query.viewbox {
+        asked["viewbox"] = json!(viewbox.bounds());
+    }
+    echo_filters(&mut asked, params, query.filters.bbox);
+    let mut body = collection(features, asked, data_version);
+    body["geocoding"]["mode"] = json!(if query.autocomplete {
+        "suggest"
+    } else {
+        "search"
+    });
+    body
+}
+
+/// Only the compact directory and the selected page are needed here.
+/// The adapters have already validated the route-specific parameter names.
+pub async fn autocomplete_answer<S: Storage>(
+    storage: &S,
+    cache: &crate::suggest::Cache,
+    params: &HashMap<String, String>,
+    data_version: &str,
+) -> (u16, Value, u64, u64) {
+    let route = if Route::Search.suggestions(params) {
+        Route::Search
+    } else {
+        Route::Autocomplete
+    };
+    let query = match parse_query(route, params) {
+        Ok(q) => q,
+        Err(message) => return error(400, "invalid_request", message),
+    };
+    let directory = match cache.load(storage).await {
+        Ok(Some(directory)) => directory,
+        Ok(None) => {
+            return error(
+                501,
+                "autocomplete_disabled",
+                "this index has no suggestions",
+            )
+        }
+        Err(_) => return error(503, "storage_unavailable", "cannot load suggestions"),
+    };
+    let key = crate::suggest::key(query.text);
+    let mut reads = 0;
+    let mut bytes = 0;
+    let mut breakdown = json!({});
+    let hits = if let Some((offset, len)) = directory
+        .find(&key)
+        .filter(|_| query.filters.allows_suggestions())
+    {
+        reads = 1;
+        bytes = len as u64;
+        breakdown["suggest"] = json!([reads, bytes]);
+        let page = storage.read("suggest.bin", offset, len).await;
+        match page
+            .as_ref()
+            .ok()
+            .filter(|p| p.len() == len)
+            .and_then(|p| crate::suggest::rank(p, &key, &query).ok())
+        {
+            Some(hits) => hits,
+            None => {
+                return (
+                    503,
+                    json!({"error":"storage_unavailable","message":"cannot read suggestions"}),
+                    reads,
+                    bytes,
+                )
+            }
+        }
+    } else {
+        Vec::new()
+    };
+    let mut body = search_collection(&hits, &query, params, data_version);
+    if params.get("debug").is_some_and(|v| v == "1") {
+        body["debug"] = json!({"reads":reads,"bytes":bytes,"rounds":reads,"storage":breakdown,
+            "pass_reads":[], "answered_by":"suggest"});
+    }
+    (200, body, reads, bytes)
 }
 
 /// Validate before letting the Worker apply any diagnostic cache controls.
 fn supported_parameters(route: Route<'_>, params: &HashMap<String, String>) -> bool {
     params.keys().all(|key| match route {
-        Route::Search => matches!(
+        Route::Search if key == "autocomplete" => true,
+        Route::Search | Route::Autocomplete => matches!(
             key.as_str(),
             "q" | "bbox"
                 | "layer"
@@ -189,7 +342,6 @@ fn supported_parameters(route: Route<'_>, params: &HashMap<String, String>) -> b
                 | "lat"
                 | "lon"
                 | "limit"
-                | "autocomplete"
                 | "debug"
         ),
         Route::Reverse => matches!(
@@ -201,72 +353,64 @@ fn supported_parameters(route: Route<'_>, params: &HashMap<String, String>) -> b
     })
 }
 
-async fn forward_as<S: Storage>(
-    index: &Index<S>,
-    params: &HashMap<String, String>,
-    contract: Option<&str>,
-) -> (u16, Value, u64, u64) {
-    let Some(text) = params.get("q") else {
-        return (
-            400,
-            json!({"error": "invalid_request", "message": "q is required"}),
-            0,
-            0,
-        );
-    };
-    // The contract route must never silently drop a filter or use a
-    // diagnostic ranking switch. The comparison route retains its knobs.
-    if contract.is_some() {
-        if let Err(message) = validate_text(text) {
-            return error(400, "invalid_request", message);
-        }
-        if !supported_parameters(Route::Search, params) {
-            return error(400, "invalid_request", "unsupported search parameter");
-        }
-        if params
-            .get("limit")
-            .is_some_and(|s| !matches!(s.parse::<usize>(), Ok(1..=40)))
-        {
-            return error(400, "invalid_request", "limit must be between 1 and 40");
+fn parse_query<'a>(
+    route: Route<'_>,
+    params: &'a HashMap<String, String>,
+) -> Result<Query<'a>, &'static str> {
+    let text = params.get("q").ok_or("q is required")?;
+    let diagnostic = route == Route::Forward;
+    let autocomplete = if diagnostic {
+        params
+            .get("autocomplete")
+            .is_none_or(|v| !matches!(v.as_str(), "false" | "0"))
+    } else {
+        validate_text(text)?;
+        if !supported_parameters(route, params) {
+            return Err("unsupported search parameter");
         }
         if params
             .get("autocomplete")
             .is_some_and(|s| !matches!(s.as_str(), "true" | "false" | "1" | "0"))
         {
-            return error(
-                400,
-                "invalid_request",
-                "autocomplete must be true, false, 1 or 0",
-            );
+            return Err("autocomplete must be true, false, 1 or 0");
         }
-    }
-    let bbox = match bounds(params) {
-        Ok(value) => value,
-        Err(message) => return error(400, "invalid_request", message),
+        route.suggestions(params)
     };
+    let limit = match (diagnostic, autocomplete, params.get("limit")) {
+        (true, _, raw) => raw
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(10usize)
+            .clamp(1, 50),
+        (false, true, None) => 5,
+        (false, false, None) => 10,
+        (false, true, Some(s)) => s
+            .parse()
+            .ok()
+            .filter(|n| (1..=10).contains(n))
+            .ok_or("limit must be between 1 and 10")?,
+        (false, false, Some(s)) => s
+            .parse()
+            .ok()
+            .filter(|n| (1..=40).contains(n))
+            .ok_or("limit must be between 1 and 40")?,
+    };
+    let bbox = bounds(params)?;
     if bbox.is_some() && params.contains_key("viewbox") {
-        return error(
-            400,
-            "invalid_request",
-            "choose a hard bbox or a soft viewbox",
-        );
+        return Err("choose a hard bbox or a soft viewbox");
     }
-    let filters = match crate::filters::Filters::parse(
+    let filters = crate::filters::Filters::parse(
         params.get("layer").map(String::as_str),
         params.get("types").map(String::as_str),
         bbox,
-    ) {
-        Ok(filters) => filters,
-        Err(message) => return error(400, "invalid_request", message),
-    };
+    )?;
     let viewbox = match params.get("viewbox") {
         None => None,
         Some(_) if params.contains_key("proximity") => {
-            return error(400, "invalid_request", "use either viewbox or proximity");
+            return Err("use either viewbox or proximity");
         }
         Some(raw) => {
             let Some(bounds) = Viewbox::parse(raw) else {
-                return error(400, "invalid_request", "viewbox must be west,south,east,north with valid coordinates and positive area");
+                return Err("viewbox must be west,south,east,north with valid coordinates and positive area");
             };
             Some(bounds)
         }
@@ -284,27 +428,15 @@ async fn forward_as<S: Storage>(
         (None, None, None) => None,
         (None, None, Some(raw)) => match raw.split_once(',').and_then(|(x, y)| pair(x, y)) {
             Some(point) => Some(point),
-            None => {
-                return error(
-                    400,
-                    "invalid_request",
-                    "proximity must be longitude,latitude",
-                )
-            }
+            None => return Err("proximity must be longitude,latitude"),
         },
         (Some(lon), Some(lat), None) if viewbox.is_none() => match pair(lon, lat) {
             Some(point) => Some(point),
-            None => return error(400, "invalid_request", "invalid longitude or latitude"),
+            None => return Err("invalid longitude or latitude"),
         },
-        _ => {
-            return error(
-                400,
-                "invalid_request",
-                "use a lat/lon pair, proximity or viewbox",
-            )
-        }
+        _ => return Err("use a lat/lon pair, proximity or viewbox"),
     };
-    let query = Query {
+    Ok(Query {
         text,
         proximity: viewbox
             .map(Viewbox::center)
@@ -312,14 +444,24 @@ async fn forward_as<S: Storage>(
             .or_else(|| bbox.map(Viewbox::center)),
         filters,
         viewbox,
-        autocomplete: params
-            .get("autocomplete")
-            .is_none_or(|value| !matches!(value.as_str(), "false" | "0")),
-        limit: params
-            .get("limit")
-            .and_then(|value| value.parse().ok())
-            .unwrap_or(10usize)
-            .clamp(1, if contract.is_some() { 40 } else { 50 }),
+        autocomplete,
+        limit,
+    })
+}
+
+async fn forward_as<S: Storage>(
+    index: &Index<S>,
+    params: &HashMap<String, String>,
+    contract: Option<&str>,
+) -> (u16, Value, u64, u64) {
+    let route = if contract.is_some() {
+        Route::Search
+    } else {
+        Route::Forward
+    };
+    let query = match parse_query(route, params) {
+        Ok(q) => q,
+        Err(message) => return error(400, "invalid_request", message),
     };
     // `ahead=N`: read the records of the first N finalists in one round, in
     // the passes after the strict one; `ahead_strict=1`: in the strict pass too.
@@ -431,53 +573,7 @@ async fn forward_as<S: Storage>(
         "search"
     };
     if let Some(data_version) = contract {
-        let features = hits
-            .iter()
-            .map(|hit| {
-                let found = Found {
-                    id: hit.id.clone(),
-                    name: hit.name.clone(),
-                    // A street standing in for an address is a street.
-                    kind: if hit.category == "street" && hit.kind == "address" {
-                        "street".to_string()
-                    } else {
-                        hit.kind.clone()
-                    },
-                    category: hit.category.clone(),
-                    brand: hit.brand.clone(),
-                    locality: hit.locality.clone(),
-                    region: hit.region.clone(),
-                    country: hit.country.clone(),
-                    postcode: hit.postcode.clone(),
-                    housenumber: hit.housenumber.clone(),
-                    unit: hit.unit.clone(),
-                    street: hit.street.clone(),
-                    lat: hit.lat,
-                    lon: hit.lon,
-                    distance_m: hit.distance_km.unwrap_or(0.0) * 1000.0,
-                };
-                let mut one = feature(&found, hit.distance_km.is_some());
-                if hit.kind == "division" {
-                    if let Some(extent) = Viewbox::parse(&hit.extra) {
-                        one["bbox"] = json!(extent.bounds());
-                    }
-                }
-                one["properties"]["geocoding"]["match"] = json!(hit.match_kind);
-                one
-            })
-            .collect();
-        let mut asked =
-            json!({"text": text, "limit": query.limit, "autocomplete": query.autocomplete});
-        if let Some((lon, lat)) = query.proximity {
-            asked["lon"] = json!(lon);
-            asked["lat"] = json!(lat);
-        }
-        if let Some(viewbox) = viewbox {
-            asked["viewbox"] = json!(viewbox.bounds());
-        }
-        echo_filters(&mut asked, params, bbox);
-        let mut body = collection(features, asked, data_version);
-        body["geocoding"]["mode"] = json!(if tiered { "suggest" } else { "search" });
+        let mut body = search_collection(&hits, &query, params, data_version);
         if params.get("debug").is_some_and(|value| value == "1") {
             body["debug"] = json!({"reads": reads, "bytes": bytes, "rounds": rounds,
                 "storage": breakdown, "pass_reads": index.pass_reads(),
@@ -1046,7 +1142,12 @@ mod tests {
             assert!(!route(path).enabled(false));
             assert!(route(path).enabled(true));
         }
-        for path in ["/v2/search", "/v2/reverse", "/v2/id/abc"] {
+        for path in [
+            "/v2/autocomplete",
+            "/v2/search",
+            "/v2/reverse",
+            "/v2/id/abc",
+        ] {
             assert!(route(path).enabled(false));
         }
         let query = ("q".into(), "Boston".into());
@@ -1076,6 +1177,7 @@ mod tests {
 
     #[test]
     fn every_route_of_the_contract_is_known() {
+        assert_eq!(route("/v2/autocomplete"), Route::Autocomplete);
         assert_eq!(route("/v2/search"), Route::Search);
         assert_eq!(route("/v2/forward"), Route::Forward);
         assert_eq!(route("/proto/v2/forward"), Route::Forward);

@@ -73,7 +73,7 @@
     <button class="go" type="submit">Search</button>
   </form>
 
-  <label class="switch"><input type="checkbox" id="typeahead" checked> Finish the last word for me in v2 (typeahead), and ask as I type.</label>
+  <label class="switch"><input type="checkbox" id="typeahead" checked> Suggest divisions, major roads and selected places while typing. Submit for full search.</label>
 
   <h2>v2 finds what v1 cannot</h2>
   <div class="chips" id="more"></div>
@@ -99,7 +99,7 @@
     Times are measured in your browser, from sending the question to having the answer.
     Nothing you type is stored by this page; it is sent only to the two geocoders.<br>
     v1: <code>/v1/search?q=…</code><br>
-    v2: <code>https://geocoder-v2.bradr.dev/v2/forward?q=…</code>
+    v2: <code>/v2/autocomplete?q=…</code> and <code>/v2/search?q=…</code>
   </footer>
 </main>
 <script>
@@ -156,8 +156,7 @@
   }
 
   // As you type: a keystroke waits a moment (DEBOUNCE_MS) before it asks, and
-  // asking aborts the question before it, so the server stops working on text
-  // nobody is waiting for. An answer that comes late never replaces a newer
+  // asking aborts the previous browser request. A late response cannot replace a newer
   // one ("mine !== turn"). "?cancel=0" on the page's address sends every
   // keystroke and aborts nothing, to measure the difference; "?trace=name"
   // names each request (rid) so the server can say what became of it.
@@ -179,6 +178,7 @@
       if (record) Object.assign(record, { ms, status: response.status, reads: Number(response.headers.get("X-Storage-Reads")), memory: Number(response.headers.get("X-Memory-Mb")), shown: mine === turn });
       if (mine !== turn) return;
       if (response.status === 429) return show(side, null, ms, "Too many questions in a minute. Wait a little and try again.");
+      if (response.status === 501 && url.startsWith("/v2/autocomplete")) return show(side, null, ms, "Suggestions unavailable on this index. Submit to search.");
       if (!body) return show(side, null, ms, "It answered with an error (" + response.status + ").");
       const inside = response.headers.get("X-Query-Ms");
       const waking = response.headers.get("X-Cold") === "1" ? Number(response.headers.get("X-Tables-Ms")) : 0;
@@ -191,19 +191,29 @@
     }
   }
 
-  function askV2(text, mine) {
+  function askV2(text, mine, typing = false) {
     if (CANCEL && asking) asking.abort();
     asking = new AbortController();
-    const typeahead = document.getElementById("typeahead").checked;
+    const typeahead = typing && document.getElementById("typeahead").checked;
     const note = { text: text.length, at: performance.now() };
     let more = CANCEL ? "" : "&cancel=0";
     if (LABEL) { note.rid = LABEL + "-" + (++count); more += "&rid=" + note.rid; }
     sent.push(note);
-    ask("v2", "/v2/forward?limit=5&autocomplete=" + typeahead + more + "&q=" + encodeURIComponent(text), (body) => (body.features || []).map((f) => ({
-      name: f.properties.name, kind: f.properties.feature_type,
-      where: [f.properties.locality, f.properties.region, f.properties.country].filter(Boolean).join(" · "),
-      lat: f.geometry && f.geometry.coordinates[1], lon: f.geometry && f.geometry.coordinates[0],
-    })), mine, asking.signal, note);
+    // The explicit tracing harness still uses the tuning route.
+    const path = more ? "/v2/forward?autocomplete=" + typeahead + more + "&" :
+      (typeahead ? "/v2/autocomplete?" : "/v2/search?");
+    ask("v2", path + "limit=5&q=" + encodeURIComponent(text), (body) => (body.features || []).map((f) => {
+      const g = f.properties.geocoding;
+      const where = g ? [g.city, g.state_code, g.country_code] :
+        [f.properties.locality, f.properties.region, f.properties.country];
+      return {
+        name: g ? g.name : f.properties.name,
+        kind: g ? g.type : f.properties.feature_type,
+        where: where.filter(Boolean).join(" · "),
+        lat: f.geometry && f.geometry.coordinates[1],
+        lon: f.geometry && f.geometry.coordinates[0],
+      };
+    }), mine, asking.signal, note);
   }
 
   // Typing asks v2 only (v1 is asked when the form is sent: it allows 60
@@ -211,11 +221,18 @@
   input.addEventListener("input", () => {
     clearTimeout(waiting);
     const text = input.value.trim();
-    if (text.length < 2) return;
-    waiting = setTimeout(() => askV2(text, ++turn), DEBOUNCE_MS);
+    const mine = ++turn;
+    show("v1", null, null, "");
+    if (text.length < 2 || !document.getElementById("typeahead").checked) {
+      if (CANCEL && asking) asking.abort();
+      show("v2", null, null, "");
+      return;
+    }
+    waiting = setTimeout(() => askV2(text, mine, true), DEBOUNCE_MS);
   });
 
   function run() {
+    clearTimeout(waiting);
     const text = input.value.trim();
     if (!text) return;
     const mine = ++turn;
@@ -225,11 +242,10 @@
     ask("v1", "/v1/search?limit=5&q=" + q, (body) => (body.results || []).map((r) => ({
       name: r.name, kind: r.type, where: [r.region, r.country].filter(Boolean).join(" · "), lat: r.lat, lon: r.lon,
     })), mine);
-    clearTimeout(waiting);
     askV2(text, mine);
   }
 
-  document.getElementById("typeahead").addEventListener("change", run);
+  document.getElementById("typeahead").addEventListener("change", () => input.dispatchEvent(new Event("input")));
   document.getElementById("ask").addEventListener("submit", (event) => { event.preventDefault(); input.blur(); run(); });
   const start = new URLSearchParams(location.hash.slice(1)).get("q");
   if (start) { input.value = start; run(); }
