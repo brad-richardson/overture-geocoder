@@ -26,6 +26,25 @@ import time
 import duckdb
 
 
+CLEAN = "regexp_replace(trim({}), '[\\t\\n\\r]+', ' ', 'g')"
+
+
+def locality_columns() -> tuple[str, str]:
+    # Some US sources supply only a state code, e.g. [AZ], and put
+    # Parker in postal_city. Grouping all of Arizona as one city both
+    # conflates streets and prevents matching the written address.
+    state_only = """country = 'US' AND len(address_levels) = 1
+                    AND regexp_full_match(trim(address_levels[1].value), '[A-Z]{2}')
+                    AND trim(postal_city) <> ''"""
+    region = f"""CASE WHEN len(address_levels) >= 2 OR ({state_only})
+                        THEN coalesce({CLEAN.format("address_levels[1].value")}, '')
+                        ELSE '' END"""
+    city = f"""coalesce(CASE WHEN {state_only} THEN {CLEAN.format("postal_city")}
+                             ELSE {CLEAN.format("address_levels[-1].value")} END,
+                        {CLEAN.format("postal_city")}, '')"""
+    return region, city
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--source", required=True, help="glob of address parquet files")
@@ -46,10 +65,7 @@ def main() -> None:
     con.execute(f"SET threads = {args.threads}")
     con.execute(f"SET temp_directory = '{args.temp}'")
     con.execute("SET preserve_insertion_order = false")
-    clean = "regexp_replace(trim({}), '[\\t\\n\\r]+', ' ', 'g')"
-    region = f"""CASE WHEN len(address_levels) >= 2
-                        THEN coalesce({clean.format("address_levels[1].value")}, '')
-                        ELSE '' END"""
+    region, city = locality_columns()
     kept = "street IS NOT NULL AND number IS NOT NULL AND trim(street) <> '' AND trim(number) <> ''"
     if args.all_points:
         kept = "TRUE"
@@ -79,12 +95,11 @@ def main() -> None:
                 COPY (
                     SELECT country,
                            {region} AS region,
-                           coalesce({clean.format("address_levels[len(address_levels)].value")},
-                                    {clean.format("postal_city")}, '') AS city,
-                           coalesce({clean.format("postcode")}, '') AS postcode,
-                           {clean.format("street")} AS street,
-                           {clean.format("number")} AS number,
-                           coalesce({clean.format("unit")}, '') AS unit,
+                           {city} AS city,
+                           coalesce({CLEAN.format("postcode")}, '') AS postcode,
+                           {CLEAN.format("street")} AS street,
+                           {CLEAN.format("number")} AS number,
+                           coalesce({CLEAN.format("unit")}, '') AS unit,
                            round(st_x(geometry), 7) AS lon,
                            round(st_y(geometry), 7) AS lat,
                            id
