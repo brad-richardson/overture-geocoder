@@ -10,7 +10,7 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-worker = "0.7"
+worker = "0.9"
 geocoder-proto = { path = "../geocoder-proto" }
 serde_json = { workspace = true }
 futures-util = { version = "0.3", default-features = false, features = ["std", "channel"] }
