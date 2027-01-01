@@ -26,6 +26,7 @@ if [[ $# == 3 && $2 == --world ]]; then
   for tool in proto-numbers proto-join proto-build proto-names geocoder-local; do
     test -x "crates/target/release/$tool" || { echo "missing release binary $tool" >&2; exit 1; }
   done
+  if [[ ${WITH_SUGGEST:-0} == 1 ]]; then test -x crates/target/release/proto-suggest; fi
   if [[ ${WITH_REVERSE:-0} == 1 ]]; then test -x crates/target/release/proto-reverse; fi
   "$python" -c 'import duckdb, requests; duckdb.execute("INSTALL spatial; LOAD spatial")'
 
@@ -127,6 +128,7 @@ mv "$work/numbers.bin" "$work/index/numbers.bin"
 # holding --build-only.
 if [ "${AFTER_BUILD:-1}" = 1 ]; then
   stage names "$bin/proto-names" "$work/index"
+  if [[ ${WITH_SUGGEST:-0} == 1 ]]; then stage suggest "$bin/proto-suggest" "$work/index"; fi
   stage reverse "$bin/proto-reverse" "$work/index"
 fi
 echo "== index"

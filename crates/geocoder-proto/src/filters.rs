@@ -82,6 +82,10 @@ impl Filters {
         })
     }
 
+    pub(crate) fn allows_suggestions(self) -> bool {
+        self.layers & (DIVISION | STREET | POI) != 0
+    }
+
     pub(crate) fn divisions(self) -> bool {
         self.layers & DIVISION != 0
     }

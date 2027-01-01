@@ -15,7 +15,8 @@ use futures_util::future::{join_all, select, Either, FutureExt, LocalBoxFuture, 
 use futures_util::StreamExt;
 
 use geocoder_proto::api::{
-    forward, id_answer, plausible_id, reverse_answer, route as path_route, search_answer, Route,
+    forward, id_answer, parameters, plausible_id, response_headers, reverse_answer,
+    route as path_route, search_answer, Route,
 };
 use geocoder_proto::reverse::ReverseTables;
 use geocoder_proto::search::{Index, Storage, Tables};
@@ -1021,11 +1022,20 @@ async fn diag(storage: &R2Storage, params: &HashMap<String, String>) -> serde_js
 }
 
 fn json(status: u16, body: &serde_json::Value) -> Result<Response> {
-    let mut response = Response::ok(body.to_string())?.with_status(status);
-    response
-        .headers_mut()
-        .set("Content-Type", "application/geo+json; charset=utf-8")?;
+    let mut response = if status == 204 {
+        Response::empty()?
+    } else {
+        Response::ok(body.to_string())?
+    }
+    .with_status(status);
+    for (name, value) in response_headers(status, body) {
+        response.headers_mut().set(name, value)?;
+    }
     Ok(response)
+}
+
+fn error(status: u16, code: &str, message: &str) -> Result<Response> {
+    json(status, &serde_json::json!({"error":code,"message":message}))
 }
 
 /// Only load reverse files for reverse requests or a verified V1 pair.
@@ -1049,20 +1059,54 @@ async fn reverse_tables(
 #[event(fetch)]
 async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
     console_error_panic_hook::set_once();
-    let started = Date::now().as_millis();
-    if !matches!(req.method(), Method::Get | Method::Head) {
-        return Response::error("Method not allowed", 405);
+    let head = req.method() == Method::Head;
+    // Keep runtime failures in the same CORS and JSON envelope. Never
+    // stringify a platform exception here, since it may include the URL.
+    let response = match serve(req, env, ctx).await {
+        Ok(response) => response,
+        Err(_) => error(
+            503,
+            "service_unavailable",
+            "service temporarily unavailable",
+        )?,
+    };
+    if head {
+        Ok(response.into_parts().0.empty())
+    } else {
+        Ok(response)
     }
+}
+
+async fn serve(req: Request, env: Env, ctx: Context) -> Result<Response> {
+    let started = Date::now().as_millis();
     let url = req.url()?;
+    let wanted = path_route(url.path());
+    let diagnostics = env
+        .var("PROTOTYPE_DIAGNOSTICS")
+        .is_ok_and(|v| v.to_string() == "1");
+    if !wanted.enabled(diagnostics) {
+        return error(404, "not_found", "unknown route");
+    }
+    match req.method() {
+        Method::Options if wanted.is_contract() => return json(204, &serde_json::Value::Null),
+        Method::Get | Method::Head => {}
+        _ => return error(405, "method_not_allowed", "use GET or HEAD"),
+    }
     let prefix = env.var("INDEX_PREFIX")?.to_string();
     match url.path() {
         "/health" => {
+            if !diagnostics {
+                return json(
+                    200,
+                    &serde_json::json!({"status":"ok","engine":"proto","index":prefix}),
+                );
+            }
             return json(
                 200,
                 &serde_json::json!({"status": "ok", "engine": "proto", "index": prefix,
                     "lookup_object_bound": env.durable_object("LOOKUP").is_ok(),
                     "note": "each /v2/forward answer says how it was served: metadata.answered_by, and the X-Lookup header (fell_back counts reads sent to R2 because the lookup object did not answer)"}),
-            )
+            );
         }
         // One plain page that asks v1 and v2 the same question from the
         // browser. Kept out of search engines; it stores and logs nothing.
@@ -1088,29 +1132,26 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
         }
         _ => {}
     }
-    // Which paths exist is decided by the shared `route` (tested there, and
-    // used by the local server too). v1's part is a rehearsal of v1 and v2
-    // under one hostname: passed through, read only, to the live v1 (below,
-    // after the rate limit).
-    let wanted = path_route(url.path());
-    if wanted == Route::NotFound {
-        return Response::error("Not found", 404);
-    }
     let ip = req
         .headers()
         .get("CF-Connecting-IP")
         .ok()
         .flatten()
         .unwrap_or_else(|| "unknown".to_string());
-    if let Ok(limiter) = env.rate_limiter("RATE_LIMITER") {
-        if let Ok(outcome) = limiter.limit(ip).await {
-            if !outcome.success {
-                let mut response = Response::error("Rate limit exceeded", 429)?;
-                response.headers_mut().set("Retry-After", "60")?;
-                return Ok(response);
-            }
-        }
+    // Fail closed on the public Worker if its configured rate limiter is
+    // unavailable. Local diagnostic deployments can run without a binding.
+    let limited = match env.rate_limiter("RATE_LIMITER") {
+        Ok(limiter) => limiter.limit(ip).await.map(|outcome| !outcome.success),
+        Err(_) if diagnostics => Ok(false),
+        Err(e) => Err(e),
+    };
+    if limited? {
+        return error(429, "rate_limited", "rate limit exceeded");
     }
+    let params = match parameters(wanted, url.query_pairs(), diagnostics) {
+        Ok(params) => params,
+        Err(message) => return error(400, "invalid_request", message),
+    };
     if matches!(wanted, Route::Id(id) if !plausible_id(id)) {
         return json(
             400,
@@ -1123,7 +1164,7 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
         .unwrap_or_default();
     let origin = origin.trim_end_matches('/');
     if origin.is_empty() && matches!(wanted, Route::V1(_) | Route::Id(_)) {
-        return json(501, &serde_json::json!({"error":"id_index_disabled"}));
+        return error(501, "id_index_disabled", "no V1 service configured");
     }
     if let Route::V1(rest) = wanted {
         let mut target = format!("{origin}{rest}");
@@ -1150,16 +1191,6 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
         headers.set("Access-Control-Allow-Origin", "*")?;
         return Ok(response);
     }
-    let params: HashMap<String, String> = url
-        .query_pairs()
-        .map(|(key, value)| (key.into_owned(), value.into_owned()))
-        .collect();
-    if !geocoder_proto::api::supported_parameters(wanted, &params) {
-        return json(
-            400,
-            &serde_json::json!({"error":"invalid_request", "message":"unsupported parameter"}),
-        );
-    }
     if wanted == Route::Reverse && params.get("layer").is_some_and(|l| l == "division") {
         let (status, body, _, _) =
             geocoder_proto::api::division_answer(&params, origin, |target| async move {
@@ -1177,12 +1208,7 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
                 Ok((status, value))
             })
             .await;
-        let mut response = json(status, &body)?;
-        response.headers_mut().set("Cache-Control", "no-store")?;
-        if let Some(version) = body["geocoding"]["data_version"].as_str() {
-            response.headers_mut().set("X-Data-Version", version)?;
-        }
-        return Ok(response);
+        return json(status, &body);
     }
     let host = url.host_str().map(str::to_string);
     // One lookup object per index version, named by it: a new index never
@@ -1259,10 +1285,13 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
             },
             // v1's id index, asked through v1's public route; v1 is only read.
             Some(id) => {
-                let mut upstream =
+                let Ok(mut upstream) =
                     worker::Fetch::Url(worker::Url::parse(&format!("{origin}/id/{id}"))?)
                         .send()
-                        .await?;
+                        .await
+                else {
+                    return error(502, "id_index_unavailable", "ID index unavailable");
+                };
                 match upstream.status_code() {
                     200 => match upstream.json::<serde_json::Value>().await {
                         Ok(v1) => {
@@ -1294,7 +1323,7 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
                         }
                         Err(_) => (
                             502,
-                            serde_json::json!({"error": "id_index_unreadable"}),
+                            serde_json::json!({"error": "id_index_unreadable", "message": "invalid ID index response"}),
                             0,
                             0,
                         ),
@@ -1305,6 +1334,7 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
                         0,
                         0,
                     ),
+                    429 => return error(429, "rate_limited", "ID index rate limited"),
                     other => (
                         502,
                         serde_json::json!({"error": "id_index_unavailable",
@@ -1323,8 +1353,7 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
             "X-Query-Ms",
             &Date::now().as_millis().saturating_sub(started).to_string(),
         )?;
-        headers.set("X-Data-Version", version)?;
-        headers.set("Cache-Control", "no-store")?;
+
         return Ok(response);
     }
     // The client's own name for this request (letters, digits, "-"), kept
@@ -1423,9 +1452,9 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
             )?;
             let headers = response.headers_mut();
             headers.set("X-Unavailable", "index-tables")?;
-            headers.set("X-Memory-Mb", &memory_mb().to_string())?;
-            headers.set("Retry-After", "1")?;
-            headers.set("Cache-Control", "no-store")?;
+            if diagnostics {
+                headers.set("X-Memory-Mb", &memory_mb().to_string())?;
+            }
             return Ok(response);
         }
     };
@@ -1487,7 +1516,29 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
     ctx.wait_until(search);
     let ((status, body, reads, bytes), index) = answer.await;
     let finished = Date::now().as_millis();
-    let wire = &index.storage().net.wire;
+    let storage = &index.storage().net;
+    let writes = std::mem::take(&mut *storage.edge_writes.borrow_mut());
+    if !writes.is_empty() {
+        ctx.wait_until(async move {
+            geocoder_proto::search::join_all(writes).await;
+        });
+    }
+    let late: Vec<LateCall> = LOOKUP_LATE.with(|calls| std::mem::take(&mut *calls.borrow_mut()));
+    if !late.is_empty() {
+        ctx.wait_until(async move {
+            geocoder_proto::search::join_all(late).await;
+        });
+    }
+    let mut response = json(status, &body)?;
+    let headers = response.headers_mut();
+    headers.set("X-Storage-Reads", &reads.to_string())?;
+    headers.set("X-Storage-Bytes", &bytes.to_string())?;
+    headers.set("X-Query-Ms", &(finished - loaded).to_string())?;
+    headers.set("X-Tables-Ms", &(loaded - started).to_string())?;
+    if !diagnostics {
+        return Ok(response);
+    }
+    let wire = &storage.wire;
     // Requests sent while the tables loaded are not the query's.
     let query_began = loaded.saturating_sub(wire.began);
     let sent = wire.sent.borrow();
@@ -1521,24 +1572,19 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
         wire.duplicate_wins.get(),
         wire.merged.get()
     );
-    let mut response = json(status, &body)?;
-    let headers = response.headers_mut();
-    headers.set("X-Storage-Reads", &reads.to_string())?;
-    headers.set("X-Storage-Bytes", &bytes.to_string())?;
-    headers.set("X-Query-Ms", &(finished - loaded).to_string())?;
-    headers.set("X-Tables-Ms", &(loaded - started).to_string())?;
     headers.set("X-Read-Ms", &read_ms.join(","))?;
     headers.set("X-Read-Log", &log.join(","))?;
     headers.set("X-Wire", &wire_summary)?;
     headers.set(
         "X-Answered-By",
-        if index.name_answer() {
+        if body["geocoding"]["mode"] == "suggest" || body["metadata"]["answered_by"] == "suggest" {
+            "suggest"
+        } else if index.name_answer() {
             "name-table"
         } else {
             "search"
         },
     )?;
-    let storage = &index.storage().net;
     headers.set(
         "X-Lookup",
         &format!(
@@ -1560,23 +1606,10 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
             storage.edge_ms.get()
         ),
     )?;
-    let writes = std::mem::take(&mut *storage.edge_writes.borrow_mut());
-    if !writes.is_empty() {
-        ctx.wait_until(async move {
-            geocoder_proto::search::join_all(writes).await;
-        });
-    }
-    let late: Vec<LateCall> = LOOKUP_LATE.with(|calls| std::mem::take(&mut *calls.borrow_mut()));
-    if !late.is_empty() {
-        ctx.wait_until(async move {
-            geocoder_proto::search::join_all(late).await;
-        });
-    }
     headers.set("X-Cache-Hits", &index.storage().cached.get().to_string())?;
     headers.set("X-Cold", if cold { "1" } else { "0" })?;
     headers.set("X-Memory-Mb", &memory_mb().to_string())?;
     headers.set("X-Load-Retries", &LOAD_RETRIES.with(Cell::get).to_string())?;
     headers.set("X-Load-Waited-Ms", &waited.to_string())?;
-    headers.set("Cache-Control", "no-store")?;
     Ok(response)
 }

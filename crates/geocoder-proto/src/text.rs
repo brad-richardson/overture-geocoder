@@ -207,7 +207,7 @@ fn tokens_for(value: &str, side: Side) -> Vec<String> {
     tokens_with(value, side, one_form())
 }
 
-fn tokens_with(value: &str, side: Side, one_form: bool) -> Vec<String> {
+fn folded_text(value: &str, side: Side, one_form: bool) -> String {
     let mut folded = String::with_capacity(value.len());
     for character in value.nfkd().flat_map(char::to_lowercase) {
         if is_combining_mark(character) || matches!(character, '\'' | '\u{2019}' | '\u{02BC}') {
@@ -223,6 +223,21 @@ fn tokens_with(value: &str, side: Side, one_form: bool) -> Vec<String> {
         }
         fold_letter(character, &mut folded);
     }
+    folded
+}
+
+/// Preserve literal word beginnings (including partial unspaced names).
+/// Expanding an abbreviation while typing would turn "St" into a complete word.
+pub(crate) fn prefix_key(value: &str) -> String {
+    folded_text(value, Side::Query, false)
+        .split(|ch: char| !ch.is_alphanumeric())
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn tokens_with(value: &str, side: Side, one_form: bool) -> Vec<String> {
+    let folded = folded_text(value, side, one_form);
     // First pass: words and unspaced runs, in order.
     enum Piece {
         Word(String),

@@ -407,6 +407,7 @@ pub struct Tables {
     pointer_rows: u64,
     /// First key of each page of `names.bin`. Empty when the index has none.
     name_index: Vec<u64>,
+    suggestions: Option<crate::suggest::Directory>,
 }
 
 const BLOOM_PROBES: u64 = 5;
@@ -432,6 +433,10 @@ impl Tables {
             ),
             ("pointer index", self.pointer_index.len() * 4),
             ("name index", self.name_index.len() * 8),
+            (
+                "suggestion index",
+                self.suggestions.as_ref().map_or(0, |d| d.bytes()),
+            ),
         ]
     }
 
@@ -488,6 +493,9 @@ pub struct Index<S> {
     /// Dictionary blocks read for the current query.
     dict_cache:
         RefCell<HashMap<usize, Once<Rc<Vec<(String, TermLayout, Option<Rc<Vec<Entry>>>)>>>>>,
+    // The same token can occur in several readings and both typo passes.
+    // Share in-flight reads as well as finished results, including misses.
+    neighbours: RefCell<HashMap<String, Once<Rc<Vec<Neighbour>>>>>,
     area_cache: RefCell<HashMap<String, Vec<Area>>>,
     area_rows: RefCell<HashMap<u64, Once<Rc<Vec<AreaRow>>>>>,
     /// House-number blocks read for the current query, by offset, and the
@@ -622,7 +630,7 @@ fn corroborate(hits: &mut [Hit], text: &str) {
     }
 }
 
-fn haversine_km(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
+pub(crate) fn haversine_km(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
     let (p1, p2) = (lat1.to_radians(), lat2.to_radians());
     let a = ((p2 - p1) / 2.0).sin().powi(2)
         + p1.cos() * p2.cos() * ((lon2 - lon1).to_radians() / 2.0).sin().powi(2);
@@ -708,6 +716,28 @@ impl Interpretation {
     }
 }
 
+/// Two terms can share a deletion key and still differ by two edits.
+/// Every word in [low, high) starts with the common prefix of its bounds.
+/// For a one-edit match, that prefix must be within one edit of some
+/// prefix of the token. Allow a length difference of one for insertion or
+/// deletion. A swap across the boundary looks like a substitution.
+fn may_have_neighbour(token: &str, low: &str, high: &str) -> bool {
+    use crate::text::char_prefix;
+    let n = low
+        .chars()
+        .zip(high.chars())
+        .take_while(|(x, y)| x == y)
+        .count();
+    if n <= 1 {
+        return true;
+    }
+    let required = char_prefix(low, n).expect("prefix shared by bounds");
+    (n - 1..=n + 1).any(|length| {
+        char_prefix(token, length)
+            .is_some_and(|typed| edit_distance_within(typed, required, 1).is_some())
+    })
+}
+
 /// A term one edit away from a query word, as the typo file lists it.
 struct Neighbour {
     df: usize,
@@ -776,6 +806,14 @@ impl Tables {
         let has_names = meta["name_pages"].as_u64().unwrap_or(0) > 0;
         if has_names {
             extras.push("names.idx");
+        }
+        let tiered = match meta.get("suggestions") {
+            None => false,
+            Some(version) if version == crate::suggest::VERSION => true,
+            Some(_) => return Err("unsupported suggestion index".into()),
+        };
+        if tiered {
+            extras.push("suggest.idx");
         }
         let (files, sizes, extra) = futures_util::future::join3(
             join_all(names.iter().map(|name| storage.read_all(name))),
@@ -903,6 +941,13 @@ impl Tables {
             pointer_index,
             pointer_rows,
             name_index,
+            suggestions: if tiered {
+                Some(crate::suggest::Directory::parse(
+                    &extra.next().expect("suggest.idx")?,
+                )?)
+            } else {
+                None
+            },
         })
     }
 }
@@ -921,6 +966,7 @@ impl<S: Storage> Index<S> {
             breakdown: RefCell::new(BTreeMap::new()),
             list_cache: RefCell::new(HashMap::new()),
             dict_cache: RefCell::new(HashMap::new()),
+            neighbours: RefCell::new(HashMap::new()),
             area_cache: RefCell::new(HashMap::new()),
             area_rows: RefCell::new(HashMap::new()),
             number_cache: RefCell::new(HashMap::new()),
@@ -1039,6 +1085,11 @@ impl<S: Storage> Index<S> {
 
     pub fn set_completions(&self, level: u8) {
         self.completions.set(level);
+    }
+
+    /// Only releases with the optional suggestion side table opt in.
+    pub fn tiered(&self, autocomplete: bool) -> bool {
+        autocomplete && self.tables.suggestions.is_some()
     }
 
     pub fn set_names(&self, on: bool) {
@@ -1359,7 +1410,21 @@ impl<S: Storage> Index<S> {
     }
 
     /// The terms within one edit of `token`, from the typo file.
-    async fn neighbours(&self, token: &str) -> Vec<Neighbour> {
+    async fn neighbours(&self, token: &str) -> Rc<Vec<Neighbour>> {
+        let slot = Rc::clone(
+            self.neighbours
+                .borrow_mut()
+                .entry(token.to_owned())
+                .or_default(),
+        );
+        let mut held = slot.lock().await;
+        if held.is_none() {
+            *held = Some(Rc::new(self.read_neighbours(token).await));
+        }
+        Rc::clone(held.as_ref().expect("just filled"))
+    }
+
+    async fn read_neighbours(&self, token: &str) -> Vec<Neighbour> {
         let width = self.tables.fuzzy_row_bytes;
         // One page per deletion key, all at once.
         let pages = join_all(deletion_keys(token).into_iter().map(|key| {
@@ -1404,8 +1469,11 @@ impl<S: Storage> Index<S> {
 
     /// Posting lists of terms within one edit of `token`, shortest first.
     async fn fuzzy_lists(&self, token: &str, own: Option<TermLayout>) -> Vec<TermLayout> {
-        let mut near = self.neighbours(token).await;
-        near.retain(|neighbour| !own.is_some_and(|layout| layout.offset == neighbour.offset));
+        let neighbours = self.neighbours(token).await;
+        let mut near: Vec<_> = neighbours
+            .iter()
+            .filter(|neighbour| own.is_none_or(|layout| layout.offset != neighbour.offset))
+            .collect();
         near.sort_by_key(|neighbour| neighbour.df);
         let mut lists: Vec<TermLayout> = Vec::new();
         // The rare ones, when the typo file says where each is in the
@@ -1440,6 +1508,13 @@ impl<S: Storage> Index<S> {
                 false
             }
             _ => true,
+        });
+        // Prune only after the block budget has been applied so the same
+        // set of terms can contribute to scoring.
+        let dict = &self.tables.dict_index;
+        blocks.retain(|&block| {
+            block + 1 >= dict.len()
+                || may_have_neighbour(token, dict.term(block), dict.term(block + 1))
         });
         for terms in join_all(blocks.into_iter().map(|block| self.block_terms(block))).await {
             for (term, layout, inline) in terms.iter() {
@@ -2050,6 +2125,7 @@ impl<S: Storage> Index<S> {
     pub async fn search(&self, query: &Query<'_>) -> Result<Vec<Hit>, String> {
         self.list_cache.borrow_mut().clear();
         self.dict_cache.borrow_mut().clear();
+        self.neighbours.borrow_mut().clear();
         self.area_cache.borrow_mut().clear();
         self.area_rows.borrow_mut().clear();
         self.number_cache.borrow_mut().clear();
@@ -2059,7 +2135,32 @@ impl<S: Storage> Index<S> {
         self.record_blocks.borrow_mut().clear();
         self.failure.borrow_mut().take();
         self.stopped.set(false);
-        let hits = self.run(query).await;
+        self.name_answer.set(false);
+        let hits = if let Some(directory) = self
+            .tables
+            .suggestions
+            .as_ref()
+            .filter(|_| query.autocomplete)
+        {
+            let key = crate::suggest::key(query.text);
+            if let Some((offset, len)) = directory
+                .find(&key)
+                .filter(|_| query.filters.allows_suggestions())
+            {
+                let page = self.read_at("suggest", "suggest.bin", offset, len).await;
+                match crate::suggest::rank(&page, &key, query) {
+                    Ok(hits) => hits,
+                    Err(error) => {
+                        self.fail(error);
+                        Vec::new()
+                    }
+                }
+            } else {
+                Vec::new()
+            }
+        } else {
+            self.run(query).await
+        };
         if self.stopping() {
             // Whatever was found was found from reads that came back empty.
             return Err(STOPPED.to_string());
@@ -4468,6 +4569,23 @@ fn name_score(
         1.0
     };
     Some((score, completion))
+}
+
+#[cfg(test)]
+mod fuzzy_tests {
+    use super::*;
+
+    #[test]
+    fn dictionary_pruning_keeps_every_kind_of_one_edit() {
+        // Block contains "café". The common prefix ends just before é.
+        for typed in ["café", "caféx", "caé", "cxfé", "cxafé", "cfaé", "caéf"] {
+            assert!(may_have_neighbour(typed, "cafa", "caf終"), "{typed}");
+        }
+        assert!(may_have_neighbour("さいとう", "さとい", "さとる"));
+        assert!(may_have_neighbour("unrelated", "a", "z"));
+        assert!(!may_have_neighbour("deli", "cafa", "caf終"));
+        assert!(!may_have_neighbour("ca", "cafettle", "cafez"));
+    }
 }
 
 #[cfg(test)]

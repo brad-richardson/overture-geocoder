@@ -45,6 +45,7 @@ pub mod patience;
 pub mod records;
 pub mod reverse;
 pub mod search;
+pub mod suggest;
 pub mod text;
 pub mod viewbox;
 pub mod written;

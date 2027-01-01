@@ -113,6 +113,8 @@ def build(work):
         raise ValueError("record count changed during indexing")
     restore(index / "numbers.bin")
     stage("names", BIN / "proto-names", index)
+    if os.getenv("WITH_SUGGEST") == "1":
+        stage("suggest", BIN / "proto-suggest", index)
     if os.getenv("WITH_REVERSE") == "1":
         stage("reverse", BIN / "proto-reverse", index)
         expected = int((work / "eligible").read_text())

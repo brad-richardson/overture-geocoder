@@ -1,5 +1,4 @@
-//! The HTTP answer for a forward query, shared by the local server and the
-//! Worker: the same response shape as `/v2/forward`.
+//! V2 HTTP request validation and results shared by the local server and Worker.
 
 use std::collections::HashMap;
 
@@ -57,6 +56,108 @@ pub fn route(path: &str) -> Route<'_> {
     }
 }
 
+impl Route<'_> {
+    pub fn is_contract(self) -> bool {
+        matches!(self, Self::Search | Self::Reverse | Self::Id(_))
+    }
+
+    /// The browser comparison and V1 proxy belong to the trial deployment.
+    pub fn enabled(self, diagnostics: bool) -> bool {
+        self.is_contract()
+            || matches!(self, Self::Health | Self::Robots)
+            || (diagnostics && self != Self::NotFound)
+    }
+}
+
+/// Parse the URL once. A map alone would silently discard repeated filters.
+/// Check the public request before loading an index or contacting V1.
+pub fn parameters<'a>(
+    route: Route<'_>,
+    pairs: impl IntoIterator<Item = (std::borrow::Cow<'a, str>, std::borrow::Cow<'a, str>)>,
+    diagnostics: bool,
+) -> Result<HashMap<String, String>, &'static str> {
+    let mut params = HashMap::new();
+    for (key, value) in pairs {
+        if params
+            .insert(key.into_owned(), value.into_owned())
+            .is_some()
+            && route.is_contract()
+        {
+            return Err("each parameter may appear only once");
+        }
+    }
+    if !supported_parameters(route, &params)
+        || (route.is_contract() && params.contains_key("debug") && !diagnostics)
+    {
+        return Err("unsupported parameter");
+    }
+    if route.is_contract()
+        && params
+            .get("debug")
+            .is_some_and(|s| !matches!(s.as_str(), "0" | "1"))
+    {
+        return Err("debug must be 0 or 1");
+    }
+    if route == Route::Search {
+        validate_text(params.get("q").ok_or("q is required")?)?;
+    }
+    Ok(params)
+}
+
+fn validate_text(text: &str) -> Result<(), &'static str> {
+    if text.trim().is_empty() {
+        return Err("q must contain text");
+    }
+    if text.chars().count() > 200 {
+        return Err("q must contain at most 200 characters");
+    }
+    // This tokenizer is independent of the index loaded in the isolate.
+    if crate::text::tokens_as_written(text).len() > 24 {
+        return Err("q must contain at most 24 search terms");
+    }
+    Ok(())
+}
+
+/// Keep browser-visible semantics identical in both HTTP adapters. Versions
+/// come from the answering collection, including the V1 division adapter.
+pub fn response_headers(status: u16, body: &Value) -> Vec<(&'static str, &str)> {
+    const METHODS: &str = "GET, HEAD, OPTIONS";
+    let mut headers = vec![
+        ("Access-Control-Allow-Origin", "*"),
+        (
+            "Access-Control-Expose-Headers",
+            "X-Data-Version, Retry-After",
+        ),
+        ("Cache-Control", "no-store"),
+    ];
+    if status == 204 {
+        headers.extend([
+            ("Access-Control-Allow-Methods", METHODS),
+            ("Access-Control-Allow-Headers", "Accept, Content-Type"),
+            ("Access-Control-Max-Age", "86400"),
+        ]);
+        return headers;
+    }
+    let kind = if body["type"] == "FeatureCollection" {
+        "application/geo+json; charset=utf-8"
+    } else {
+        "application/json; charset=utf-8"
+    };
+    headers.push(("Content-Type", kind));
+    if let Some(version) = body["geocoding"]["data_version"].as_str() {
+        if !version.is_empty() && version.bytes().all(|b| b.is_ascii_graphic()) {
+            headers.push(("X-Data-Version", version));
+        }
+    }
+    match status {
+        405 => headers.push(("Allow", METHODS)),
+        429 => headers.push(("Retry-After", "60")),
+        503 => headers.push(("Retry-After", "1")),
+        _ => {}
+    }
+    headers
+}
+
 /// (status, body, storage reads, storage bytes)
 pub async fn forward<S: Storage>(
     index: &Index<S>,
@@ -76,7 +177,7 @@ pub async fn search_answer<S: Storage>(
 }
 
 /// Validate before letting the Worker apply any diagnostic cache controls.
-pub fn supported_parameters(route: Route<'_>, params: &HashMap<String, String>) -> bool {
+fn supported_parameters(route: Route<'_>, params: &HashMap<String, String>) -> bool {
     params.keys().all(|key| match route {
         Route::Search => matches!(
             key.as_str(),
@@ -116,8 +217,8 @@ async fn forward_as<S: Storage>(
     // The contract route must never silently drop a filter or use a
     // diagnostic ranking switch. The comparison route retains its knobs.
     if contract.is_some() {
-        if text.trim().is_empty() {
-            return error(400, "invalid_request", "q must contain text");
+        if let Err(message) = validate_text(text) {
+            return error(400, "invalid_request", message);
         }
         if !supported_parameters(Route::Search, params) {
             return error(400, "invalid_request", "unsupported search parameter");
@@ -321,6 +422,14 @@ async fn forward_as<S: Storage>(
             )
         }
     };
+    let tiered = index.tiered(query.autocomplete);
+    let answered_by = if tiered {
+        "suggest"
+    } else if index.name_answer() {
+        "name table"
+    } else {
+        "search"
+    };
     if let Some(data_version) = contract {
         let features = hits
             .iter()
@@ -368,10 +477,11 @@ async fn forward_as<S: Storage>(
         }
         echo_filters(&mut asked, params, bbox);
         let mut body = collection(features, asked, data_version);
+        body["geocoding"]["mode"] = json!(if tiered { "suggest" } else { "search" });
         if params.get("debug").is_some_and(|value| value == "1") {
             body["debug"] = json!({"reads": reads, "bytes": bytes, "rounds": rounds,
                 "storage": breakdown, "pass_reads": index.pass_reads(),
-                "answered_by": if index.name_answer() { "name table" } else { "search" }});
+                "answered_by": answered_by});
         }
         return (200, body, reads, bytes);
     }
@@ -409,7 +519,7 @@ async fn forward_as<S: Storage>(
         .collect();
     let mut body = json!({"type": "FeatureCollection", "features": features,
                "metadata": {"mode": "text", "engine": "proto", "storage": breakdown, "rounds": rounds, "pass_reads": index.pass_reads(),
-                            "answered_by": if index.name_answer() { "name table" } else { "search" }}});
+                            "answered_by": answered_by}});
     if !read_trace.is_empty() {
         body["metadata"]["read_trace"] = json!(read_trace);
     }
@@ -558,6 +668,8 @@ fn collection(features: Vec<Value>, query: Value, data_version: &str) -> Value {
         "type": "FeatureCollection",
         "geocoding": {
             "version": GEOCODEJSON_VERSION,
+            "attribution": "© OpenStreetMap contributors, Overture Maps Foundation",
+            "licence": "https://docs.overturemaps.org/attribution/",
             "query": query,
             "data_version": data_version,
         },
@@ -704,7 +816,10 @@ where
         _ => return error(502, "division_unavailable", "division service failed"),
     };
     let invalid = || error(502, "division_unreadable", "invalid division response");
-    let Some(version) = result["data_version"].as_str().filter(|s| !s.is_empty()) else {
+    let Some(version) = result["data_version"]
+        .as_str()
+        .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_graphic()))
+    else {
         return invalid();
     };
     let mut features = Vec::new();
@@ -918,6 +1033,46 @@ pub async fn id_answer<S: Storage>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn public_route_and_parameter_guards() {
+        for path in [
+            "/diag",
+            "/v2/forward",
+            "/proto/v2/forward",
+            "/v1/search",
+            "/",
+        ] {
+            assert!(!route(path).enabled(false));
+            assert!(route(path).enabled(true));
+        }
+        for path in ["/v2/search", "/v2/reverse", "/v2/id/abc"] {
+            assert!(route(path).enabled(false));
+        }
+        let query = ("q".into(), "Boston".into());
+        let debug = ("debug".into(), "1".into());
+        assert!(parameters(Route::Search, [query.clone(), debug.clone()], false).is_err());
+        assert!(parameters(Route::Search, [query.clone(), debug], true).is_ok());
+        assert!(parameters(Route::Search, [query.clone(), query], true).is_err());
+        assert!(validate_text(&"é".repeat(200)).is_ok());
+        assert!(validate_text(&"é".repeat(201)).is_err());
+        assert!(validate_text(&"road-".repeat(24)).is_ok());
+        assert!(validate_text(&"road-".repeat(25)).is_err());
+        assert!(validate_text(&"東".repeat(27)).is_err());
+    }
+
+    #[test]
+    fn browser_headers_and_backoff() {
+        let headers = response_headers(204, &Value::Null);
+        assert!(headers.contains(&("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")));
+        for (status, wait) in [(429, "60"), (503, "1")] {
+            let headers = response_headers(status, &Value::Null);
+            assert!(headers.contains(&("Access-Control-Allow-Origin", "*")));
+            assert!(headers.contains(&("Retry-After", wait)));
+        }
+        let body = collection(vec![], Value::Null, "build-1");
+        assert!(response_headers(200, &body).contains(&("X-Data-Version", "build-1")));
+    }
 
     #[test]
     fn every_route_of_the_contract_is_known() {

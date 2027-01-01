@@ -14,10 +14,11 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 bin=${BIN:-$here/../crates/target/release}
 steps="accel names pointers reverse tables"
+if [[ ${WITH_SUGGEST:-0} == 1 ]]; then steps+=" suggest"; fi
 inputs() {
   case $1 in
     accel) echo "terms.dict postings.bin areas.bin meta.json" ;;
-    names | pointers) echo "records.bin meta.json" ;;
+    names | pointers | suggest) echo "records.bin meta.json" ;;
     reverse) echo "records.bin numbers.bin meta.json" ;;
     tables) echo "cells.idx records.idx meta.json" ;;
     *) echo "unknown step: $1 (one of: $steps)" >&2; return 2 ;;
@@ -26,6 +27,7 @@ inputs() {
 outputs() {
   case $1 in
     accel) echo "terms-inline.dict terms-inline.idx common.terms skips.bin areas.bloom meta.json" ;;
+    suggest) echo "suggest.bin suggest.idx meta.json" ;;
     names) echo "names.bin names.idx meta.json" ;;
     pointers) echo "pointers.bin pointers.idx meta.json" ;;
     reverse) echo "reverse-blocks.bin reverse-blocks.idx reverse-points.bin reverse-points.idx" ;;

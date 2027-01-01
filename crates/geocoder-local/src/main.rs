@@ -19,7 +19,8 @@ use std::time::Instant;
 
 use futures_executor::block_on;
 use geocoder_proto::api::{
-    forward, id_answer, plausible_id, reverse_answer, route, search_answer, Route,
+    forward, id_answer, parameters, plausible_id, response_headers, reverse_answer, route,
+    search_answer, Route,
 };
 use geocoder_proto::fs::FsStorage;
 use geocoder_proto::reverse::ReverseTables;
@@ -34,6 +35,7 @@ struct Args {
     id_index: String,
     id_version: Option<String>,
     division_origin: String,
+    diagnostics: bool,
     defaults: HashMap<String, String>,
 }
 
@@ -55,6 +57,13 @@ fn parse_args() -> Result<Args, String> {
         .unwrap_or_else(|| "127.0.0.1:8798".into());
     let division_origin = values.remove("division-origin").unwrap_or_default();
     let id_version = values.remove("id-version");
+    // Keep the evaluation routes by default. --diagnostics 0 exercises
+    // the Worker's public route and parameter allowlist on local files.
+    let diagnostics = match values.remove("diagnostics").as_deref() {
+        None | Some("1") => true,
+        Some("0") => false,
+        _ => return Err("--diagnostics must be 0 or 1".into()),
+    };
     let id_index = values
         .remove("id-index")
         .unwrap_or_else(|| "https://geocoder.bradr.dev/id/".into());
@@ -77,6 +86,7 @@ fn parse_args() -> Result<Args, String> {
         id_index,
         id_version,
         division_origin,
+        diagnostics,
         defaults,
     })
 }
@@ -107,14 +117,6 @@ fn fetch_v1(url: &str) -> Result<(u16, serde_json::Value), String> {
     let (body, status) = text.rsplit_once('\n').ok_or("no answer from v1")?;
     let status = status.trim().parse().map_err(|_| "invalid status")?;
     Ok((status, serde_json::from_str(body).unwrap_or_default()))
-}
-
-fn ask_id_index(base: &str, id: &str) -> Result<Option<serde_json::Value>, String> {
-    match fetch_v1(&format!("{base}{id}"))? {
-        (200, body) if body.is_object() => Ok(Some(body)),
-        (404, _) => Ok(None),
-        (other, _) => Err(format!("the id index answered {other}")),
-    }
 }
 
 /// Counts what is allocated, to say what the tables hold.
@@ -202,37 +204,46 @@ fn main() {
 
     for request in server.incoming_requests() {
         let started = Instant::now();
-        let parsed = url::Url::parse(&format!("http://local{}", request.url()));
+        let parsed = url::Url::parse(&format!("http://local{}", request.url()))
+            .map_err(|_| "invalid URL")
+            .and_then(|url| {
+                let wanted = route(url.path());
+                let params = if matches!(request.method(), Method::Get | Method::Head)
+                    && wanted.enabled(args.diagnostics)
+                {
+                    parameters(wanted, url.query_pairs(), args.diagnostics)?
+                } else {
+                    HashMap::new()
+                };
+                Ok((url, params))
+            });
         let (status, body, reads, bytes) = match (&parsed, request.method()) {
-            (Ok(url), Method::Get | Method::Head) => match route(url.path()) {
+            (Ok((url, _)), _) if !route(url.path()).enabled(args.diagnostics) => (
+                404,
+                json!({"error":"not_found","message":"unknown route"}),
+                0,
+                0,
+            ),
+            (Ok((url, _)), Method::Options) if route(url.path()).is_contract() => {
+                (204, serde_json::Value::Null, 0, 0)
+            }
+            (Ok((url, params)), Method::Get | Method::Head) => match route(url.path()) {
                 Route::Forward => {
-                    let mut params: HashMap<String, String> = args.defaults.clone();
-                    params.extend(
-                        url.query_pairs()
-                            .map(|(key, value)| (key.into_owned(), value.into_owned())),
-                    );
+                    let mut options = args.defaults.clone();
+                    options.extend(params.clone());
                     // A fresh view per query over the shared tables, as the
                     // Worker does.
                     let view = Index::new(FsStorage::new(&args.index), Rc::clone(&tables));
-                    block_on(forward(&view, &params))
+                    block_on(forward(&view, &options))
                 }
                 Route::Search => {
-                    let mut params = HashMap::new();
-                    params.extend(
-                        url.query_pairs()
-                            .map(|(key, value)| (key.into_owned(), value.into_owned())),
-                    );
                     let view = Index::new(FsStorage::new(&args.index), Rc::clone(&tables));
-                    block_on(search_answer(&view, &params, &data_version))
+                    block_on(search_answer(&view, params, &data_version))
                 }
                 Route::Reverse => {
-                    let params: HashMap<String, String> = url
-                        .query_pairs()
-                        .map(|(key, value)| (key.into_owned(), value.into_owned()))
-                        .collect();
                     if params.get("layer").is_some_and(|l| l == "division") {
                         block_on(geocoder_proto::api::division_answer(
-                            &params,
+                            params,
                             &args.division_origin,
                             |url| async move { fetch_v1(&url) },
                         ))
@@ -240,23 +251,22 @@ fn main() {
                         block_on(reverse_answer(
                             &FsStorage::new(&args.index),
                             reverse_tables.as_ref(),
-                            &params,
+                            params,
                             &data_version,
                         ))
                     }
                 }
-                Route::Id(_) if url.query().is_some_and(|q| !q.is_empty()) => (
-                    400,
-                    json!({"error":"invalid_request", "message":"unsupported parameter"}),
-                    0,
-                    0,
-                ),
                 Route::Id(id) => {
                     if plausible_id(id) && args.id_index.is_empty() {
-                        (501, json!({"error": "id_index_disabled"}), 0, 0)
+                        (
+                            501,
+                            json!({"error": "id_index_disabled","message":"no V1 service configured"}),
+                            0,
+                            0,
+                        )
                     } else if plausible_id(id) {
-                        match ask_id_index(&args.id_index, id) {
-                            Ok(Some(v1)) => block_on(id_answer(
+                        match fetch_v1(&format!("{}{id}", args.id_index)) {
+                            Ok((200, v1)) => block_on(id_answer(
                                 &FsStorage::new(&args.index),
                                 reverse_tables.as_ref(),
                                 id,
@@ -264,15 +274,21 @@ fn main() {
                                 &data_version,
                                 args.id_version.as_deref(),
                             )),
-                            Ok(None) => (
+                            Ok((404, _)) => (
                                 404,
                                 json!({"error": "not_found", "message": "no such id"}),
                                 0,
                                 0,
                             ),
-                            Err(message) => (
+                            Ok((429, _)) => (
+                                429,
+                                json!({"error":"rate_limited","message":"ID index rate limited"}),
+                                0,
+                                0,
+                            ),
+                            _ => (
                                 502,
-                                json!({"error": "id_index_unavailable", "message": message}),
+                                json!({"error": "id_index_unavailable", "message": "ID index unavailable"}),
                                 0,
                                 0,
                             ),
@@ -289,21 +305,39 @@ fn main() {
                 Route::Health => (200, json!({"status": "ok", "engine": "proto"}), 0, 0),
                 // The page, robots.txt, /diag and the pass to v1 are the
                 // Worker's own.
-                _ => (404, json!({"error": "not_found"}), 0, 0),
+                _ => (
+                    404,
+                    json!({"error": "not_found", "message":"unknown route"}),
+                    0,
+                    0,
+                ),
             },
-            (Ok(_), _) => (405, json!({"error": "method_not_allowed"}), 0, 0),
-            (Err(_), _) => (400, json!({"error": "invalid_request"}), 0, 0),
+            (Ok(_), _) => (
+                405,
+                json!({"error": "method_not_allowed","message":"use GET or HEAD"}),
+                0,
+                0,
+            ),
+            (Err(message), _) => (
+                400,
+                json!({"error": "invalid_request", "message":message}),
+                0,
+                0,
+            ),
         };
         let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
-        let response = Response::from_string(body.to_string())
-            .with_status_code(status)
-            .with_header(header(
-                "Content-Type",
-                "application/geo+json; charset=utf-8",
-            ))
-            .with_header(header("X-Storage-Reads", &reads.to_string()))
-            .with_header(header("X-Storage-Bytes", &bytes.to_string()))
-            .with_header(header("X-Query-Ms", &format!("{elapsed_ms:.2}")));
+        let mut response = Response::from_string(if status == 204 {
+            String::new()
+        } else {
+            body.to_string()
+        })
+        .with_status_code(status)
+        .with_header(header("X-Storage-Reads", &reads.to_string()))
+        .with_header(header("X-Storage-Bytes", &bytes.to_string()))
+        .with_header(header("X-Query-Ms", &format!("{elapsed_ms:.2}")));
+        for (name, value) in response_headers(status, &body) {
+            response.add_header(header(name, value));
+        }
         if let Err(error) = request.respond(response) {
             eprintln!("warning: response failed: {error}");
         }

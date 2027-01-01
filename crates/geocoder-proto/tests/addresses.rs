@@ -145,5 +145,18 @@ fn house_matches_the_requested_postcode_and_number_components() {
         block_on(search_answer(&index, &params, "fixture")).1["features"],
         json!([])
     );
+    // The same token is tried in both typo passes. This tiny directory
+    // has just one page, so each deletion key costs at most one read.
+    // Run twice on the same index to check cache scope.
+    params.insert("q".into(), "12 Main".into());
+    for _ in 0..2 {
+        let (status, reply, _, _) = block_on(geocoder_proto::api::forward(&index, &params));
+        assert_eq!(status, 200);
+        let reads = reply["metadata"]["storage"]["fuzzy"][0].as_u64().unwrap();
+        assert!(
+            (1..=geocoder_proto::text::deletion_keys("main").len() as u64).contains(&reads),
+            "{reply}"
+        );
+    }
     fs::remove_dir_all(&dir).unwrap();
 }
