@@ -38,6 +38,7 @@ thread_local! {
     /// The sparse indexes of the reverse files of the index named; `None`
     /// inside: that index has no reverse files.
     static REVERSE: RefCell<Option<(String, Option<Rc<ReverseTables>>)>> = const { RefCell::new(None) };
+    static REVERSE_LOADING: Cell<u64> = const { Cell::new(0) };
 }
 
 /// Most bytes of index blocks an isolate keeps for later queries.
@@ -1071,17 +1072,38 @@ async fn reverse_tables(
     storage: &R2Storage,
     prefix: &str,
 ) -> std::result::Result<Option<Rc<ReverseTables>>, String> {
-    if let Some(tables) = REVERSE.with(|slot| {
-        slot.borrow()
-            .as_ref()
-            .filter(|(loaded, _)| loaded == prefix)
-            .map(|(_, tables)| tables.clone())
-    }) {
-        return Ok(tables);
+    // Requests in the same isolate may share data, but must wake on
+    // their own I/O. Waiting on another request's async mutex can fail
+    // in workerd. Follow the forward loader and poll with a local timer.
+    let started = loop {
+        if let Some(tables) = REVERSE.with(|slot| {
+            slot.borrow()
+                .as_ref()
+                .filter(|(loaded, _)| loaded == prefix)
+                .map(|(_, tables)| tables.clone())
+        }) {
+            return Ok(tables);
+        }
+        let since = REVERSE_LOADING.with(Cell::get);
+        let now = Date::now().as_millis();
+        if since == 0 || now.saturating_sub(since) > LOAD_WAIT_MS {
+            REVERSE_LOADING.with(|slot| slot.set(now));
+            break now;
+        }
+        Delay::from(Duration::from_millis(20)).await;
+    };
+    let result = ReverseTables::load(storage)
+        .await
+        .map(|tables| tables.map(Rc::new));
+    // A cancelled request can leave the marker behind. A replacement
+    // owns the slot once the wait expires, even if this load finishes.
+    if REVERSE_LOADING.with(Cell::get) == started {
+        REVERSE_LOADING.with(|slot| slot.set(0));
+        if let Ok(tables) = &result {
+            REVERSE.with(|slot| *slot.borrow_mut() = Some((prefix.to_owned(), tables.clone())));
+        }
     }
-    let tables = ReverseTables::load(storage).await?.map(Rc::new);
-    REVERSE.with(|slot| *slot.borrow_mut() = Some((prefix.to_owned(), tables.clone())));
-    Ok(tables)
+    result
 }
 
 fn cache_headers(headers: &worker::Headers, source: &R2Storage) -> Result<()> {

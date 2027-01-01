@@ -1671,8 +1671,10 @@ impl<S: Storage> Index<S> {
             }
         };
         let side = 1i64 << CELL_BITS;
-        // Rings of cells (x, y) to read, in order.
-        let mut rings: Vec<Vec<(i64, i64)>> = Vec::new();
+        // Describe each ring by its bounds. Materializing all 16,641
+        // cells per window across concurrent typo candidates kept large
+        // buffers alive even when the first ring was enough.
+        let mut bounds = Vec::new();
         let spot = match spot {
             Spot::Within([xmin, ymin, xmax, ymax]) => {
                 let (x0, y0) = cell_xy(ymin, xmin);
@@ -1680,11 +1682,7 @@ impl<S: Storage> Index<S> {
                 let (x0, y0, x1, y1) = (i64::from(x0), i64::from(y0), i64::from(x1), i64::from(y1));
                 let x1 = if xmin > xmax { x1 + side } else { x1 };
                 if x1 - x0 < BOX_MAX_CELLS && y1 - y0 < BOX_MAX_CELLS && x1 >= x0 {
-                    rings.push(
-                        (y0..=y1)
-                            .flat_map(|y| (x0..=x1).map(move |x| (x.rem_euclid(side), y)))
-                            .collect(),
-                    );
+                    bounds.push((x0, x1, y0, y1, None));
                     spot
                 } else {
                     Spot::Near((xmin + xmax) / 2.0, (ymin + ymax) / 2.0)
@@ -1694,39 +1692,31 @@ impl<S: Storage> Index<S> {
         };
         if let Spot::Near(lon, lat) = spot {
             let (cx, cy) = cell_xy(lat, lon);
-            let mut previous = -1i64;
-            for radius in WINDOW_RADII
-                .into_iter()
-                .filter(|radius| *radius <= max_radius)
-            {
-                let mut ring = Vec::new();
-                for dy in -radius..=radius {
-                    let y = i64::from(cy) + dy;
-                    if !(0..side).contains(&y) {
-                        continue;
-                    }
-                    for dx in -radius..=radius {
-                        if dx.abs() <= previous && dy.abs() <= previous {
-                            continue;
-                        }
-                        ring.push(((i64::from(cx) + dx).rem_euclid(side), y));
-                    }
-                }
-                previous = radius;
-                rings.push(ring);
+            let (cx, cy) = (i64::from(cx), i64::from(cy));
+            let mut previous = None;
+            for radius in WINDOW_RADII.into_iter().filter(|r| *r <= max_radius) {
+                bounds.push((cx - radius, cx + radius, cy - radius, cy + radius, previous));
+                previous = Some((cx, cy, radius));
             }
         }
-        let widen = matches!(spot, Spot::Near(..));
-        let mut loaded: HashMap<usize, Vec<Entry>> = HashMap::new();
-        for ring in rings {
+        let mut loaded = HashSet::new();
+        let mut entries = Vec::new();
+        let mut passing = 0;
+        for (x0, x1, y0, y1, inner) in bounds {
             let mut wanted: Vec<usize> = Vec::new();
-            for (x, y) in ring {
-                let Some((first, end)) = self.cell_range(cell_code(x as u32, y as u32)) else {
-                    continue;
-                };
-                let low = skip.partition_point(|doc| *doc <= first).saturating_sub(1);
-                let high = skip.partition_point(|doc| *doc < end).saturating_sub(1);
-                wanted.extend((low..=high).filter(|chunk| !loaded.contains_key(chunk)));
+            for y in y0.max(0)..=y1.min(side - 1) {
+                for x in x0..=x1 {
+                    if inner.is_some_and(|(cx, cy, r)| (x - cx).abs() <= r && (y - cy).abs() <= r) {
+                        continue;
+                    }
+                    let code = cell_code(x.rem_euclid(side) as u32, y as u32);
+                    let Some((first, end)) = self.cell_range(code) else {
+                        continue;
+                    };
+                    let low = skip.partition_point(|doc| *doc <= first).saturating_sub(1);
+                    let high = skip.partition_point(|doc| *doc < end).saturating_sub(1);
+                    wanted.extend((low..=high).filter(|chunk| !loaded.contains(chunk)));
+                }
             }
             wanted.sort_unstable();
             wanted.dedup();
@@ -1757,24 +1747,27 @@ impl<S: Storage> Index<S> {
                 )
             }))
             .await;
-            for (&(at, _), entries) in runs.iter().zip(reads) {
-                for (index, chunk) in entries.chunks(CHUNK_ENTRIES).enumerate() {
-                    loaded.insert(wanted[at] + index, chunk.to_vec());
-                }
+            // Keep a single copy of each run. The caller caches the
+            // complete window for readings that have a different filter.
+            let old_len = entries.len();
+            let additional = reads.iter().map(Vec::len).sum();
+            entries.reserve_exact(additional);
+            for (&(at, end), run) in runs.iter().zip(reads) {
+                loaded.extend(wanted[at..end].iter().copied());
+                entries.extend(run);
             }
-            if !widen || loaded.len() >= WINDOW_MAX_CHUNKS {
+            if !matches!(spot, Spot::Near(..)) || loaded.len() >= WINDOW_MAX_CHUNKS {
                 break;
             }
-            let passing = loaded
-                .values()
-                .flatten()
+            passing += entries[old_len..]
+                .iter()
                 .filter(|entry| accept(entry))
                 .count();
             if passing >= WINDOW_WANT {
                 break;
             }
         }
-        loaded.into_values().flatten().collect()
+        entries
     }
 
     /// The driver list's entries for this query: whole for short lists; for
