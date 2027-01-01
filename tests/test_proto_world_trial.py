@@ -79,3 +79,17 @@ def test_reverse_source_check():
     props["id"] = "a"
     body["debug"]["certain"] = False
     assert not matches(case, body)
+
+
+def test_integrated_reverse_opt_in(monkeypatch, tmp_path):
+    from scripts import proto_world_trial as trial
+
+    calls = []
+    monkeypatch.setattr(trial, "stage", lambda *args: calls.append(args))
+    assert plan("integrated-reverse", "") == ["integrated-reverse"]
+    for step in ("index", "check"):
+        trial.run("release", "integrated-reverse", tmp_path, step)
+        trial.run("release", "integrated", tmp_path, step)
+        assert calls[-2][1:4] == ("env", "SNAPPY_RECORDS=1", "WITH_REVERSE=1")
+        assert calls[-2][4:] == calls[-1][1:]
+        assert "WITH_REVERSE=1" not in calls[-1]

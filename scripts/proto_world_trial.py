@@ -27,13 +27,13 @@ def plan(request, message):
     if not request:
         request = next((line.removeprefix("World trial:").strip()
                         for line in message.splitlines() if line.startswith("World trial:")), "")
-    if request in ("integrated", "audit", "context", "combined", "addresses", "addresses-all"):
+    if request in ("integrated", "integrated-reverse", "audit", "context", "combined", "addresses", "addresses-all"):
         return [request]
     if request == "all":
         return allowed
     parts = request.split()
     if not parts or not set(parts) <= set(allowed) or len(parts) != len(set(parts)):
-        raise ValueError(f"expected integrated, audit, context, addresses, addresses-all, combined, all or distinct parts from {allowed}")
+        raise ValueError(f"expected integrated, integrated-reverse, audit, context, addresses, addresses-all, combined, all or distinct parts from {allowed}")
     return parts
 
 
@@ -101,7 +101,7 @@ def submitted_checks(url, work):
 @contextmanager
 def local_server(index):
     url = "http://127.0.0.1:8790"
-    server = subprocess.Popen([BIN / "geocoder-local", "--index", index, "--listen", "127.0.0.1:8790"])
+    server = subprocess.Popen([BIN / "geocoder-local", "--index", index, "--listen", "127.0.0.1:8790", "--id-index", ""])
     try:
         for _ in range(60):
             if server.poll() is not None:
@@ -232,8 +232,9 @@ def combine(release, theme, work):
 
 
 def run(release, part, work, step=None):
-    if part == "integrated":
-        stage(f"integrated-{step}", sys.executable, "-u", "-m", "scripts.proto_integrated",
+    if part in ("integrated", "integrated-reverse"):
+        flags = ["env", "SNAPPY_RECORDS=1", "WITH_REVERSE=1"] if part == "integrated-reverse" else []
+        stage(f"{part}-{step}", *flags, sys.executable, "-u", "-m", "scripts.proto_integrated",
               release, work, step)
         return
     if part in ("addresses", "addresses-all"):

@@ -1,6 +1,7 @@
 """Replay the address suites against a local V2 index, without using external services."""
+import argparse
+import hashlib
 import json
-import sys
 import urllib.parse
 import urllib.request
 from collections import Counter, defaultdict
@@ -47,13 +48,18 @@ def match_targets(db, source, output):
     output.write_text(json.dumps(sorted(row[0] for row in found)))
 
 
-def run(url, matched=None):
+def run(url, matched=None, report=None):
+    details = {}
     for suite in SUITES:
         cases = cases_for(suite)
         groups = defaultdict(Counter)
         expensive = Counter()
         ranks = []
         reads = []
+        if report:
+            # Only compare by row when the ordered case definitions match.
+            digest = hashlib.sha256(json.dumps(cases, sort_keys=True).encode()).hexdigest()
+            details[suite] = {"cases_sha256": digest, "rows": []}
         for case in cases:
             params = dict(q=case["query"], limit=10, autocomplete="false")
             if case.get("proximity"):
@@ -65,8 +71,19 @@ def run(url, matched=None):
             ranks.append(rank(suite, case, data["features"]))
             storage = {key: value[0] for key, value in data["metadata"]["storage"].items()}
             reads.append(sum(storage.values()))
+            if report:
+                meta = data["metadata"]
+                details[suite]["rows"].append({
+                    "rank": ranks[-1], "reads": reads[-1], "rounds": meta["rounds"],
+                    "pass_reads": meta["pass_reads"], "storage": meta["storage"],
+                    "retained": target_id(case) in matched if matched is not None and target_id(case) else None,
+                })
             if reads[-1] >= 100:
                 expensive.update(storage)
+                if report:
+                    # Runner workspaces are disposable. Retain enough to
+                    # locate slow cases in the same revision's fixtures.
+                    print("READ_TRACE", suite, len(ranks) - 1, json.dumps(details[suite]["rows"][-1]))
             labels = [case["strata"]["country"]]
             if matched is not None and target_id(case):
                 labels.append("retained" if target_id(case) in matched else "unmatched")
@@ -78,7 +95,14 @@ def run(url, matched=None):
         reads.sort()
         print(f"CHECK {suite} n={len(ranks)} first={ranks.count(1)} in_ten={sum(map(bool, ranks))} "
               f"reads_p50={reads[len(reads)//2]} reads_p95={reads[int(len(reads)*0.95)]}", flush=True)
+    if report:
+        report.write_text(json.dumps(details))
 
 
 if __name__ == "__main__":
-    run(sys.argv[1], set(json.loads(Path(sys.argv[2]).read_text())) if len(sys.argv) > 2 else None)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("url")
+    parser.add_argument("matched", nargs="?", type=Path)
+    parser.add_argument("--report", type=Path, help="write per-case ranks and read counts in fixture order")
+    args = parser.parse_args()
+    run(args.url, set(json.loads(args.matched.read_text())) if args.matched else None, args.report)

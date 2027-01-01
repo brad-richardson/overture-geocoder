@@ -1,18 +1,44 @@
 #!/usr/bin/env bash
-# PROTOTYPE: index v9 of one box, from the public Overture release to a
+# PROTOTYPE: build a regional or world index, from the public Overture release to a
 # finished index, with nothing that exists only on one machine.
 #
+#   scripts/proto_build_from_release.sh <release> --world <new-work-dir>
 #   scripts/proto_build_from_release.sh <release> <xmin> <ymin> <xmax> <ymax> <work-dir>
 #
 # The index is <work-dir>/index. PYTHON selects the interpreter (needs
 # duckdb), BIN the directory of the release binaries, THREADS and MEMORY the
-# limits handed to DuckDB, PROTO_BUILD_ARGS options for proto-build,
+# box limits handed to DuckDB, PROTO_BUILD_ARGS options for proto-build,
 # DROP_FETCHED=1 drops each part of the release once it is read. Each
 # stage prints its time and peak memory.
 set -euo pipefail
-release=$1 xmin=$2 ymin=$3 xmax=$4 ymax=$5 work=$6
 here=$(cd "$(dirname "$0")" && pwd)
 python=${PYTHON:-python3}
+if [[ $# == 3 && $2 == --world ]]; then
+  work=$(realpath -m "$3")
+  if [[ -e $work || ! -d $(dirname "$work") ]]; then
+    echo "world build needs a new directory under an existing parent" >&2
+    exit 2
+  fi
+  python=$(command -v "$python")
+  python=$(realpath -s "$python")
+  cd "$here/.."
+  zstd --version
+  for tool in proto-numbers proto-join proto-build proto-names geocoder-local; do
+    test -x "crates/target/release/$tool" || { echo "missing release binary $tool" >&2; exit 1; }
+  done
+  if [[ ${WITH_REVERSE:-0} == 1 ]]; then test -x crates/target/release/proto-reverse; fi
+  "$python" -c 'import duckdb, requests; duckdb.execute("INSTALL spatial; LOAD spatial")'
+
+  for step in fetch numbers divisions streets join base buildings places index check; do
+    "$python" -u scripts/proto_world_trial.py "$1" integrated "$work" "$step"
+  done
+  exit 0
+fi
+if [[ $# != 6 ]]; then
+  echo "usage: $0 RELEASE (XMIN YMIN XMAX YMAX | --world) WORK_DIR" >&2
+  exit 2
+fi
+release=$1 xmin=$2 ymin=$3 xmax=$4 ymax=$5 work=$6
 bin=${BIN:-$here/../crates/target/release}
 threads=${THREADS:-4} memory=${MEMORY:-6GB}
 src=$work/release
@@ -69,7 +95,7 @@ stage addresses "$python" "$here/proto_export_addresses.py" \
     --output "$work/addresses.sorted.tsv" --temp "$work/duck-tmp" --memory "$memory" --threads "$threads"
 drop addresses theme=addresses/type=address
 stage numbers "$bin/proto-numbers" "$work/addresses.sorted.tsv" "$work/address-streets.tsv" \
-    "$work/numbers.bin" "$work/postcodes.tsv" "$work/street-postcodes.tsv"
+    "$work/numbers.bin" "$work/postcodes.tsv" "$work/street-postcodes.tsv" "$(wc -l < "$work/addresses.sorted.tsv")"
 export PYTHON=$python STAMP_ARGS="--memory-limit $memory --threads $threads"
 export STAMP_LOCAL_ROOT=$src
 mkdir -p "$work/stamped"
@@ -82,20 +108,25 @@ stage stamp-address-streets "$here/proto_stamp_all.sh" "$release" "$work/address
 stage building-names "$python" "$here/proto_join_building_names.py" "$work/stamped/buildings.tsv" \
     "$work/stamped/places.tsv" "$work/stamped/places.named.tsv"
 cat "$work/stamped/places.named.tsv" "$work/stamped/streets.tsv" "$work/stamped/buildings.tsv" \
-    "$work/stamped/address-streets.tsv" "$work/divisions.tsv" > "$work/rows.tsv"
-stage join "$bin/proto-join" "$work/rows.tsv" "$work/address-streets.tsv" "$work/street-postcodes.tsv" \
+    "$work/divisions.tsv" > "$work/rows.tsv"
+test "$(wc -l < "$work/stamped/address-streets.tsv")" -eq "$(wc -l < "$work/address-streets.tsv")"
+stage join "$bin/proto-join" --stamped "$work/rows.tsv" "$work/stamped/address-streets.tsv" "$work/street-postcodes.tsv" \
     "$work/postcodes.tsv" "$work/rows-v9.tsv"
+expected=$(cat "$work/rows.tsv" "$work/address-streets.tsv" "$work/postcodes.tsv" | wc -l)
+test "$(wc -l < "$work/rows-v9.tsv")" -eq "$expected"
 # PROTO_BUILD_ARGS: options for the build, e.g. "--drop-input" (the rows are
 # deleted as soon as they are read, to make room).
+codec=()
+if [[ ${SNAPPY_RECORDS:-0} == 1 ]]; then codec=(--snappy-records); fi
 # shellcheck disable=SC2086
-stage build "$bin/proto-build" ${PROTO_BUILD_ARGS:-} "$work/rows-v9.tsv" "$work/index"
+stage build "$bin/proto-build" ${PROTO_BUILD_ARGS:-} "${codec[@]}" "$work/rows-v9.tsv" "$work/index"
+"$python" -c 'import json,sys; sys.exit(json.load(open(sys.argv[1]))["records"] != int(sys.argv[2]))' "$work/index/meta.json" "$expected"
 mv "$work/numbers.bin" "$work/index/numbers.bin"
 # AFTER_BUILD=0: stop here; the steps that follow are then run as jobs of
 # their own (scripts/proto_after_build_step.sh), with PROTO_BUILD_ARGS
 # holding --build-only.
 if [ "${AFTER_BUILD:-1}" = 1 ]; then
   stage names "$bin/proto-names" "$work/index"
-  stage pointers "$bin/proto-pointers" "$work/index"
   stage reverse "$bin/proto-reverse" "$work/index"
 fi
 echo "== index"

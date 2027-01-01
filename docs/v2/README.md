@@ -1,19 +1,20 @@
 # Overture Geocoder v2 (prototype)
 
-Draft for review. Not published, no service promised.
+Experimental branch. The separate prototype deployment may lag this checkout.
+See the [current contract, costs and coexistence plan](../plans/2027-01-01-v2-coexistence.md).
 
 ## What it is
 
 A geocoder built only from [Overture Maps](https://overturemaps.org/) data.
-It answers three questions:
+It supports three kinds of queries.
 
-- **Search**: text to a place. "herengracht 114 amsterdam", "rijksmuseum",
-  "main st stoneham ma".
-- **Reverse**: a coordinate to the nearest address, street, place or
-  building.
-- **Id**: an Overture (GERS) id to its record.
+- **Search** finds places from text such as "herengracht 114 amsterdam",
+  "rijksmuseum" or "main st stoneham ma".
+- **Reverse** finds a nearby address, street, place or building.
+- **ID lookup** returns an Overture ID's bounding box and, when available,
+  a matching record.
 
-It covers places, streets, named buildings, addresses, divisions (countries
+The world profile covers places, streets, named buildings, addresses, divisions (countries
 down to neighborhoods) and natural features, in one index. The index is a
 set of flat files in object storage (Cloudflare R2). A Cloudflare Worker
 answers a query with a handful of range reads of those files. There is no
@@ -24,15 +25,20 @@ database server.
 | | v1 | v2 |
 |---|---|---|
 | State | production, at `geocoder.bradr.dev` | prototype, on a draft branch |
-| Covers | divisions only | everything listed above |
+| Covers | division search and containment, all-theme ID locator | features listed above |
 | Routes | `/search`, `/reverse`, `/id/:gers_id` | `/v2/search`, `/v2/reverse`, `/v2/id/:id` |
 | Answer shape | its own JSON | GeoJSON with a `geocoding` block, close to what Pelias and Photon return |
 | Storage | SQLite shards in R2 | flat index files in R2 |
 
-v1 stays supported and unchanged. v2 reads v1's public `/id/` route for id
-lookups and writes nothing of v1's. The top-level `README.md` describes v1.
+V1 stays supported and unchanged. The optional V2 ID route reads V1's
+public locator. Omit Worker variable `V1_ORIGIN` to disable that and the
+comparison proxy. Locally use `--id-index ''` to disable all ID requests.
+For a verified single-release pair, set `V1_ID_PIN` to
+`<V2 prefix without trailing slash>@<V1 build version>` or use
+`--id-version <V1 build version>` locally. Without a matching pin and explicit
+current ID, expect a locator with null geometry. Leave the mixed V10 unpaired.
 
-## What works today
+## Earlier deployment and V10 benchmarks
 
 Details, sample answers and limits are in
 [`docs/plans/2026-12-24-v2-what-works-today.md`](../plans/2026-12-24-v2-what-works-today.md).
@@ -60,14 +66,15 @@ third party.
 
 ## Run it
 
-You need Rust, Python 3.11 with `duckdb==2.0.1`, and about 20 GB of disk.
-No account and no key: the build reads Overture's public release.
+For the box below, use Linux, Rust, Python 3.11 with `duckdb==2.0.1`,
+GNU time and about 20 GB of disk. The build reads a public Overture
+release. It needs network access for data and DuckDB extensions.
 
 ```bash
 # 1. Build the tools and run the unit tests
 cd crates
 cargo build --release --locked -p geocoder-proto -p geocoder-local
-cargo test --release --locked -p geocoder-proto --lib
+cargo test --release --locked -p geocoder-proto -p geocoder-local
 cd ..
 
 # 2. Build an index of one box (here: the western Netherlands)
@@ -77,10 +84,10 @@ THREADS=4 MEMORY=6GB scripts/proto_build_from_release.sh \
 
 # 3. Serve it
 crates/target/release/geocoder-local --index /path/to/work/index \
-  --listen 127.0.0.1:8790
+  --listen 127.0.0.1:8790 --id-index ''
 
 # 4. Ask
-curl "http://127.0.0.1:8790/v2/search?q=herengracht+114+amsterdam&limit=1"
+curl "http://127.0.0.1:8790/v2/search?q=herengracht+114+amsterdam&limit=1&autocomplete=false"
 curl "http://127.0.0.1:8790/v2/reverse?lat=52.37608&lon=4.88855"
 ```
 
@@ -91,25 +98,59 @@ the current release id.
 
 ```bash
 python scripts/proto_trial_checks.py http://127.0.0.1:8790   # named checks for the box above
-python scripts/proto_route_smoke.py http://127.0.0.1:8790    # every route, and the error answers
+python scripts/proto_route_smoke.py http://127.0.0.1:8790 --id-disabled
 ```
 
 The same build and checks run on a standard GitHub runner in
 `.github/workflows/v2-trial-build.yml` in about seven minutes.
 
+## Local world trial
+
+Use `requests` and the `zstd` CLI in addition to the regional prerequisites.
+The full trial is expensive. Use a new directory under an existing parent,
+substantially more disk than the box, and an available loopback port 8790.
+Previous forward trials started with about 85 GiB free and ran for hours.
+The world path uses the trial's fixed DuckDB limits and release binaries.
+It does not upload or deploy.
+
+```bash
+SNAPPY_RECORDS=1 WITH_REVERSE=1 scripts/proto_build_from_release.sh \
+  2026-12-16.0 --world /path/to/new-work
+```
+
+Without these switches the world path builds plain forward records only.
+The box always includes reverse and accepts `SNAPPY_RECORDS=1`. The combined
+trial covers addresses with both street and number. The separate
+`addresses-all` trial covers partial points too. The opt-in
+`integrated-reverse` profile of the world trial workflow runs the same
+combined experiment with compression. Existing profiles retain their defaults.
+The world checks write per-case read and rank diagnostics to
+`forward-report.json` inside the work directory. Cases costing at least
+100 reads also log their zero-based fixture position, rank and read
+diagnostics so they can be investigated after the runner is discarded.
+
+For cheaper checks, stream a built index through the codec without writing
+a second copy or run the large-file reader fixture (requires the wasm32
+target, Node and cached Cargo dependencies).
+
+```bash
+cargo run --manifest-path crates/Cargo.toml --release --locked -p geocoder-proto --example record_sizing -- /path/to/index
+cargo test --manifest-path crates/Cargo.toml --locked -p geocoder-proto --test reverse_large -- --ignored
+```
+
 ## Limits and known gaps
 
 - **Prototype.** Routes, fields and ranking can change without notice.
-- **The world index has only been built on one private machine.** The box
-  build above runs anywhere. A world build on hosted runners is planned
-  (`docs/plans/2026-12-24-v2-monthly-workflow.md`) and has not run. The same workflow has run once for the trial box.
+- [World forward builds](../plans/2026-12-31-v2-integrated-forward.md)
+  and [world address reverse builds](../plans/2026-12-31-v2-world-addresses.md)
+  succeeded separately on standard runners. The combined compressed build,
+  upload, activation and rollback still need world validation.
 - **Deploying needs your own Cloudflare account**, an R2 bucket and keys.
   Nothing in the repository holds keys.
 - **Slow queries.** A query that finds little takes seconds on the live
   prototype (median 4.3 s, 95th percentile 8.3 s over 40 such queries).
   Common queries are much faster.
-- **Joined street names** ("Berlinerstraße" for "Berliner Straße") are not
-  found. Split names ("anne frank huis") mostly are.
+- Joined street names have a fallback that can add work on misses.
 - **A street is one point**, so "nearest street" is nearest to that point,
   not to the road's line.
 - **Address ids** mostly answer 404 today, because the addresses and the id
