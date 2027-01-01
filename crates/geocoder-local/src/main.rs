@@ -33,6 +33,7 @@ struct Args {
     /// Where v1's id index is asked (its public `/id/` route).
     id_index: String,
     id_version: Option<String>,
+    division_origin: String,
     defaults: HashMap<String, String>,
 }
 
@@ -52,6 +53,7 @@ fn parse_args() -> Result<Args, String> {
     let listen = values
         .remove("listen")
         .unwrap_or_else(|| "127.0.0.1:8798".into());
+    let division_origin = values.remove("division-origin").unwrap_or_default();
     let id_version = values.remove("id-version");
     let id_index = values
         .remove("id-index")
@@ -74,6 +76,7 @@ fn parse_args() -> Result<Args, String> {
         listen,
         id_index,
         id_version,
+        division_origin,
         defaults,
     })
 }
@@ -82,9 +85,7 @@ fn header(name: &str, value: &str) -> Header {
     Header::from_bytes(name.as_bytes(), value.as_bytes()).expect("static header")
 }
 
-/// What v1's id index says of an id (`None`: it does not know it). The id
-/// has only letters, digits and "-".
-fn ask_id_index(base: &str, id: &str) -> Result<Option<serde_json::Value>, String> {
+fn fetch_v1(url: &str) -> Result<(u16, serde_json::Value), String> {
     let output = std::process::Command::new("curl")
         .args([
             "-sS",
@@ -94,20 +95,25 @@ fn ask_id_index(base: &str, id: &str) -> Result<Option<serde_json::Value>, Strin
             "proto-eval",
             "-w",
             "\n%{http_code}",
+            "--",
+            url,
         ])
-        .arg(format!("{base}{id}"))
         .output()
         .map_err(|error| format!("curl: {error}"))?;
+    if !output.status.success() {
+        return Err("v1 unavailable".into());
+    }
     let text = String::from_utf8_lossy(&output.stdout);
-    let (body, status) = text
-        .rsplit_once('\n')
-        .ok_or("no answer from the id index")?;
-    match status.trim() {
-        "200" => serde_json::from_str(body)
-            .map(Some)
-            .map_err(|error| format!("the id index answered something unreadable: {error}")),
-        "404" => Ok(None),
-        other => Err(format!("the id index answered {other}")),
+    let (body, status) = text.rsplit_once('\n').ok_or("no answer from v1")?;
+    let status = status.trim().parse().map_err(|_| "invalid status")?;
+    Ok((status, serde_json::from_str(body).unwrap_or_default()))
+}
+
+fn ask_id_index(base: &str, id: &str) -> Result<Option<serde_json::Value>, String> {
+    match fetch_v1(&format!("{base}{id}"))? {
+        (200, body) if body.is_object() => Ok(Some(body)),
+        (404, _) => Ok(None),
+        (other, _) => Err(format!("the id index answered {other}")),
     }
 }
 
@@ -224,12 +230,20 @@ fn main() {
                         .query_pairs()
                         .map(|(key, value)| (key.into_owned(), value.into_owned()))
                         .collect();
-                    block_on(reverse_answer(
-                        &FsStorage::new(&args.index),
-                        reverse_tables.as_ref(),
-                        &params,
-                        &data_version,
-                    ))
+                    if params.get("layer").is_some_and(|l| l == "division") {
+                        block_on(geocoder_proto::api::division_answer(
+                            &params,
+                            &args.division_origin,
+                            |url| async move { fetch_v1(&url) },
+                        ))
+                    } else {
+                        block_on(reverse_answer(
+                            &FsStorage::new(&args.index),
+                            reverse_tables.as_ref(),
+                            &params,
+                            &data_version,
+                        ))
+                    }
                 }
                 Route::Id(_) if url.query().is_some_and(|q| !q.is_empty()) => (
                     400,

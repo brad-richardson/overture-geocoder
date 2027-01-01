@@ -1,7 +1,7 @@
 # Overture Geocoder v2 (prototype)
 
 Experimental branch. The separate prototype deployment may lag this checkout.
-See the [current contract, costs and coexistence plan](../plans/2027-01-01-v2-coexistence.md).
+See [division lookup and hard filters](../plans/2027-01-01-v2-division-filters.md) and the [costs and coexistence plan](../plans/2027-01-01-v2-coexistence.md).
 
 ## What it is
 
@@ -37,6 +37,13 @@ For a verified single-release pair, set `V1_ID_PIN` to
 `<V2 prefix without trailing slash>@<V1 build version>` or use
 `--id-version <V1 build version>` locally. Without a matching pin and explicit
 current ID, expect a locator with null geometry. Leave the mixed V10 unpaired.
+
+## Filtering a query
+
+- Use `/v2/search?q=Cambridge&types=locality&bbox=-71.2,42.3,-71,42.5` for localities in the box. `types` selects division subtypes.
+- Use `layer=street,poi` to select feature layers. Search also accepts `address`, `building`, `division` and `postcode`.
+- Search and reverse both enforce `bbox=west,south,east,north` on returned points. Search `viewbox` still provides soft ranking. A returned division may have a separate feature bbox for zooming.
+- Use `/v2/reverse?lat=42.292&lon=-71.036&layer=division` for the V1 administrative hierarchy at the original point. This uses the configured Worker `V1_ORIGIN` or the local CLI's optional `--division-origin`. Omit the origin for standalone point search and reverse.
 
 ## Earlier deployment and V10 benchmarks
 

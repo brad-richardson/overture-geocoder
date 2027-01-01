@@ -148,11 +148,7 @@ impl Layers {
             poi: false,
             building: false,
         };
-        for name in list
-            .split(',')
-            .map(str::trim)
-            .filter(|name| !name.is_empty())
-        {
+        for name in list.split(',').map(str::trim) {
             match name {
                 "address" => layers.address = true,
                 "street" => layers.street = true,
@@ -166,6 +162,7 @@ impl Layers {
 }
 
 pub struct ReverseQuery {
+    pub bbox: Option<crate::viewbox::Viewbox>,
     pub lat: f64,
     pub lon: f64,
     pub limit: usize,
@@ -441,7 +438,7 @@ impl<S: Storage> Reader<'_, S> {
                 else {
                     continue;
                 };
-                if wanted {
+                if wanted && query.bbox.is_none_or(|b| b.contains(lon, lat)) {
                     self.candidates.push(Candidate {
                         distance_m: metres(query.lat, query.lon, lat, lon),
                         lat,
@@ -491,6 +488,9 @@ impl<S: Storage> Reader<'_, S> {
             for row in bytes.chunks_exact(POINT_ROW_BYTES) {
                 let lat = f64::from(i32::from_le_bytes(row[0..4].try_into().unwrap())) / 1e7;
                 let lon = f64::from(i32::from_le_bytes(row[4..8].try_into().unwrap())) / 1e7;
+                if query.bbox.is_some_and(|b| !b.contains(lon, lat)) {
+                    continue;
+                }
                 self.candidates.push(Candidate {
                     distance_m: metres(query.lat, query.lon, lat, lon),
                     lat,
@@ -769,6 +769,7 @@ pub async fn by_id<S: Storage>(
         candidates: Vec::new(),
     };
     let everything = ReverseQuery {
+        bbox: None,
         lat,
         lon,
         limit: 1,
@@ -1224,6 +1225,7 @@ mod tests {
             for (names, layers) in &cases {
                 for (limit, radius_m) in [(1, 1000.0), (5, 1000.0), (3, 150.0), (10, 2000.0)] {
                     let query = ReverseQuery {
+                        bbox: None,
                         lat,
                         lon,
                         limit,
@@ -1260,6 +1262,7 @@ mod tests {
         let tables = block_on(ReverseTables::load(&storage)).unwrap().unwrap();
         for one in truth.iter().filter(|one| one.2 == "address").step_by(37) {
             let query = ReverseQuery {
+                bbox: None,
                 lat: one.0,
                 lon: one.1,
                 limit: 1,
@@ -1303,6 +1306,7 @@ mod tests {
             (70.0, 5.0),
         ] {
             let query = ReverseQuery {
+                bbox: None,
                 lat,
                 lon,
                 limit: 1,
@@ -1360,8 +1364,19 @@ mod tests {
         write_pieces(&dir, 2, 1).unwrap();
         let storage = FsStorage::new(&dir);
         let tables = block_on(ReverseTables::load(&storage)).unwrap().unwrap();
+        let clipped = ReverseQuery {
+            lat: 42.,
+            lon: -71.,
+            limit: 1,
+            radius_m: 100.,
+            layers: Layers::parse("address").unwrap(),
+            bbox: crate::viewbox::Viewbox::parse("-71,42.00005,-70,43"),
+        };
+        let (only, _) = block_on(reverse(&storage, &tables, &clipped)).unwrap();
+        assert_eq!(only[0].unit, "C");
         for limit in [1, 2, 5] {
             let query = ReverseQuery {
+                bbox: None,
                 lat: 42.,
                 lon: -71.,
                 limit,

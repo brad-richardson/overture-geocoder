@@ -4,6 +4,7 @@ use geocoder_proto::api::search_answer;
 use geocoder_proto::fs::FsStorage;
 use geocoder_proto::numbers::BlockWriter;
 use geocoder_proto::search::{Index, Tables};
+use serde_json::json;
 use std::collections::HashMap;
 use std::fs;
 use std::process::Command;
@@ -25,7 +26,7 @@ fn house_matches_the_requested_postcode_and_number_components() {
                 unit,
                 code,
                 -71.0,
-                42.0,
+                if *unit == "B" { 42.001 } else { 42.0 },
                 &format!("{next:08x}-0000-4000-8000-000000000000"),
             );
         }
@@ -126,5 +127,23 @@ fn house_matches_the_requested_postcode_and_number_components() {
             assert_eq!(results[0]["housenumber"], n, "{q}: {results:?}");
         }
     }
+    // A street block's point and the unit without a suffix are both
+    // outside this box. Filtering after choosing a unit loses 14 B.
+    let mut params = HashMap::from([
+        ("q".into(), "14 Main Street Testville".into()),
+        ("layer".into(), "address".into()),
+        ("bbox".into(), "-71.1,42.0005,-70.9,42.002".into()),
+        ("limit".into(), "1".into()),
+        ("autocomplete".into(), "false".into()),
+    ]);
+    let (_, body, _, _) = block_on(search_answer(&index, &params, "fixture"));
+    let g = &body["features"][0]["properties"]["geocoding"];
+    assert_eq!(g["unit"], "B");
+    assert_eq!(g["layer"], "address");
+    params.insert("q".into(), "12 Main Street Testville".into());
+    assert_eq!(
+        block_on(search_answer(&index, &params, "fixture")).1["features"],
+        json!([])
+    );
     fs::remove_dir_all(&dir).unwrap();
 }

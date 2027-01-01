@@ -2,6 +2,8 @@
 
 2027-01-01 · proposal and local results on `v2/local-iteration`. No deployment, hosted build, production change or new service dependency.
 
+**Follow-up.** [Division lookup and hard filters](2027-01-01-v2-division-filters.md) updates the request contract below. The existing forward records already carried some land extents. The API now exposes them and supports layer, subtype and bbox filtering.
+
 ## Decision
 
 Keep V1 on its own production Worker and releases. Share the work behind ID lookup first. V1 already builds the all-theme registry once per release. V2 can reuse that investment through the existing read-only API. This avoids a second registry build and copy. It saves nothing against today's single build, and every uncached V2 ID lookup adds an upstream request. Search and reverse work with ID access switched off.

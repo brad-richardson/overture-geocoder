@@ -74,6 +74,7 @@ pub async fn check_world_pages() {
     let tables = ReverseTables::load(&storage).await.unwrap().unwrap();
     for (lat, lon) in [(10., 5.), (55., 70.)] {
         let query = ReverseQuery {
+            bbox: None,
             lat,
             lon,
             layers: Layers::parse("address").unwrap(),

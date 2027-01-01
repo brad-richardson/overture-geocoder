@@ -42,7 +42,7 @@ namespace_id = "2001"
 simple = { limit = 120, period = 60 }
 
 [vars]
-# Remove to disable V1 forwarding. The mixed-release v10 has no ID pin.
+# Remove to disable V1 forwarding, including explicit layer=division reverse. The mixed-release v10 has no ID pin.
 # Set V1_ID_PIN to "<index prefix without trailing slash>@<V1 build version>"
 # only for a verified pair built from one release. Otherwise IDs are locators.
 V1_ORIGIN = "https://geocoder.bradr.dev"

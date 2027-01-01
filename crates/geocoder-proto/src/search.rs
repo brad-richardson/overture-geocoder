@@ -177,6 +177,7 @@ pub struct Query<'a> {
     pub proximity: Option<(f64, f64)>,
     /// When set, proximity is the center used for retrieval and distances.
     pub viewbox: Option<crate::viewbox::Viewbox>,
+    pub filters: crate::filters::Filters,
     pub autocomplete: bool,
     pub limit: usize,
 }
@@ -1561,10 +1562,11 @@ impl<S: Storage> Index<S> {
                 let (x0, y0) = cell_xy(ymin, xmin);
                 let (x1, y1) = cell_xy(ymax, xmax);
                 let (x0, y0, x1, y1) = (i64::from(x0), i64::from(y0), i64::from(x1), i64::from(y1));
+                let x1 = if xmin > xmax { x1 + side } else { x1 };
                 if x1 - x0 < BOX_MAX_CELLS && y1 - y0 < BOX_MAX_CELLS && x1 >= x0 {
                     rings.push(
                         (y0..=y1)
-                            .flat_map(|y| (x0..=x1).map(move |x| (x, y)))
+                            .flat_map(|y| (x0..=x1).map(move |x| (x.rem_euclid(side), y)))
                             .collect(),
                     );
                     spot
@@ -1684,7 +1686,16 @@ impl<S: Storage> Index<S> {
                 let key = match *spot {
                     Spot::Near(lon, lat) => 2 + morton(lat, lon),
                     Spot::Within([xmin, ymin, xmax, ymax]) => {
-                        (1 << 60) + morton((ymin + ymax) / 2.0, (xmin + xmax) / 2.0)
+                        let lon = if xmin > xmax {
+                            (xmin + xmax) / 2.0 + 180.0
+                        } else {
+                            (xmin + xmax) / 2.0
+                        };
+                        (1 << 60)
+                            + morton(
+                                (ymin + ymax) / 2.0,
+                                if lon > 180.0 { lon - 360.0 } else { lon },
+                            )
                     }
                 };
                 parts.push((key, Some(*spot)));
@@ -1947,6 +1958,7 @@ impl<S: Storage> Index<S> {
         partial: bool,
         postcode: Option<&str>,
         written_number: Option<&str>,
+        bbox: Option<crate::viewbox::Viewbox>,
     ) -> Option<NumberRow> {
         if !self.tables.has_numbers {
             return None;
@@ -1963,9 +1975,10 @@ impl<S: Storage> Index<S> {
         // A postcode on a street block does not describe every number in it.
         // Filter *before* choosing between units, spellings or completions.
         let eligible = |row: &&NumberRow| {
-            postcode.is_none_or(|code| {
-                crate::numbers::postcode_key(&row.postcode).eq_ignore_ascii_case(code)
-            })
+            bbox.is_none_or(|b| b.contains(row.lon, row.lat))
+                && postcode.is_none_or(|code| {
+                    crate::numbers::postcode_key(&row.postcode).eq_ignore_ascii_case(code)
+                })
         };
         if let Some(given) = written_number {
             // 12/34 and 1/234 have the same normalized key. Check the
@@ -2634,6 +2647,7 @@ impl<S: Storage> Index<S> {
         // answering with the town called Tama lost four division cases.
         self.name_answer.set(false);
         let try_names = self.names_on.get()
+            && query.filters.divisions()
             && query.proximity.is_none()
             && !(query.autocomplete && ends_mid_word(query.text));
         let (_, _, _, named) = futures_util::future::join4(
@@ -2953,7 +2967,11 @@ impl<S: Storage> Index<S> {
         if mode != Mode::Strict && scope.multipart.as_ref().is_some_and(|(at, _)| index == *at) {
             return pool;
         }
-        if interpretation.joined != self.joined_pass.get() {
+        if !query
+            .filters
+            .allows_reading(interpretation.number.is_some())
+            || interpretation.joined != self.joined_pass.get()
+        {
             return pool;
         }
         // A reading with a postcode is gathered as the name and the
@@ -3151,7 +3169,32 @@ impl<S: Storage> Index<S> {
         } else {
             query.proximity
         };
+        // Read a small hard box directly, even if a supplied ranking point
+        // is far outside it. Larger boxes use the usual bounded retrieval.
+        // For a house, the street posting itself can lie outside the box.
         let points: Vec<Spot> = match proximity {
+            Some(point) if query.filters.bbox.is_some() => {
+                let b = query.filters.bbox.unwrap();
+                let [w, s, e, n] = b.bounds();
+                let (x0, y0) = cell_xy(s, w);
+                let (x1, y1) = cell_xy(n, e);
+                let side = 1u32 << CELL_BITS;
+                let width = if e < w { side + x1 - x0 } else { x1 - x0 };
+                if interpretation.number.is_none()
+                    && interpretation.postcode.is_none()
+                    && i64::from(width) < BOX_MAX_CELLS
+                    && i64::from(y1 - y0) < BOX_MAX_CELLS
+                {
+                    vec![Spot::Within(b.bounds())]
+                } else {
+                    let (x, y) = if b.contains(point.0, point.1) {
+                        point
+                    } else {
+                        b.center()
+                    };
+                    vec![Spot::Near(x, y)]
+                }
+            }
             Some((lon, lat)) => vec![Spot::Near(lon, lat)],
             // A division the query named: read long lists inside it, or
             // around its centre if it is a whole region or country.
@@ -3267,6 +3310,9 @@ impl<S: Storage> Index<S> {
                         .collect();
                     let numbered = interpretation.number.is_some();
                     let accept = |entry: &Entry| {
+                        if !query.filters.possible(entry) {
+                            return false;
+                        }
                         let is_division = entry.flags & FLAG_DIVISION != 0;
                         // A numbered reading is of streets only; an address
                         // street answers nothing else.
@@ -3895,7 +3941,14 @@ impl<S: Storage> Index<S> {
                         };
                         let code = interpretation.postcode.as_deref().or(context_code);
                         found = self
-                            .house_number(fields[0], number, partial, code, given)
+                            .house_number(
+                                fields[0],
+                                number,
+                                partial,
+                                code,
+                                given,
+                                query.filters.bbox,
+                            )
                             .await;
                         // A postcode with only a number must yield that exact
                         // address. Don't stand in for a multipart guess either.
@@ -3967,6 +4020,14 @@ impl<S: Storage> Index<S> {
                     fields[9].parse().unwrap_or(0.0),
                 ),
             };
+            let kind = match fields[FIELD_KIND] {
+                _ if address_stand_in => "street",
+                "" => "poi",
+                kind => kind,
+            };
+            if !query.filters.matches(kind, fields[3], lon, lat) {
+                continue;
+            }
             let (housenumber, street) = match &found {
                 Some(row) => (row.house_label(), fields[1].to_string()),
                 None => (String::new(), String::new()),
@@ -4056,11 +4117,7 @@ impl<S: Storage> Index<S> {
                     Mode::OneTypo | Mode::Fuzzy => "one_typo",
                     Mode::IgnoreLocality => "ignored_locality",
                 },
-                kind: match fields[FIELD_KIND] {
-                    _ if address_stand_in => "street".to_string(),
-                    "" => "poi".to_string(),
-                    kind => kind.to_string(),
-                },
+                kind: kind.to_string(),
                 prominence,
                 locality_matched,
                 extra: fields[FIELD_EXTRA].to_string(),

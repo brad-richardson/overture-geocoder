@@ -80,11 +80,20 @@ pub fn supported_parameters(route: Route<'_>, params: &HashMap<String, String>) 
     params.keys().all(|key| match route {
         Route::Search => matches!(
             key.as_str(),
-            "q" | "viewbox" | "proximity" | "lat" | "lon" | "limit" | "autocomplete" | "debug"
+            "q" | "bbox"
+                | "layer"
+                | "types"
+                | "viewbox"
+                | "proximity"
+                | "lat"
+                | "lon"
+                | "limit"
+                | "autocomplete"
+                | "debug"
         ),
         Route::Reverse => matches!(
             key.as_str(),
-            "lat" | "lon" | "limit" | "radius" | "layer" | "debug"
+            "lat" | "lon" | "limit" | "radius" | "layer" | "bbox" | "debug"
         ),
         Route::Id(_) => false,
         _ => true,
@@ -130,6 +139,25 @@ async fn forward_as<S: Storage>(
             );
         }
     }
+    let bbox = match bounds(params) {
+        Ok(value) => value,
+        Err(message) => return error(400, "invalid_request", message),
+    };
+    if bbox.is_some() && params.contains_key("viewbox") {
+        return error(
+            400,
+            "invalid_request",
+            "choose a hard bbox or a soft viewbox",
+        );
+    }
+    let filters = match crate::filters::Filters::parse(
+        params.get("layer").map(String::as_str),
+        params.get("types").map(String::as_str),
+        bbox,
+    ) {
+        Ok(filters) => filters,
+        Err(message) => return error(400, "invalid_request", message),
+    };
     let viewbox = match params.get("viewbox") {
         None => None,
         Some(_) if params.contains_key("proximity") => {
@@ -177,7 +205,11 @@ async fn forward_as<S: Storage>(
     };
     let query = Query {
         text,
-        proximity: viewbox.map(Viewbox::center).or(proximity),
+        proximity: viewbox
+            .map(Viewbox::center)
+            .or(proximity)
+            .or_else(|| bbox.map(Viewbox::center)),
+        filters,
         viewbox,
         autocomplete: params
             .get("autocomplete")
@@ -316,6 +348,11 @@ async fn forward_as<S: Storage>(
                     distance_m: hit.distance_km.unwrap_or(0.0) * 1000.0,
                 };
                 let mut one = feature(&found, hit.distance_km.is_some());
+                if hit.kind == "division" {
+                    if let Some(extent) = Viewbox::parse(&hit.extra) {
+                        one["bbox"] = json!(extent.bounds());
+                    }
+                }
                 one["properties"]["geocoding"]["match"] = json!(hit.match_kind);
                 one
             })
@@ -329,6 +366,7 @@ async fn forward_as<S: Storage>(
         if let Some(viewbox) = viewbox {
             asked["viewbox"] = json!(viewbox.bounds());
         }
+        echo_filters(&mut asked, params, bbox);
         let mut body = collection(features, asked, data_version);
         if params.get("debug").is_some_and(|value| value == "1") {
             body["debug"] = json!({"reads": reads, "bytes": bytes, "rounds": rounds,
@@ -386,6 +424,28 @@ async fn forward_as<S: Storage>(
 use crate::reverse::{self, Found, Layers, ReverseQuery, ReverseTables};
 
 const GEOCODEJSON_VERSION: &str = "0.1.0";
+
+fn bounds(params: &HashMap<String, String>) -> Result<Option<Viewbox>, &'static str> {
+    params
+        .get("bbox")
+        .map(|s| {
+            Viewbox::parse(s).ok_or(
+                "bbox must be west,south,east,north with valid coordinates and positive area",
+            )
+        })
+        .transpose()
+}
+
+fn echo_filters(asked: &mut Value, params: &HashMap<String, String>, bbox: Option<Viewbox>) {
+    if let Some(b) = bbox {
+        asked["bbox"] = json!(b.bounds());
+    }
+    for k in ["layer", "types"] {
+        if let Some(v) = params.get(k) {
+            asked[k] = json!(v);
+        }
+    }
+}
 
 fn error(status: u16, code: &str, message: &str) -> (u16, Value, u64, u64) {
     (status, json!({"error": code, "message": message}), 0, 0)
@@ -517,27 +577,9 @@ pub async fn reverse_answer<S: Storage>(
         return error(400, "invalid_request", "unsupported reverse parameter");
     }
     let number = |name: &str| params.get(name).map(|value| value.trim().parse::<f64>());
-    let lat = match number("lat") {
-        Some(Ok(lat)) if (-90.0..=90.0).contains(&lat) => lat,
-        Some(Ok(_)) => return error(400, "invalid_request", "lat must be between -90 and 90"),
-        _ => {
-            return error(
-                400,
-                "invalid_request",
-                "lat is required and must be a number",
-            )
-        }
-    };
-    let lon = match number("lon") {
-        Some(Ok(lon)) if (-180.0..=180.0).contains(&lon) => lon,
-        Some(Ok(_)) => return error(400, "invalid_request", "lon must be between -180 and 180"),
-        _ => {
-            return error(
-                400,
-                "invalid_request",
-                "lon is required and must be a number",
-            )
-        }
+    let (lat, lon) = match coordinates(params) {
+        Ok(point) => point,
+        Err(msg) => return error(400, "invalid_request", msg),
     };
     let limit = match params.get("limit").map(|value| value.parse::<usize>()) {
         None => 1,
@@ -556,6 +598,10 @@ pub async fn reverse_answer<S: Storage>(
             )
         }
     };
+    let bbox = match bounds(params) {
+        Ok(value) => value,
+        Err(message) => return error(400, "invalid_request", message),
+    };
     let layers = match params.get("layer") {
         None => Layers::DEFAULT,
         Some(list) => match Layers::parse(list) {
@@ -564,7 +610,7 @@ pub async fn reverse_answer<S: Storage>(
                 return error(
                     400,
                     "invalid_request",
-                    "layer is a comma list of address, street, poi, building",
+                    "choose division alone or a comma list of address, street, poi, building",
                 )
             }
         },
@@ -577,6 +623,7 @@ pub async fn reverse_answer<S: Storage>(
         );
     };
     let query = ReverseQuery {
+        bbox,
         lat,
         lon,
         limit,
@@ -591,6 +638,7 @@ pub async fn reverse_answer<S: Storage>(
                 json!({"lat": lat, "lon": lon, "limit": limit, "radius": radius_m / 1000.0}),
                 data_version,
             );
+            echo_filters(&mut body["geocoding"]["query"], params, bbox);
             // A dense place can end the search before the radius asked for.
             if !stats.certain {
                 body["geocoding"]["radius_searched"] = json!((stats.searched_m).round() / 1000.0);
@@ -608,6 +656,132 @@ pub async fn reverse_answer<S: Storage>(
             0,
         ),
     }
+}
+
+/// Resolve the original coordinate through the existing division service.
+/// Keep the upstream version and hierarchy separate from V2 point results.
+/// Request debug so even a no-match carries the generation that answered it.
+pub async fn division_answer<F, Fut>(
+    params: &HashMap<String, String>,
+    origin: &str,
+    fetch: F,
+) -> (u16, Value, u64, u64)
+where
+    F: FnOnce(String) -> Fut,
+    Fut: std::future::Future<Output = Result<(u16, Value), String>>,
+{
+    if params.get("layer").map(String::as_str) != Some("division")
+        || !supported_parameters(Route::Reverse, params)
+        || params.contains_key("radius")
+        || params.get("limit").is_some_and(|n| n != "1")
+    {
+        return error(
+            400,
+            "invalid_request",
+            "division lookup returns one hierarchy and takes no radius",
+        );
+    }
+    let (lat, lon) = match coordinates(params) {
+        Ok(point) => point,
+        Err(msg) => return error(400, "invalid_request", msg),
+    };
+    let bbox = match bounds(params) {
+        Ok(value) => value,
+        Err(msg) => return error(400, "invalid_request", msg),
+    };
+    let origin = origin.trim_end_matches('/');
+    if origin.is_empty() {
+        return error(
+            501,
+            "division_index_disabled",
+            "no division service configured",
+        );
+    }
+    let url = format!("{origin}/reverse?lat={lat}&lon={lon}&debug=true");
+    let (status, result) = match fetch(url).await {
+        Ok((429, _)) => return error(429, "rate_limited", "division service rate limited"),
+        Ok(pair @ (200 | 404, _)) => pair,
+        _ => return error(502, "division_unavailable", "division service failed"),
+    };
+    let invalid = || error(502, "division_unreadable", "invalid division response");
+    let Some(version) = result["data_version"].as_str().filter(|s| !s.is_empty()) else {
+        return invalid();
+    };
+    let mut features = Vec::new();
+    if status == 200 {
+        let Some((item, x, y)) = division_feature(&result) else {
+            return invalid();
+        };
+        if bbox.is_none_or(|b| b.contains(x, y)) {
+            features.push(item);
+        }
+    } else if !result["error"].is_string() {
+        return invalid();
+    }
+    let mut asked = json!({"lat":lat,"lon":lon,"limit":1});
+    echo_filters(&mut asked, params, bbox);
+    let mut body = collection(features, asked, version);
+    body["geocoding"]["source"] = json!("v1/reverse");
+    if params.get("debug").is_some_and(|s| s == "1") {
+        body["debug"] = result["debug"].clone();
+    }
+    (200, body, 0, 0)
+}
+
+fn division_feature(result: &Value) -> Option<(Value, f64, f64)> {
+    let id = result["gers_id"].as_str()?;
+    let subtype = result["subtype"].as_str()?;
+    let name = result["primary_name"].as_str()?;
+    let lat = result["lat"].as_f64()?;
+    let lon = result["lon"].as_f64()?;
+    let distance = result["distance_km"].as_f64()?;
+    let bounds = result["boundingbox"].as_array()?;
+    let [w, s, e, n] = bounds.as_slice() else {
+        return None;
+    };
+    let (w, s, e, n) = (w.as_f64()?, s.as_f64()?, e.as_f64()?, n.as_f64()?);
+    if !plausible_id(id)
+        || subtype.is_empty()
+        || name.is_empty()
+        || !(-90.0..=90.0).contains(&lat)
+        || !(-180.0..=180.0).contains(&lon)
+        || !(-180.0..=180.0).contains(&w)
+        || !(-180.0..=180.0).contains(&e)
+        || !(-90.0..=90.0).contains(&s)
+        || !(s..=90.0).contains(&n)
+        || distance < 0.0
+    {
+        return None;
+    }
+    let mut item = feature(
+        &Found {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            kind: "division".into(),
+            category: subtype.to_owned(),
+            lat,
+            lon,
+            ..Found::default()
+        },
+        false,
+    );
+    item["bbox"] = json!(bounds);
+    let geo = &mut item["properties"]["geocoding"];
+    geo["distance"] = json!(distance);
+    geo["confidence"] = json!(result["confidence"].as_str()?);
+    geo["hierarchy"] = json!(result["hierarchy"].as_array()?);
+    Some((item, lon, lat))
+}
+
+fn coordinates(params: &HashMap<String, String>) -> Result<(f64, f64), &'static str> {
+    let number = |key| params.get(key).and_then(|s| s.trim().parse::<f64>().ok());
+    let lat = number("lat")
+        .filter(|v| (-90.0..=90.0).contains(v))
+        .ok_or("lat must be between -90 and 90")?;
+    let lon = number("lon")
+        .filter(|v| (-180.0..=180.0).contains(v))
+        .ok_or("lon must be between -180 and 180")?;
+    Ok((lat, lon))
 }
 
 fn canonical_id(id: &str) -> String {

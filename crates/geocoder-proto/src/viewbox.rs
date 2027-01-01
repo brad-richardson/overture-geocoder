@@ -57,6 +57,29 @@ impl Viewbox {
         self.center
     }
 
+    /// Inclusive point filter, independent of soft ranking.
+    pub fn contains(self, lon: f64, lat: f64) -> bool {
+        let [w, s, e, n] = self.bounds;
+        (s..=n).contains(&lat)
+            && if w <= e {
+                (w..=e).contains(&lon)
+            } else {
+                lon >= w || lon <= e
+            }
+    }
+
+    /// Quantization is monotone. Only discard postings definitely outside.
+    pub(crate) fn may_contain(self, entry: &crate::format::Entry) -> bool {
+        use crate::format::{quantize_lat, quantize_lon};
+        let [w, s, e, n] = self.bounds;
+        (quantize_lat(s)..=quantize_lat(n)).contains(&entry.lat_q)
+            && if w <= e {
+                (quantize_lon(w)..=quantize_lon(e)).contains(&entry.lon_q)
+            } else {
+                entry.lon_q >= quantize_lon(w) || entry.lon_q <= quantize_lon(e)
+            }
+    }
+
     /// Full weight on screen, half in the surrounding rectangle twice as
     /// wide and tall. Retain some distance preference within each band.
     pub(crate) fn weight(self, lon: f64, lat: f64, point_weight: f64) -> f64 {
@@ -96,6 +119,30 @@ mod tests {
             "0,-inf,1,1",
         ] {
             assert!(Viewbox::parse(s).is_none(), "{s}");
+        }
+    }
+
+    #[test]
+    fn hard_bounds_wrap_and_include_edges() {
+        use crate::format::{quantize_lat, quantize_lon, Entry};
+        let b = Viewbox::parse("170,-12,-170,9").unwrap();
+        for (lon, lat, inside) in [
+            (170., -12., true),
+            (-170., 9., true),
+            (-179., 0., true),
+            (179., 0., true),
+            (0., 0., false),
+            (175., 10., false),
+        ] {
+            assert_eq!(b.contains(lon, lat), inside);
+            assert_eq!(
+                b.may_contain(&Entry {
+                    lat_q: quantize_lat(lat),
+                    lon_q: quantize_lon(lon),
+                    ..Entry::default()
+                }),
+                inside
+            );
         }
     }
 

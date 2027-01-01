@@ -1160,6 +1160,30 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
             &serde_json::json!({"error":"invalid_request", "message":"unsupported parameter"}),
         );
     }
+    if wanted == Route::Reverse && params.get("layer").is_some_and(|l| l == "division") {
+        let (status, body, _, _) =
+            geocoder_proto::api::division_answer(&params, origin, |target| async move {
+                let url = worker::Url::parse(&target).map_err(|e| e.to_string())?;
+                let mut upstream = worker::Fetch::Url(url)
+                    .send()
+                    .await
+                    .map_err(|e| e.to_string())?;
+                let status = upstream.status_code();
+                let value = if matches!(status, 200 | 404) {
+                    upstream.json().await.map_err(|e| e.to_string())?
+                } else {
+                    serde_json::Value::Null
+                };
+                Ok((status, value))
+            })
+            .await;
+        let mut response = json(status, &body)?;
+        response.headers_mut().set("Cache-Control", "no-store")?;
+        if let Some(version) = body["geocoding"]["data_version"].as_str() {
+            response.headers_mut().set("X-Data-Version", version)?;
+        }
+        return Ok(response);
+    }
     let host = url.host_str().map(str::to_string);
     // One lookup object per index version, named by it: a new index never
     // reads an old dictionary.
