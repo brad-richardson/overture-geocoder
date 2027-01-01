@@ -1,7 +1,7 @@
 """Measure credential-free world projection and indexing on disposable runners.
 
-File partitioning is only valid for projections that do not group across files.
-Streets and base stay together. This does not publish a linked, stamped index.
+Only places and buildings can be partitioned before the integrated join.
+The integrated-split profile includes suggestions, reverse and manifest checks.
 """
 import hashlib
 import json
@@ -27,13 +27,13 @@ def plan(request, message):
     if not request:
         request = next((line.removeprefix("World trial:").strip()
                         for line in message.splitlines() if line.startswith("World trial:")), "")
-    if request in ("integrated", "integrated-reverse", "audit", "context", "combined", "addresses", "addresses-all"):
+    if request in ("integrated", "integrated-reverse", "integrated-split", "audit", "context", "combined", "addresses", "addresses-all"):
         return [request]
     if request == "all":
         return allowed
     parts = request.split()
     if not parts or not set(parts) <= set(allowed) or len(parts) != len(set(parts)):
-        raise ValueError(f"expected integrated, integrated-reverse, audit, context, addresses, addresses-all, combined, all or distinct parts from {allowed}")
+        raise ValueError(f"expected integrated, integrated-reverse, integrated-split, audit, context, addresses, addresses-all, combined, all or distinct parts from {allowed}")
     return parts
 
 
@@ -149,7 +149,9 @@ LIMITS = ["--threads", "4", "--memory-limit", "6GB"]
 
 
 def stage(label, *cmd):
-    subprocess.run(["/usr/bin/time", "-f", f"STAGE {label} %e s peak RSS %M KiB", *cmd], check=True)
+    print(f"START {label}", flush=True)
+    fmt = f"STAGE {label} %e s peak RSS %M KiB cpu=%P user=%U sys=%S status=%x"
+    subprocess.run(["/usr/bin/time", "-f", fmt, *cmd], check=True)
 
 
 def project(release, part, work, prepare=False):
@@ -232,8 +234,10 @@ def combine(release, theme, work):
 
 
 def run(release, part, work, step=None):
-    if part in ("integrated", "integrated-reverse"):
-        flags = ["env", "SNAPPY_RECORDS=1", "WITH_REVERSE=1"] if part == "integrated-reverse" else []
+    if part in ("integrated", "integrated-reverse", "integrated-split"):
+        flags = ["env", "SNAPPY_RECORDS=1", "WITH_REVERSE=1"] if part != "integrated" else []
+        if part == "integrated-split":
+            flags.append("SPLIT_SEARCH=1")
         stage(f"{part}-{step}", *flags, sys.executable, "-u", "-m", "scripts.proto_integrated",
               release, work, step)
         return
@@ -268,7 +272,9 @@ def memory():
     return fields["MemAvailable"], fields["SwapTotal"] - fields["SwapFree"]
 
 
-def measure(work, done):
+def measure(work, done, step, outcome):
+    started = time.monotonic()
+    next_report = started
     initial = low = shutil.disk_usage(work.parent).free
     available, swap = memory()
     while True:
@@ -276,10 +282,19 @@ def measure(work, done):
         available = min(available, free)
         swap = max(swap, used)
         low = min(low, shutil.disk_usage(work.parent).free)
-        if done.wait(2):
-            print(f"PRESSURE disk_used_MiB={(initial-low)//2**20} min_free_MiB={low//2**20} "
-                  f"min_available_RAM_MiB={available} max_swap_used_MiB={swap}")
-            return
+        now = time.monotonic()
+        if now >= next_report or done.is_set():
+            row = dict(step=step, elapsed_s=round(now-started, 1), time=int(time.time()),
+                       status=outcome["status"], free_MiB=shutil.disk_usage(work.parent).free >> 20,
+                       disk_used_MiB=(initial-low) >> 20, min_free_MiB=low >> 20,
+                       min_available_RAM_MiB=available, max_swap_used_MiB=swap)
+            print("PRESSURE", " ".join(f"{k}={v}" for k, v in row.items()), flush=True)
+            with (work.parent / "pressure.jsonl").open("a") as output:
+                print(json.dumps(row), file=output)
+            if done.is_set() and row["status"] != "running":
+                return
+            next_report = now + 60
+        done.wait(2)
 
 
 if __name__ == "__main__":
@@ -290,10 +305,16 @@ if __name__ == "__main__":
     else:
         work = Path(sys.argv[3])
         done = threading.Event()
-        monitor = threading.Thread(target=measure, args=(work, done))
+        step = sys.argv[4] if len(sys.argv) > 4 else sys.argv[2]
+        outcome = {"status": "running"}
+        monitor = threading.Thread(target=measure, args=(work, done, step, outcome))
         monitor.start()
         try:
             run(sys.argv[1], sys.argv[2], work, *sys.argv[4:])
+            outcome["status"] = "ok"
+        except BaseException:
+            outcome["status"] = "failed"
+            raise
         finally:
             done.set()
             monitor.join()

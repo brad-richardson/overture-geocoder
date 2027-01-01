@@ -3,6 +3,7 @@
 //! `--work <dir>`: where the build keeps its work files (default: inside the
 //! output directory). `--run-entries <n>`: posting entries per sorted run.
 //! `--drop-input`: delete the rows file once the records are written.
+//! `--split-search`: omit old prefix lists and build the suggestion pages.
 //! `--snappy-records`: compress each 64-row record block independently.
 //! `--build-only`: stop after the build proper; `proto-accel` and
 //! `proto-tables` then derive the remaining files, which lets that be a
@@ -24,9 +25,11 @@ fn main() {
     let mut drop_input = false;
     let mut build_only = false;
     let mut snappy_records = false;
+    let mut split_search = false;
     while args.first().is_some_and(|flag| flag.starts_with("--")) {
         let flag = args.remove(0);
         match flag.as_str() {
+            "--split-search" => split_search = true,
             "--snappy-records" => snappy_records = true,
             "--drop-input" => drop_input = true,
             "--build-only" => build_only = true,
@@ -35,9 +38,9 @@ fn main() {
             _ => args.clear(),
         }
     }
-    if args.len() != 2 {
+    if args.len() != 2 || (split_search && (older || build_only)) {
         eprintln!(
-            "usage: proto-build [--v8] [--work <dir>] [--run-entries <n>] [--drop-input] [--build-only] [--snappy-records] <rows.tsv> <output-dir>"
+            "usage: proto-build [--v8] [--work <dir>] [--run-entries <n>] [--drop-input] [--build-only] [--snappy-records] [--split-search] <rows.tsv> <output-dir>"
         );
         std::process::exit(2);
     }
@@ -55,6 +58,7 @@ fn main() {
     }
     options.drop_input = drop_input;
     options.snappy_records = snappy_records;
+    options.split_search = split_search;
     let staging = geocoder_proto::build::LocalFolder(out.to_path_buf());
     geocoder_proto::text::set_one_form(!older);
     let started = Instant::now();
@@ -81,6 +85,15 @@ fn main() {
                 {
                     eprintln!("error: {message}");
                     std::process::exit(1);
+                }
+            }
+            if split_search {
+                match geocoder_proto::suggest::build::write(out) {
+                    Ok(n) => log(&format!("suggestions ready: {n} entries")),
+                    Err(message) => {
+                        eprintln!("error: incomplete split index: {message}");
+                        std::process::exit(1);
+                    }
                 }
             }
             eprintln!(

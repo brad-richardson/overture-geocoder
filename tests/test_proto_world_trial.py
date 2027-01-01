@@ -93,3 +93,14 @@ def test_integrated_reverse_opt_in(monkeypatch, tmp_path):
         assert calls[-2][1:4] == ("env", "SNAPPY_RECORDS=1", "WITH_REVERSE=1")
         assert calls[-2][4:] == calls[-1][1:]
         assert "WITH_REVERSE=1" not in calls[-1]
+
+
+def test_split_world_profile(monkeypatch, tmp_path):
+    from scripts import proto_world_trial as trial
+
+    calls = []
+    monkeypatch.setattr(trial, "stage", lambda *args: calls.append(args))
+    assert plan("", "World trial: integrated-split") == ["integrated-split"]
+    for step in ("numbers", "index", "check", "seal"):
+        trial.run("release", "integrated-split", tmp_path, step)
+        assert calls[-1][1:5] == ("env", "SNAPPY_RECORDS=1", "WITH_REVERSE=1", "SPLIT_SEARCH=1")

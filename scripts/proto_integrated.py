@@ -108,12 +108,15 @@ def build(work):
     expected = count(rows)
     print(f"COVERAGE rows={expected} bytes={rows.stat().st_size}")
     codec = ["--snappy-records"] if os.getenv("SNAPPY_RECORDS") == "1" else []
+    split = os.getenv("SPLIT_SEARCH") == "1"
+    if split:
+        codec.append("--split-search")
     stage("index", BIN / "proto-build", "--drop-input", *codec, rows, index)
     if json.loads((index / "meta.json").read_text())["records"] != expected:
         raise ValueError("record count changed during indexing")
     restore(index / "numbers.bin")
     stage("names", BIN / "proto-names", index)
-    if os.getenv("WITH_SUGGEST") == "1":
+    if not split and os.getenv("WITH_SUGGEST") == "1":
         stage("suggest", BIN / "proto-suggest", index)
     if os.getenv("WITH_REVERSE") == "1":
         stage("reverse", BIN / "proto-reverse", index)
@@ -181,8 +184,86 @@ def check_reverse(url, work):
     print(f"CHECK reverse_source_locations={len(sample)}")
 
 
+def public_checks(url):
+    """Exercise actual public paths, independent of the diagnostic comparison route."""
+    probes = [
+        ("autocomplete", dict(q="Rotterd", types="locality"), "division", "rotterdam"),
+        ("search", dict(q="Keizersgracht 109 Amsterdam", layer="address"), "address", "keizersgracht"),
+        ("reverse", dict(lat=52.3765, lon=4.887, layer="address", radius=0.5), "address", ""),
+    ]
+    versions = set()
+    for path, query, layer, expected in probes:
+        with urllib.request.urlopen(f"{url}/v2/{path}?" + urllib.parse.urlencode(query), timeout=60) as response:
+            data = json.load(response)
+            version = response.headers.get("X-Data-Version")
+            if not version or version != data["geocoding"]["data_version"]:
+                raise ValueError(f"{path}: missing or inconsistent version")
+            versions.add(version)
+            reads = int(response.headers["X-Storage-Reads"])
+            if path == "autocomplete" and (reads != 1 or data["geocoding"]["mode"] != "suggest"):
+                raise ValueError("expected one suggestion page")
+            if path == "search" and data["geocoding"]["mode"] != "search":
+                raise ValueError("expected full search")
+            top = data["features"][0]["properties"]["geocoding"]
+            if top["layer"] != layer or expected not in top["name"].casefold():
+                raise ValueError(f"{path}: unexpected first result")
+            if path == "search" and top.get("housenumber") != "109":
+                raise ValueError("incorrect house answer")
+            print(f"CHECK public={path} reads={reads}")
+    if len(versions) != 1:
+        raise ValueError("mixed index generations")
+
+
+def suggestion_checks(url, work):
+    for version in (1, 2):
+        cases = HERE.parent / f"benchmarks/typeahead-fair-cases-v{version}.json"
+        output = work / f"prefixes-{version}.json"
+        stage("typeahead", sys.executable, HERE / "proto_run_fair_typeahead.py", cases, url, output)
+        rows = json.loads(output.read_text())
+        if (not rows or len(rows) != len(json.loads(cases.read_text())["cases"])
+                or any("error" in row or row["reads"] > 1 for row in rows)):
+            raise ValueError("incomplete or multi-read suggestion replay")
+        hits = sum(bool(row["rank"]) and row["rank"] <= 5 for row in rows)
+        print(f"CHECK prefixes_v{version} n={len(rows)} top5={hits} reads={sum(r['reads'] for r in rows)}")
+
+
+def miss_checks(url):
+    """Comparable hard-box and layer costs, logging no addresses or coordinates."""
+    from scripts.proto_forward_checks import cases_for
+
+    cases = cases_for("address-eval")[::9]
+    for label in ("address", "near", "away", "empty"):
+        costs = []
+        found = 0
+        for case in cases:
+            x, y = case["expected_lon"], case["expected_lat"]
+            bounds = {"near": [x-.02, y-.02, x+.02, y+.02], "away": [-71.13, 42.32, -71, 42.43],
+                      "empty": [-10, -5, -9, -4]}.get(label)
+            params = dict(q=case["query"], debug=1, layer="address")
+            if bounds:
+                params["bbox"] = ",".join(map(str, bounds))
+            with urllib.request.urlopen(url + "/v2/search?" + urllib.parse.urlencode(params), timeout=60) as response:
+                body = json.load(response)
+            for feature in body["features"]:
+                lon, lat = feature["geometry"]["coordinates"]
+                if feature["properties"]["geocoding"]["layer"] != "address" or (
+                    bounds and not (bounds[0] <= lon <= bounds[2] and bounds[1] <= lat <= bounds[3])
+                ):
+                    raise ValueError("search violated hard bounds or layer")
+            found += bool(body["features"])
+            costs.append(body["debug"]["reads"])
+        costs.sort()
+        n = len(costs)
+        print(f"CHECK filters={label} n={n} nonempty={found} total_reads={sum(costs)} "
+              f"reads_p50={costs[n//2]} reads_p95={costs[int(n*.95)]}")
+
+
 def check(work):
     with local_server(work / "index") as url:
+        if os.getenv("SPLIT_SEARCH") == "1":
+            public_checks(url)
+            suggestion_checks(url, work)
+            miss_checks(url)
         sample_checks(url, work)
         if os.getenv("WITH_REVERSE") == "1" or (work / "index/reverse-points.bin").is_file():
             check_reverse(url, work)
@@ -198,7 +279,7 @@ def run(release, work, step):
     elif step == "numbers":
         eligible = source_queries(work)
         (work / "eligible").write_text(str(eligible))
-        addresses.numbers(work, eligible)
+        addresses.numbers(work, eligible, extents=os.getenv("SPLIT_SEARCH") == "1")
         pack(work / "index/numbers.bin")
         print(f"COVERAGE expected_addresses={eligible}")
     elif step == "join":
@@ -207,6 +288,13 @@ def run(release, work, step):
         build(work)
     elif step == "check":
         check(work)
+    elif step == "seal":
+        from scripts.proto_publish import inventory, verify_files
+        index = work / "index"
+        manifest = inventory(index, release, os.getenv("GITHUB_RUN_ID", "0"), os.getenv("GITHUB_RUN_ATTEMPT", "1"))
+        path = work / "index-manifest.json"
+        path.write_text(json.dumps(manifest, indent=2) + "\n")
+        verify_files(index, json.loads(path.read_text()))
     else:
         combine(release, step, work)
 

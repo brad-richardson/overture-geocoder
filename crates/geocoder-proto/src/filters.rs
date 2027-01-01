@@ -11,6 +11,19 @@ const POSTCODE: u8 = 16;
 const POI: u8 = 32;
 const OTHER: u8 = BUILDING | POSTCODE | POI;
 
+/// An address block can also answer as a street fallback.
+pub(crate) fn posting_layers(flags: u8) -> u8 {
+    if flags & FLAG_ADDRESS != 0 {
+        ADDRESS | STREET
+    } else if flags & FLAG_DIVISION != 0 {
+        DIVISION
+    } else if flags & FLAG_STREET != 0 {
+        STREET
+    } else {
+        OTHER
+    }
+}
+
 fn layer_bit(name: &str) -> Option<u8> {
     Some(match name {
         "division" => DIVISION,
@@ -97,18 +110,27 @@ impl Filters {
         self.layers & mask != 0
     }
 
-    pub(crate) fn possible(self, entry: &Entry) -> bool {
-        if entry.flags & FLAG_ADDRESS != 0 {
-            return self.layers & (ADDRESS | STREET) != 0;
-        }
-        let mask = if entry.flags & FLAG_DIVISION != 0 {
-            DIVISION
-        } else if entry.flags & FLAG_STREET != 0 {
-            STREET
+    pub(crate) fn posting_mask(self, numbered: bool) -> u8 {
+        if numbered {
+            self.layers & (ADDRESS | STREET)
         } else {
-            OTHER
-        };
-        self.layers & mask != 0 && self.bbox.is_none_or(|b| b.may_contain(entry))
+            self.layers
+        }
+    }
+
+    pub(crate) fn address_only(self) -> bool {
+        self.layers == ADDRESS
+    }
+
+    pub(crate) fn possible(self, entry: &Entry) -> bool {
+        if self.layers & posting_layers(entry.flags) == 0 {
+            return false;
+        }
+        let Some(bbox) = self.bbox else { return true };
+        if entry.flags & FLAG_ADDRESS != 0 {
+            return true;
+        }
+        bbox.may_contain(entry)
     }
 
     pub(crate) fn matches(self, kind: &str, category: &str, lon: f64, lat: f64) -> bool {

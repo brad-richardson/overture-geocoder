@@ -54,7 +54,13 @@ def test_the_workflow_runs_the_check_before_any_fetch_and_only_by_hand():
     assert "workflow_dispatch:" in text
     for trigger in ("schedule:", "push:", "pull_request"):
         assert trigger not in text
-    assert text.index("proto_release_check.py") < text.index("proto_build_from_release.sh")
+    assert "uses: ./.github/workflows/v2-world-trial.yml" in text
+    assert "environment: v2-switch" in text and "required_reviewers" in text
+    assert "needs.verify.result == 'success'" in text
+    world = (ROOT / ".github/workflows/v2-world-trial.yml").read_text()
+    assert world.index("proto_release_check.py") < world.index("Fetch all address files")
+    assert "github.event_name == 'workflow_dispatch' && inputs.stage_candidate" in world
+    assert world.index("Check the integrated index") < world.index("proto_publish stage")
     # No delete of any kind, and nothing of v1's.
     for word in (" rm ", "s3 rb", "delete", "geocoder-shards", "wrangler"):
         assert word not in text

@@ -127,13 +127,28 @@ fn pages(rows: &mut Vec<Row>, idx: &mut impl Write, bin: &mut impl Write) -> io:
 pub fn write(dir: &Path) -> Result<usize, String> {
     let mut scan = Scan::open(dir)?;
     let mut rows = Vec::new();
+    let started = std::time::Instant::now();
+    let mut doc = 0usize;
     while let Some((_, raw)) = scan.next_line()? {
+        doc += 1;
+        if doc > 0 && doc % 10_000_000 == 0 {
+            eprintln!(
+                "SUGGEST scanned={doc} eligible={} elapsed_s={}",
+                rows.len(),
+                started.elapsed().as_secs()
+            );
+        }
         collect(
             std::str::from_utf8(raw).map_err(|e| e.to_string())?,
             &mut rows,
         );
     }
     drop(scan);
+    eprintln!(
+        "SUGGEST sorting={} elapsed_s={}",
+        rows.len(),
+        started.elapsed().as_secs()
+    );
     let mut save = || -> io::Result<()> {
         let mut idx = BufWriter::new(std::fs::File::create(dir.join("suggest.idx"))?);
         let mut bin = BufWriter::new(std::fs::File::create(dir.join("suggest.bin"))?);

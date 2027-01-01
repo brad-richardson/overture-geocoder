@@ -1,13 +1,35 @@
 # Isolated world sizing run. Each runner builds a disposable index.
-# No R2 access, deployment, or change to the monthly candidate workflow.
+# Direct trials have no upload path. Only a reusable call from the manual
+# release workflow can pass the V2 credentials and request staging.
 name: v2 world index trial
 on:
+  workflow_call:
+    inputs:
+      parts:
+        type: string
+        required: true
+      requested_release:
+        type: string
+        default: ""
+      stage_candidate:
+        type: boolean
+        default: false
+    secrets:
+      V2_PROTO_R2_ACCESS_KEY_ID:
+        required: false
+      V2_PROTO_R2_SECRET_ACCESS_KEY:
+        required: false
+      V2_PROTO_R2_ENDPOINT:
+        required: false
+    outputs:
+      prefix:
+        value: ${{ jobs.index.outputs.prefix }}
   push:
     branches: [v2/local-iteration]
   workflow_dispatch:
     inputs:
       parts:
-        description: "integrated, integrated-reverse, audit, context, addresses, addresses-all, combined, all or space-separated parts (base streets divisions places-0 … buildings-7)"
+        description: "integrated, integrated-reverse, integrated-split, audit, context, addresses, addresses-all, combined, all or space-separated parts (base streets divisions places-0 … buildings-7)"
         default: all
         type: string
 
@@ -22,7 +44,7 @@ jobs:
   release:
     # On the experiment branch, opt in with a "World trial: base streets"
     # line in the push tip's commit message. Never evaluate it as shell.
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, 'World trial:')
+    if: inputs.parts != '' || contains(github.event.head_commit.message, 'World trial:')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -36,18 +58,21 @@ jobs:
         env:
           PUSH_MESSAGE: ${{ github.event.head_commit.message }}
           PARTS: ${{ inputs.parts }}
+          ASKED: ${{ inputs.requested_release }}
         shell: bash
         run: |
           parts=$(python3 scripts/proto_world_trial.py plan)
           echo "parts=$parts" >> "$GITHUB_OUTPUT"
-          release=$(python3 scripts/proto_release_check.py --manifest "$RUNNER_TEMP/manifest.json")
+          release=$(python3 scripts/proto_release_check.py --release "$ASKED" --manifest "$RUNNER_TEMP/manifest.json")
           echo "release=$release" >> "$GITHUB_OUTPUT"
           cat "$RUNNER_TEMP/manifest.json"
 
   index:
     needs: release
     runs-on: ubuntu-latest
-    timeout-minutes: 345
+    timeout-minutes: 355
+    outputs:
+      prefix: ${{ steps.upload.outputs.prefix }}
     strategy:
       fail-fast: false
       matrix:
@@ -55,6 +80,7 @@ jobs:
     env:
       RELEASE: ${{ needs.release.outputs.release }}
       PART: ${{ matrix.part }}
+      PYTHONUNBUFFERED: "1"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -146,13 +172,45 @@ jobs:
         if: startsWith(matrix.part, 'integrated')
         shell: bash
         run: python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" check 2>&1 | tee -a "$RUNNER_TEMP/report.log"
+      - name: Inventory and verify the complete index
+        if: matrix.part == 'integrated-split'
+        shell: bash
+        run: python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" seal 2>&1 | tee -a "$RUNNER_TEMP/report.log"
+      - name: Stage a new immutable V2 candidate
+        id: upload
+        if: github.event_name == 'workflow_dispatch' && inputs.stage_candidate && matrix.part == 'integrated-split'
+        shell: bash
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.V2_PROTO_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.V2_PROTO_R2_SECRET_ACCESS_KEY }}
+          AWS_ENDPOINT_URL: ${{ secrets.V2_PROTO_R2_ENDPOINT }}
+        run: |
+          python -m pip install -q boto3==1.40.72
+          prefix="candidates/$RELEASE.$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT/"
+          python -m scripts.proto_publish stage --prefix "$prefix" --index "$RUNNER_TEMP/world/index" \
+            --manifest "$RUNNER_TEMP/world/index-manifest.json"
+          echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
       - if: always()
         name: Resource summary
         run: |
+          grep -E '^(START|STAGE|COVERAGE|PRESSURE|CHECK|FILE|SUGGEST|FETCH|READS_100_PLUS) ' "$RUNNER_TEMP/report.log" > "$RUNNER_TEMP/stages.log" || true
           {
             echo "### $PART, release $RELEASE at $GITHUB_SHA"
             echo '~~~'
-            grep -E 'STAGE|COVERAGE|PRESSURE|CHECK|done:|work files|error:' "$RUNNER_TEMP/report.log" || true
+            grep -E 'STAGE|COVERAGE|PRESSURE .*status=(ok|failed)|CHECK|SUGGEST sorting|done:|work files|error:|Error:' "$RUNNER_TEMP/report.log" || true
             df -h / | tail -1
             echo '~~~'
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep measurements even on failure
+        if: always() && matrix.part == 'integrated-split'
+        uses: actions/upload-artifact@v7
+        with:
+          name: v2-metrics-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/stages.log
+            ${{ runner.temp }}/pressure.jsonl
+            ${{ runner.temp }}/world/forward-report.json
+            ${{ runner.temp }}/world/index-manifest.json
+            ${{ runner.temp }}/world/index/meta.json

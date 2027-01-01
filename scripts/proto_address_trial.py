@@ -44,6 +44,8 @@ def fetch(release, work):
             COPY (SELECT id, country, address_levels, postal_city, postcode, street, number, unit, geometry
                   FROM read_parquet(?)) TO ? (FORMAT PARQUET, COMPRESSION ZSTD)
         """, [path, str(src / f"{i:05}.parquet")]).fetchone()[0]
+        if (i + 1) % 8 == 0:
+            print(f"FETCH addresses files={i+1}/{len(files)} rows={total}", flush=True)
     db.close()
     (work / "source-count").write_text(str(total))
     digest = hashlib.sha256("\n".join(files).encode()).hexdigest()
@@ -126,7 +128,7 @@ def reference(work, sample_mod=150000, all_points=False):
           f"countries={countries} queries={len(cases)} sample_countries={len({s[0] for s in seeds})}")
 
 
-def numbers(work, expected, all_points=False):
+def numbers(work, expected, all_points=False, extents=False):
     # Keep one sorted run at a time, avoiding a second global, uncompressed copy.
     index = work / "index"
     index.mkdir()
@@ -138,7 +140,8 @@ def numbers(work, expected, all_points=False):
         command.append("--all-points")
     with subprocess.Popen(command, stdout=subprocess.PIPE) as producer:
         try:
-            subprocess.run([BIN / "proto-numbers", "/dev/stdin", work / "streets.tsv",
+            subprocess.run([BIN / "proto-numbers", *(["--block-extents"] if extents else []),
+                            "/dev/stdin", work / "streets.tsv",
                             index / "numbers.bin", work / "postcodes.tsv", work / "street-postcodes.tsv",
                             str(expected)],
                            stdin=producer.stdout, check=True)

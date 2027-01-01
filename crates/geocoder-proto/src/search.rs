@@ -379,6 +379,8 @@ pub struct Tables {
     /// 20, or 32 when each row also names the term's dictionary block and
     /// signature.
     fuzzy_row_bytes: usize,
+    split_search: bool,
+    address_grid: Vec<u8>,
     /// Whether a prefix list's entries say how their word goes on
     /// (`continuation_bits`) where other entries have their prefix bits.
     prefix_continuations: bool,
@@ -435,6 +437,7 @@ impl Tables {
             ),
             ("pointer index", self.pointer_index.len() * 4),
             ("name index", self.name_index.len() * 8),
+            ("address grid", self.address_grid.len()),
         ]
     }
 
@@ -742,6 +745,7 @@ struct Neighbour {
     offset: u64,
     /// Its dictionary block and name signature, in indexes that store them.
     block: Option<usize>,
+    layers: u8,
     signature: Option<u64>,
 }
 
@@ -763,6 +767,14 @@ impl Tables {
         let meta: serde_json::Value = serde_json::from_slice(&storage.read_all("meta.json").await?)
             .map_err(|error| format!("meta.json: {error}"))?;
         let packed_records = crate::records::compressed(&meta)?;
+        let split_search = meta["schema"] == SPLIT_SCHEMA;
+        if split_search
+            && (meta["suggestions"] != crate::suggest::VERSION
+                || meta["fuzzy_row_bytes"] != FUZZY_WIDE_ROW_BYTES
+                || meta["entry_bytes"] != ENTRY_BYTES)
+        {
+            return Err("incomplete or unsupported split index".into());
+        }
         let inline_df = meta["inline_df"].as_u64().unwrap_or(0) as usize;
         // Index v9 keeps one form of words written several ways; the
         // tokenizer must read queries the same way.
@@ -804,6 +816,10 @@ impl Tables {
         let has_names = meta["name_pages"].as_u64().unwrap_or(0) > 0;
         if has_names {
             extras.push("names.idx");
+        }
+        let has_grid = split_search && meta["address_grid"] == crate::viewbox::GRID;
+        if has_grid {
+            extras.push(crate::viewbox::GRID);
         }
         let (files, sizes, extra) = futures_util::future::join3(
             join_all(names.iter().map(|name| storage.read_all(name))),
@@ -897,6 +913,15 @@ impl Tables {
         } else {
             Vec::new()
         };
+        let address_grid = if has_grid {
+            let grid = extra.next().expect("address grid")?;
+            if grid.len() != crate::viewbox::GRID_BYTES {
+                return Err("invalid address grid".into());
+            }
+            grid
+        } else {
+            Vec::new()
+        };
         let size = |at: usize| -> Result<u64, String> {
             sizes[at]
                 .clone()?
@@ -905,6 +930,8 @@ impl Tables {
         Ok(Self {
             dict_index,
             packed_records,
+            split_search,
+            address_grid,
             dict_len: size(0)?,
             cell_codes,
             cell_docs,
@@ -1431,11 +1458,20 @@ impl<S: Storage> Index<S> {
             if found.iter().any(|other| other.offset == offset) {
                 continue;
             }
+            let block = (width >= FUZZY_WIDE_ROW_BYTES)
+                .then(|| u32::from_le_bytes(row[20..24].try_into().unwrap()));
+            let (block, layers) = match block {
+                Some(packed) if self.tables.split_search => (
+                    Some((packed & FUZZY_BLOCK_MASK) as usize),
+                    (packed >> 24) as u8,
+                ),
+                _ => (block.map(|n| n as usize), u8::MAX),
+            };
             found.push(Neighbour {
                 df: u32::from_le_bytes(row[8..12].try_into().unwrap()) as usize,
                 offset,
-                block: (width >= FUZZY_WIDE_ROW_BYTES)
-                    .then(|| u32::from_le_bytes(row[20..24].try_into().unwrap()) as usize),
+                block,
+                layers,
                 signature: (width >= FUZZY_WIDE_ROW_BYTES)
                     .then(|| u64::from_le_bytes(row[24..32].try_into().unwrap())),
             });
@@ -1454,7 +1490,12 @@ impl<S: Storage> Index<S> {
     }
 
     /// Posting lists of terms within one edit of `token`, shortest first.
-    async fn fuzzy_lists(&self, token: &str, own: Option<TermLayout>) -> Vec<TermLayout> {
+    async fn fuzzy_lists(
+        &self,
+        token: &str,
+        own: Option<TermLayout>,
+        layers: u8,
+    ) -> Vec<TermLayout> {
         let neighbours = self.neighbours(token).await;
         let mut near: Vec<_> = neighbours
             .iter()
@@ -1497,6 +1538,20 @@ impl<S: Storage> Index<S> {
         });
         // Prune only after the block budget has been applied so the same
         // set of terms can contribute to scoring.
+        // The dictionary scan can also pick up a 3- or 25-letter neighbor
+        // with no deletion keys. Only prune if all possible neighbor lengths
+        // are indexed. Keep the original block budget and the non-inline lists.
+        if self.tables.split_search
+            && layers != u8::MAX
+            && (5..=23).contains(&token.chars().count())
+        {
+            let eligible: HashSet<_> = neighbours
+                .iter()
+                .filter(|n| n.df <= inline_df && n.layers & layers != 0)
+                .filter_map(|n| n.block)
+                .collect();
+            blocks.retain(|block| eligible.contains(block));
+        }
         let dict = &self.tables.dict_index;
         blocks.retain(|&block| {
             block + 1 >= dict.len()
@@ -1864,13 +1919,21 @@ impl<S: Storage> Index<S> {
     /// records are still on their way, using `pointers.bin` instead of the
     /// pointer inside each street's record. Only fills the cache: which
     /// blocks count against `NUMBER_BLOCKS` is decided later, as before.
-    async fn read_numbers_ahead(&self, batch: &[Candidate], interpretations: &[Interpretation]) {
+    async fn read_numbers_ahead(
+        &self,
+        batch: &[Candidate],
+        interpretations: &[Interpretation],
+        query: &Query<'_>,
+    ) {
         if self.tables.pointer_rows == 0 || !self.tables.has_numbers || !self.numbers_ahead.get() {
             return;
         }
         let docs: Vec<u32> = batch
             .iter()
-            .filter(|candidate| interpretations[candidate.interpretation].number.is_some())
+            .filter(|candidate| {
+                interpretations[candidate.interpretation].number.is_some()
+                    && !self.outside_block(candidate, query)
+            })
             .map(|candidate| candidate.entry.doc)
             .collect();
         if docs.is_empty() {
@@ -2012,6 +2075,7 @@ impl<S: Storage> Index<S> {
 
     /// The row for a house number on an address street, read from the
     /// street's block. At most `NUMBER_BLOCKS` blocks are read per query.
+    #[allow(clippy::too_many_arguments)]
     async fn house_number(
         &self,
         pointer: &str,
@@ -2019,6 +2083,7 @@ impl<S: Storage> Index<S> {
         partial: bool,
         postcode: Option<&str>,
         written_number: Option<&str>,
+        outside: bool,
         bbox: Option<crate::viewbox::Viewbox>,
     ) -> Option<NumberRow> {
         if !self.tables.has_numbers {
@@ -2031,6 +2096,11 @@ impl<S: Storage> Index<S> {
                 return None;
             }
             used.insert(offset);
+        }
+        // Charge the same candidate slot even if we skip reading it. Freeing
+        // slots expands the tail and can turn a miss into a wrong street.
+        if outside {
+            return None;
         }
         let rows = self.number_block(offset, length).await;
         // A postcode on a street block does not describe every number in it.
@@ -2122,6 +2192,14 @@ impl<S: Storage> Index<S> {
         self.failure.borrow_mut().take();
         self.stopped.set(false);
         self.name_answer.set(false);
+        if query.filters.address_only()
+            && query
+                .filters
+                .bbox
+                .is_some_and(|b| !b.may_have_house(&self.tables.address_grid))
+        {
+            return Ok(Vec::new());
+        }
         let hits = if let Some(cache) = self
             .tables
             .suggestions
@@ -3222,7 +3300,14 @@ impl<S: Storage> Index<S> {
                     if missing == 1 && own.is_some() {
                         continue;
                     }
-                    for list in self.fuzzy_lists(token, own).await {
+                    for list in self
+                        .fuzzy_lists(
+                            token,
+                            own,
+                            query.filters.posting_mask(interpretation.number.is_some()),
+                        )
+                        .await
+                    {
                         drivers.push((list, Driver::Token(token), 0));
                     }
                 }
@@ -3632,6 +3717,14 @@ impl<S: Storage> Index<S> {
         pool
     }
 
+    fn outside_block(&self, candidate: &Candidate, query: &Query<'_>) -> bool {
+        let entry = &candidate.entry;
+        self.tables.split_search
+            && entry.flags & FLAG_ADDRESS != 0
+            && entry.prefix_sig != u32::MAX
+            && query.filters.bbox.is_some_and(|b| !b.overlaps_block(entry))
+    }
+
     /// Verify finalists in batches, best pre-ranked first, and stop once the
     /// requested number of results is confirmed. Records are the most
     /// expensive thing a query reads, so most queries should fetch about
@@ -3698,6 +3791,7 @@ impl<S: Storage> Index<S> {
             self.read_numbers_ahead(
                 &candidates[..if first_step > 0 { first_step } else { first }],
                 interpretations,
+                query,
             ),
         )
         .await;
@@ -3804,7 +3898,9 @@ impl<S: Storage> Index<S> {
             let room = NUMBER_BLOCKS.saturating_sub(self.numbers_used.borrow().len());
             let mut blocks: Vec<(u64, usize)> = Vec::new();
             for candidate in candidates {
-                if interpretations[candidate.interpretation].number.is_none() {
+                if interpretations[candidate.interpretation].number.is_none()
+                    || self.outside_block(candidate, query)
+                {
                     continue;
                 }
                 let pointer = lines
@@ -4038,6 +4134,7 @@ impl<S: Storage> Index<S> {
                                 partial,
                                 code,
                                 given,
+                                self.outside_block(candidate, query),
                                 query.filters.bbox,
                             )
                             .await;

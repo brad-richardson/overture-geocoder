@@ -3,6 +3,8 @@
 //! reads and CPU for that layout; it shares nothing with the production
 //! Worker.
 
+mod release;
+
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::future::Future;
@@ -1103,9 +1105,12 @@ async fn serve(req: Request, env: Env, ctx: Context) -> Result<Response> {
         Method::Get | Method::Head => {}
         _ => return error(405, "method_not_allowed", "use GET or HEAD"),
     }
-    let prefix = env.var("INDEX_PREFIX")?.to_string();
+
     match url.path() {
         "/health" => {
+            let Ok(prefix) = release::resolve(&env, &ctx).await else {
+                return error(503, "index_unavailable", "cannot resolve active index");
+            };
             if !diagnostics {
                 return json(
                     200,
@@ -1221,6 +1226,9 @@ async fn serve(req: Request, env: Env, ctx: Context) -> Result<Response> {
             .await;
         return json(status, &body);
     }
+    let Ok(prefix) = release::resolve(&env, &ctx).await else {
+        return error(503, "index_unavailable", "cannot resolve active index");
+    };
     let host = url.host_str().map(str::to_string);
     if wanted.suggestions(&params) {
         let storage = R2Storage::new(

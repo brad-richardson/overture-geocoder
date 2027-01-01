@@ -952,6 +952,12 @@ fn write_pieces(
     if run_rows == 0 || piece_rows == 0 {
         return Err("reverse run and piece sizes must be positive".into());
     }
+    let meta_path = dir.join("meta.json");
+    let mut meta: serde_json::Value =
+        serde_json::from_slice(&io(std::fs::read(&meta_path), "meta")?)
+            .map_err(|e| e.to_string())?;
+    let mut grid = (meta["schema"] == crate::format::SPLIT_SCHEMA)
+        .then(|| vec![0u8; crate::viewbox::GRID_BYTES]);
     let mut records = crate::records::Scan::open(dir)?;
     let numbers = io(File::open(dir.join(NUMBERS)), NUMBERS)?;
     // Safety: the index is immutable while its side files are written.
@@ -999,6 +1005,9 @@ fn write_pieces(
                 return Err("empty or invalid number block".into());
             }
             for row in rows {
+                if let Some(grid) = grid.as_mut() {
+                    crate::viewbox::mark(grid, row.lon, row.lat);
+                }
                 let (lat, lon) = (
                     (row.lat * 1e7).round() as i32,
                     (row.lon * 1e7).round() as i32,
@@ -1043,6 +1052,17 @@ fn write_pieces(
     }
     io(points.flush(), POINTS)?;
     io(points_index.flush(), POINTS_INDEX)?;
+    if let Some(grid) = grid {
+        io(
+            std::fs::write(dir.join(crate::viewbox::GRID), grid),
+            "address grid",
+        )?;
+        meta["address_grid"] = serde_json::json!(crate::viewbox::GRID);
+        io(
+            std::fs::write(meta_path, serde_json::to_vec_pretty(&meta).unwrap()),
+            "meta.json",
+        )?;
+    }
     Ok((block_rows, point_rows))
 }
 

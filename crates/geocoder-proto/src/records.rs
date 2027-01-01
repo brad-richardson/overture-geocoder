@@ -11,7 +11,7 @@ pub fn compressed(meta: &serde_json::Value) -> Result<bool, String> {
     if !meta.is_object()
         || meta
             .get("schema")
-            .is_some_and(|s| s != "geocoder-proto-index-v1")
+            .is_some_and(|s| s != "geocoder-proto-index-v1" && s != crate::format::SPLIT_SCHEMA)
     {
         return Err("unsupported index schema".into());
     }

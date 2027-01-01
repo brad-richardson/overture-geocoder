@@ -1,5 +1,11 @@
 //! On-disk constants and the fixed-width posting entry.
 
+/// Dedicated suggestions, address extents and layer-aware deletion keys.
+/// Older readers reject this schema instead of silently misreading a block ID.
+pub const SPLIT_SCHEMA: &str = "geocoder-proto-split-v1";
+/// 31-bit term IDs in 128-term blocks leave eight bits free.
+pub const FUZZY_BLOCK_MASK: u32 = 0x00ff_ffff;
+
 /// Bytes per posting entry.
 pub const ENTRY_BYTES: usize = 28;
 /// Entries per skip-table chunk. A geographic window read is whole chunks.
@@ -49,6 +55,8 @@ pub struct Entry {
     /// Bloom signature of the record's name and brand tokens.
     pub name_sig: u64,
     /// Bloom signature of the 2- and 3-character prefixes of its name words.
+    /// In split indexes, address entries use this space for the quantized
+    /// half-width and half-height of a conservative house envelope.
     pub prefix_sig: u32,
     pub locality: u16,
     pub lat_q: u32,

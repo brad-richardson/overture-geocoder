@@ -122,6 +122,8 @@ pub struct BuildOptions {
     pub drop_input: bool,
     /// Trial codec. Keep raw TSV output by default.
     pub snappy_records: bool,
+    /// Submit-only postings with a separately built prefix directory.
+    pub split_search: bool,
 }
 
 impl BuildOptions {
@@ -131,6 +133,7 @@ impl BuildOptions {
             run_entries: 32 << 20,
             drop_input: false,
             snappy_records: false,
+            split_search: false,
         }
     }
 }
@@ -452,7 +455,20 @@ pub fn build_with(
             .position(|byte| *byte == b'\n')
             .map_or(data.len(), |length| begin + length);
         let line = std::str::from_utf8(&data[begin..end]).map_err(|_| "row is not UTF-8")?;
-        let fields = split_row(line).ok_or("row lost its shape between passes")?;
+        let mut fields = split_row(line).ok_or("row lost its shape between passes")?;
+        // proto-numbers can carry a block extent through stamping and joining
+        // in the otherwise unused address signal column. Strip it from results.
+        let mut extent = u32::MAX;
+        let clean;
+        let line = if fields[FIELD_KIND] == "address" && fields[10].starts_with("b:") {
+            extent =
+                u32::from_str_radix(&fields[10][2..], 16).map_err(|_| "invalid address extent")?;
+            fields[10] = "0";
+            clean = fields.join("\t");
+            &clean
+        } else {
+            line
+        };
 
         if doc % RECORD_BLOCK == 0 {
             record_offsets.push(records_bytes);
@@ -498,7 +514,7 @@ pub fn build_with(
             for token in tokens {
                 name_sig |= signature_bits(token);
                 record_terms.push((token.clone(), from_brand));
-                if !from_brand && !is_gram(token) && !postcode_row {
+                if !options.split_search && !from_brand && !is_gram(token) && !postcode_row {
                     prefix_sig |= prefix2_bit(token) | prefix3_bit(token);
                     record_terms.extend(prefix3_term(token).map(|term| (term, false)));
                 }
@@ -648,6 +664,9 @@ pub fn build_with(
             "street" => FLAG_STREET,
             _ => 0,
         };
+        if options.split_search && kind_flag == FLAG_ADDRESS {
+            prefix_sig = extent;
+        }
         let meta = DocMeta {
             name_sig,
             prefix_sig,
@@ -813,7 +832,7 @@ pub fn build_with(
             // How each of the record's name words goes on after its third
             // letter, by three-letter prefix: what its prefix-list entries carry.
             let mut continuations: Vec<(&str, u32)> = Vec::new();
-            for stored in &own_ids {
+            for stored in own_ids.iter().filter(|_| !options.split_search) {
                 let word = &*terms[(stored & 0x7fff_ffff) as usize];
                 if stored >> 31 == 1 || !is_word_term(word) {
                     continue;
@@ -996,12 +1015,22 @@ pub fn build_with(
         io(postings.write_all(&list), "write entries")?;
         postings_bytes += layout.total_bytes();
         if is_word_term(term) && (4..=24).contains(&term.chars().count()) {
+            let mut block = (ordinal / DICT_BLOCK_TERMS) as u32;
+            if options.split_search {
+                if block > FUZZY_BLOCK_MASK {
+                    return Err("too many dictionary blocks for split search".into());
+                }
+                let layers = list.chunks_exact(ENTRY_BYTES).fold(0u8, |mask, row| {
+                    mask | crate::filters::posting_layers(Entry::decode(row).flags)
+                });
+                block |= u32::from(layers) << 24;
+            }
             for key in deletion_keys(term) {
                 fuzzy_buffer.push((
                     key,
                     count as u32,
                     layout.offset,
-                    (ordinal / DICT_BLOCK_TERMS) as u32,
+                    block,
                     signature_bits(term),
                 ));
                 fuzzy_rows += 1;
@@ -1155,10 +1184,10 @@ pub fn build_with(
         work_peak_bytes: work.peak,
     };
     let mut meta = serde_json::json!({
-        "schema": "geocoder-proto-index-v1",
+        "schema": if options.split_search { SPLIT_SCHEMA } else { "geocoder-proto-index-v1" },
         "fuzzy_rows": stats.fuzzy_rows,
         "fuzzy_row_bytes": FUZZY_WIDE_ROW_BYTES,
-        "prefix_continuations": true,
+        "prefix_continuations": !options.split_search,
         "locality_rows": stats.locality_rows,
         "area_rows": stats.area_rows,
         "records": stats.records,

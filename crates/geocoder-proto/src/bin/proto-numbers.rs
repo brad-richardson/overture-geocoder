@@ -18,6 +18,7 @@ use std::fs::File;
 use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::time::Instant;
 
+use geocoder_proto::format::{quantize_lat, quantize_lon};
 use geocoder_proto::numbers::{encode_row, postcode_key, postcode_short_id, BlockWriter};
 
 struct Group {
@@ -27,6 +28,8 @@ struct Group {
     street: String,
     block: Vec<u8>,
     newer: BlockWriter,
+    // Minimum and maximum of each axis before rounding the output coordinates.
+    bounds: [u32; 4],
     rows: u64,
     lon: f64,
     lat: f64,
@@ -45,10 +48,14 @@ struct Postcode {
 }
 
 fn main() -> std::io::Result<()> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let extents = args.first().is_some_and(|s| s == "--block-extents");
+    if extents {
+        args.remove(0);
+    }
     if !matches!(args.len(), 3 | 5 | 6) {
         eprintln!(
-            "usage: proto-numbers <addresses.sorted.tsv> <streets-out.tsv> <numbers.bin> \
+            "usage: proto-numbers [--block-extents] <addresses.sorted.tsv> <streets-out.tsv> <numbers.bin> \
              [<postcodes-out.tsv> <street-postcodes-out.tsv> [<expected-addresses>]]"
         );
         std::process::exit(2);
@@ -85,9 +92,27 @@ fn main() -> std::io::Result<()> {
         // when no number was asked for.
         let prominence = 100 + (10.0 * count.log10()).min(15.0) as u32;
         let pointer = format!("n:{:x}:{:x}", offset, block.len());
+        // Include two quantization units for rounding both the mean and
+        // the stored coordinates to seven decimal places. Exceptionally
+        // dispersed blocks (including the date line) get the unknown value.
+        let signal = if extents {
+            let [w, s, e, n] = group.bounds;
+            let x = quantize_lon(group.lon / count);
+            let y = quantize_lat(group.lat / count);
+            let dx = x.abs_diff(w).max(x.abs_diff(e)) + 2;
+            let dy = y.abs_diff(s).max(y.abs_diff(n)) + 2;
+            let packed = if dx.max(dy) >= 65535 {
+                u32::MAX
+            } else {
+                dx | (dy << 16)
+            };
+            format!("b:{packed:x}")
+        } else {
+            "0".to_owned()
+        };
         writeln!(
             streets,
-            "{pointer}\t{}\t\taddress\t{}\t\t{}\t{}\t{:.7}\t{:.7}\t0\t\taddress",
+            "{pointer}\t{}\t\taddress\t{}\t\t{}\t{}\t{:.7}\t{:.7}\t{signal}\t\taddress",
             group.street,
             group.city,
             group.country,
@@ -152,6 +177,7 @@ fn main() -> std::io::Result<()> {
             street: fields[4].to_string(),
             block: Vec::new(),
             newer: BlockWriter::default(),
+            bounds: [u32::MAX, u32::MAX, 0, 0],
             rows: 0,
             lon: 0.0,
             lat: 0.0,
@@ -188,6 +214,14 @@ fn main() -> std::io::Result<()> {
             }
         } else {
             encode_row(&mut group.block, fields[5], fields[6], lon, lat, fields[9]);
+        }
+        if extents {
+            let (x, y) = (quantize_lon(lon), quantize_lat(lat));
+            let [w, s, e, n] = &mut group.bounds;
+            *w = (*w).min(x);
+            *s = (*s).min(y);
+            *e = (*e).max(x);
+            *n = (*n).max(y);
         }
         group.rows += 1;
         group.lon += lon;
