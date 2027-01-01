@@ -4,7 +4,7 @@
 
 The owner reopened v2 on 2026-12-21. The work is a new index layout (complete
 postings in range-readable files; crates `geocoder-proto` and
-`geocoder-proto-worker` on branch `v2/local-iteration`), not a resumption of
+`geocoder-proto-worker` now on `main`), not a resumption of
 the construction-v1 pipeline described below. It is served only by a separate
 Worker and bucket (`geocoder-v2-proto`). Everything in the next section about
 production still holds: `/v2` returns 404 in production, and the disabled

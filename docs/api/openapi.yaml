@@ -1,0 +1,570 @@
+openapi: 3.1.0
+info:
+  title: Overture Geocoder V2
+  version: 2.0.0-experimental
+  description: |
+    Experimental read-only API for an independently built Overture Maps index.
+    Choose a V2 deployment as the server. Production V1 does not serve these paths.
+    Use one occurrence of each parameter. Send lists as comma-separated values.
+    Distances are in kilometers and coordinates in WGS 84 degrees.
+    GET responses support cross-origin reads without credentials. HEAD omits the body.
+    OPTIONS preflight returns 204. Other methods return 405 with a JSON error.
+servers:
+  - url: /
+    description: Origin of a V2 deployment
+paths:
+  /v2/search:
+    get:
+      operationId: search
+      summary: Search submitted text
+      description: |
+        Search the full index, including addresses and postcodes. The response reports
+        geocoding.mode=search by default. Use /v2/autocomplete while typing.
+        Omit location hints for worldwide ranking. Choose at most one soft preference
+        from proximity, a lat/lon pair or viewbox. A hard bbox can accompany a point
+        preference and otherwise supplies its center. Results are bounded and can be empty.
+      parameters:
+        - $ref: '#/components/parameters/ForwardQ'
+        - $ref: '#/components/parameters/ForwardLayer'
+        - $ref: '#/components/parameters/ForwardTypes'
+        - $ref: '#/components/parameters/ForwardProximity'
+        - $ref: '#/components/parameters/ForwardLat'
+        - $ref: '#/components/parameters/ForwardLon'
+        - $ref: '#/components/parameters/ForwardViewbox'
+        - $ref: '#/components/parameters/Bbox'
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 40, default: 10}
+        - name: autocomplete
+          in: query
+          deprecated: true
+          description: |
+            True or 1 aliases /v2/autocomplete, including its default limit of 5,
+            maximum of 10 and 501 response. False or 0 submits the query.
+          schema: {type: boolean, default: false}
+      responses:
+        '200':
+          description: Ranked features. Inspect layer to distinguish a house from a street fallback.
+          headers:
+            X-Data-Version: {$ref: '#/components/headers/DataVersion'}
+          content:
+            application/geo+json:
+              schema: {$ref: '#/components/schemas/Results'}
+              example:
+                type: FeatureCollection
+                geocoding:
+                  version: 0.1.0
+                  data_version: example-index
+                  attribution: © OpenStreetMap contributors, Overture Maps Foundation
+                  licence: https://docs.overturemaps.org/attribution/
+                  mode: search
+                  query: {text: Keizersgracht 109 Amsterdam, autocomplete: false, limit: 1}
+                features:
+                  - type: Feature
+                    id: f6477213-e399-495c-ba48-0268ca037582
+                    geometry: {type: Point, coordinates: [4.887803, 52.3768988]}
+                    properties:
+                      geocoding:
+                        id: f6477213-e399-495c-ba48-0268ca037582
+                        layer: address
+                        type: house
+                        label: Keizersgracht 109, 1015CJ Amsterdam, NL
+                        name: Keizersgracht 109
+                        housenumber: '109'
+                        street: Keizersgracht
+                        postcode: 1015CJ
+                        city: Amsterdam
+                        country_code: NL
+                        match: strict
+        '400': {$ref: '#/components/responses/Invalid'}
+        '429': {$ref: '#/components/responses/Limited'}
+        '501': {$ref: '#/components/responses/AutocompleteDisabled'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /v2/autocomplete:
+    get:
+      operationId: autocomplete
+      summary: Suggest features while typing
+      description: |
+        Return geocoding.mode=suggest for prefixes of division names, major streets
+        and selected POIs. Smaller divisions keep primary names only. Common prefixes
+        use a limited list before filtering. Other layers can return no suggestions.
+        Always allow submission to /v2/search even with zero suggestions.
+        Omit location hints for worldwide ranking. Choose at most one soft preference
+        from proximity, a lat/lon pair or viewbox. A hard bbox can accompany a point
+        preference and otherwise supplies its center. Results are bounded and can be empty.
+      parameters:
+        - $ref: '#/components/parameters/ForwardQ'
+        - $ref: '#/components/parameters/ForwardLayer'
+        - $ref: '#/components/parameters/ForwardTypes'
+        - $ref: '#/components/parameters/ForwardProximity'
+        - $ref: '#/components/parameters/ForwardLat'
+        - $ref: '#/components/parameters/ForwardLon'
+        - $ref: '#/components/parameters/ForwardViewbox'
+        - $ref: '#/components/parameters/Bbox'
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 10, default: 5}
+      responses:
+        '200':
+          description: Selective prefix matches.
+          headers:
+            X-Data-Version: {$ref: '#/components/headers/DataVersion'}
+          content:
+            application/geo+json:
+              schema: {$ref: '#/components/schemas/Results'}
+              example:
+                type: FeatureCollection
+                geocoding:
+                  version: 0.1.0
+                  data_version: example-index
+                  attribution: © OpenStreetMap contributors, Overture Maps Foundation
+                  licence: https://docs.overturemaps.org/attribution/
+                  mode: suggest
+                  query: {text: Amst, autocomplete: true, limit: 5}
+                features:
+                  - type: Feature
+                    id: 10000000-0000-4000-8000-000000000000
+                    geometry: {type: Point, coordinates: [4.89, 52.37]}
+                    properties:
+                      geocoding:
+                        id: 10000000-0000-4000-8000-000000000000
+                        layer: division
+                        type: city
+                        category: locality
+                        name: Amsterdam
+                        label: Amsterdam, NL
+                        country_code: NL
+                        match: prefix
+        '400': {$ref: '#/components/responses/Invalid'}
+        '429': {$ref: '#/components/responses/Limited'}
+        '501': {$ref: '#/components/responses/AutocompleteDisabled'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /v2/reverse:
+    get:
+      operationId: reverse
+      summary: Find nearby points or the containing division
+      description: |
+        Nearby search defaults to address,street,poi. Streets are represented by
+        points. Use layer=division alone to look up the administrative hierarchy
+        at the original coordinate through V1. This mode accepts no radius, allows
+        only limit=1 and reports the answering V1 build as data_version.
+      parameters:
+        - name: lat
+          in: query
+          required: true
+          schema: {$ref: '#/components/schemas/Latitude'}
+          example: 42.292
+        - name: lon
+          in: query
+          required: true
+          schema: {$ref: '#/components/schemas/Longitude'}
+          example: -71.036
+        - name: layer
+          in: query
+          style: form
+          explode: false
+          schema:
+            type: array
+            minItems: 1
+            items: {type: string, enum: [address, street, poi, building, division]}
+            default: [address, street, poi]
+          example: [address, street]
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 10, default: 1}
+        - name: radius
+          in: query
+          description: Kilometers for nearby search only.
+          schema: {type: number, exclusiveMinimum: 0, maximum: 2, default: 1}
+        - $ref: '#/components/parameters/Bbox'
+      responses:
+        '200':
+          description: Nearest points, one containing division or an empty collection.
+          headers:
+            X-Data-Version: {$ref: '#/components/headers/DataVersion'}
+          content:
+            application/geo+json:
+              schema: {$ref: '#/components/schemas/Results'}
+              example:
+                type: FeatureCollection
+                geocoding:
+                  version: 0.1.0
+                  data_version: example-division-build
+                  source: v1/reverse
+                  attribution: © OpenStreetMap contributors, Overture Maps Foundation
+                  licence: https://docs.overturemaps.org/attribution/
+                  query: {lat: 42.292, lon: -71.036, layer: division, limit: 1}
+                features:
+                  - type: Feature
+                    id: division-1
+                    geometry: {type: Point, coordinates: [-71.004, 42.251]}
+                    bbox: [-71.1, 42.2, -70.94, 42.32]
+                    properties:
+                      geocoding:
+                        id: division-1
+                        layer: division
+                        type: city
+                        category: locality
+                        name: Quincy, MA
+                        label: Quincy, MA
+                        distance: 5.23
+                        confidence: medium
+                        hierarchy:
+                          - {gers_id: county-1, name: 'Norfolk County, MA', subtype: county}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '429': {$ref: '#/components/responses/Limited'}
+        '501': {$ref: '#/components/responses/Disabled'}
+        '502': {$ref: '#/components/responses/Upstream'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /v2/id/{gers_id}:
+    get:
+      operationId: lookupId
+      summary: Resolve an Overture GERS ID
+      description: |
+        Returns one feature. An ID found only in the registry, a historical ID
+        or an unpaired index can yield a locator with null geometry. Use its bbox
+        and available registry metadata. Only a verified matching build can supply
+        a point feature. No query parameters are accepted.
+      parameters:
+        - name: gers_id
+          in: path
+          required: true
+          schema: {type: string, pattern: '^[a-zA-Z0-9-]{2,64}$'}
+          example: f6477213-e399-495c-ba48-0268ca037582
+      responses:
+        '200':
+          description: One resolved feature or locator.
+          headers:
+            X-Data-Version: {$ref: '#/components/headers/DataVersion'}
+          content:
+            application/geo+json:
+              schema: {$ref: '#/components/schemas/IdResult'}
+              example:
+                type: FeatureCollection
+                geocoding:
+                  version: 0.1.0
+                  data_version: example-index
+                  attribution: © OpenStreetMap contributors, Overture Maps Foundation
+                  licence: https://docs.overturemaps.org/attribution/
+                  query: {id: f6477213-e399-495c-ba48-0268ca037582}
+                  id_result: locator
+                  id_index_version: example-id-build
+                features:
+                  - type: Feature
+                    id: f6477213-e399-495c-ba48-0268ca037582
+                    bbox: [4.887803, 52.3768988, 4.887803, 52.3768988]
+                    geometry: null
+                    properties:
+                      geocoding:
+                        id: f6477213-e399-495c-ba48-0268ca037582
+                        exists_in_current_release: true
+        '400': {$ref: '#/components/responses/Invalid'}
+        '404':
+          description: Unknown ID.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+              example: {error: not_found, message: no such id}
+        '429': {$ref: '#/components/responses/Limited'}
+        '501': {$ref: '#/components/responses/Disabled'}
+        '502': {$ref: '#/components/responses/Upstream'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+components:
+  parameters:
+    ForwardQ:
+      name: q
+      in: query
+      required: true
+      description: Nonblank text with at most 24 normalized terms. Unspaced scripts may generate overlapping terms.
+      schema: {type: string, minLength: 1, maxLength: 200, pattern: '\S'}
+      example: Keizersgracht 109 Amsterdam
+    ForwardLayer:
+      name: layer
+      in: query
+      description: Restrict layers. An address-only search excludes fallback streets.
+      style: form
+      explode: false
+      schema:
+        type: array
+        minItems: 1
+        items: {$ref: '#/components/schemas/Layer'}
+      example: [address, street]
+    ForwardTypes:
+      name: types
+      in: query
+      description: |
+        Filter division subtypes. Implies layer=division and rejects other layers.
+        The subtype appears in category. Both spellings of neighborhood are accepted.
+      style: form
+      explode: false
+      schema:
+        type: array
+        minItems: 1
+        items:
+          type: string
+          enum: [country, dependency, region, county, localadmin, locality, macrohood, neighborhood, neighbourhood, microhood]
+    ForwardProximity:
+      name: proximity
+      in: query
+      description: Prefer results near longitude,latitude.
+      style: form
+      explode: false
+      schema: {$ref: '#/components/schemas/Position'}
+      example: [4.89, 52.37]
+    ForwardLat:
+      name: lat
+      in: query
+      description: Set together with lon as an alternative to proximity.
+      schema: {$ref: '#/components/schemas/Latitude'}
+    ForwardLon:
+      name: lon
+      in: query
+      description: Set together with lat as an alternative to proximity.
+      schema: {$ref: '#/components/schemas/Longitude'}
+    ForwardViewbox:
+      name: viewbox
+      in: query
+      description: |
+        Prefer results in a positive-area west,south,east,north box.
+        West greater than east crosses the antimeridian. Cannot combine with bbox.
+      style: form
+      explode: false
+      schema: {$ref: '#/components/schemas/Box'}
+    Bbox:
+      name: bbox
+      in: query
+      description: |
+        Require the returned point to be within a positive-area west,south,east,north
+        box, including edges. West greater than east crosses the antimeridian.
+        Tests a representative point even for roads and containing divisions.
+      style: form
+      explode: false
+      schema: {$ref: '#/components/schemas/Box'}
+  headers:
+    DataVersion:
+      description: Same index identifier as geocoding.data_version.
+      schema: {type: string}
+    RetryAfter:
+      description: Seconds to wait before retrying.
+      schema: {type: integer, minimum: 0}
+  responses:
+    Invalid:
+      description: Invalid, repeated or unsupported parameter.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          example: {error: invalid_request, message: q is required}
+    Limited:
+      description: Rate limit reached.
+      headers:
+        Retry-After: {$ref: '#/components/headers/RetryAfter'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          example: {error: rate_limited, message: Rate limit exceeded}
+    AutocompleteDisabled:
+      description: This index has no suggestions. Submitted search remains available.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          example: {error: autocomplete_disabled, message: this index has no suggestions}
+    Disabled:
+      description: Requested division or ID service is disabled.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Upstream:
+      description: Division or ID service failed or returned an invalid record.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Unavailable:
+      description: Index unavailable.
+      headers:
+        Retry-After: {$ref: '#/components/headers/RetryAfter'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+  schemas:
+    Error:
+      type: object
+      required: [error, message]
+      properties:
+        error: {type: string}
+        message: {type: string}
+    Latitude: {type: number, minimum: -90, maximum: 90}
+    Longitude: {type: number, minimum: -180, maximum: 180}
+    Position:
+      description: Longitude, latitude.
+      type: array
+      minItems: 2
+      maxItems: 2
+      prefixItems:
+        - $ref: '#/components/schemas/Longitude'
+        - $ref: '#/components/schemas/Latitude'
+      items: {type: number}
+    Box:
+      description: West, south, east, north. A returned extent may be a single point.
+      type: array
+      minItems: 4
+      maxItems: 4
+      prefixItems:
+        - $ref: '#/components/schemas/Longitude'
+        - $ref: '#/components/schemas/Latitude'
+        - $ref: '#/components/schemas/Longitude'
+        - $ref: '#/components/schemas/Latitude'
+      items: {type: number}
+    Layer:
+      type: string
+      enum: [division, street, poi, address, postcode, building]
+    Collection:
+      type: object
+      required: [type, geocoding, features]
+      properties:
+        type: {type: string, const: FeatureCollection}
+        geocoding:
+          type: object
+          required: [version, query, data_version, attribution, licence]
+          properties:
+            version: {type: string, description: Geocoding envelope version.}
+            data_version: {type: string, description: Index identifier.}
+            attribution: {type: string}
+            licence: {type: string, format: uri}
+            query:
+              type: object
+              description: Effective request including defaults and any derived ranking center.
+              properties:
+                text: {type: string}
+                limit: {type: integer}
+                autocomplete: {type: boolean}
+                lat: {$ref: '#/components/schemas/Latitude'}
+                lon: {$ref: '#/components/schemas/Longitude'}
+                viewbox: {$ref: '#/components/schemas/Box'}
+                bbox: {$ref: '#/components/schemas/Box'}
+                layer: {type: string}
+                types: {type: string}
+                radius: {type: number}
+                id: {type: string}
+            mode:
+              type: string
+              enum: [suggest, search]
+              description: Selective prefix suggestions or full search, when reported.
+            radius_searched:
+              type: number
+              description: Kilometers covered when nearby search stops early.
+            source: {type: string, examples: [v1/reverse]}
+            id_index_version: {type: string, description: Build of the ID registry.}
+            id_result: {type: string, enum: [feature, locator]}
+    Results:
+      allOf:
+        - $ref: '#/components/schemas/Collection'
+        - type: object
+          properties:
+            features:
+              type: array
+              items: {$ref: '#/components/schemas/PointFeature'}
+    IdResult:
+      allOf:
+        - $ref: '#/components/schemas/Collection'
+        - type: object
+          properties:
+            geocoding: {type: object, required: [id_result]}
+            features:
+              type: array
+              minItems: 1
+              maxItems: 1
+              items:
+                type: object
+                required: [id, bbox]
+                properties:
+                  properties:
+                    type: object
+                    properties:
+                      geocoding: {type: object, required: [id]}
+          oneOf:
+            - properties:
+                geocoding:
+                  properties:
+                    id_result: {const: feature}
+                features:
+                  items: {$ref: '#/components/schemas/PointFeature'}
+            - properties:
+                geocoding:
+                  properties:
+                    id_result: {const: locator}
+                features:
+                  items: {$ref: '#/components/schemas/Locator'}
+    Feature:
+      type: object
+      required: [type, geometry, properties]
+      properties:
+        type: {type: string, const: Feature}
+        id: {type: string, description: Overture ID when the feature has one.}
+        bbox: {$ref: '#/components/schemas/Box'}
+        properties:
+          type: object
+          required: [geocoding]
+          properties:
+            geocoding:
+              type: object
+              properties:
+                id: {type: string}
+                layer: {$ref: '#/components/schemas/Layer'}
+                type: {type: string, examples: [house, street, city, poi]}
+                category: {type: string, description: Raw subtype for divisions.}
+                name: {type: string}
+                label: {type: string}
+                brand: {type: string}
+                street: {type: string}
+                housenumber: {type: string}
+                unit: {type: string}
+                postcode: {type: string}
+                city: {type: string}
+                state_code: {type: string}
+                country_code: {type: string}
+                distance:
+                  type: number
+                  minimum: 0
+                  description: Kilometers to the point, including for roads and divisions.
+                match:
+                  type: string
+                  description: Forward matching strategy. A prefix may match an alias.
+                  examples: [prefix, strict, one_typo, ignored_locality]
+                confidence: {type: string, description: V1 division lookup confidence.}
+                hierarchy:
+                  type: array
+                  items:
+                    type: object
+                    required: [gers_id, subtype, name]
+                    properties:
+                      gers_id: {type: string}
+                      subtype: {type: string}
+                      name: {type: string}
+                overture_type: {type: string}
+                overture_theme: {type: string}
+                last_seen_release: {type: string}
+                exists_in_current_release: {type: boolean}
+                overture_path: {type: string}
+    PointFeature:
+      allOf:
+        - $ref: '#/components/schemas/Feature'
+        - type: object
+          properties:
+            geometry:
+              type: object
+              required: [type, coordinates]
+              properties:
+                type: {type: string, const: Point}
+                coordinates: {$ref: '#/components/schemas/Position'}
+            properties:
+              type: object
+              properties:
+                geocoding:
+                  type: object
+                  required: [type, layer, name, label]
+    Locator:
+      allOf:
+        - $ref: '#/components/schemas/Feature'
+        - type: object
+          properties:
+            geometry: {type: 'null'}

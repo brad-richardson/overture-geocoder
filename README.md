@@ -1,6 +1,10 @@
 # Overture Geocoder
 
-An administrative gazetteer and experimental forward/reverse geocoder built on [Overture Maps](https://overturemaps.org/) data, powered by **Rust**, **Cloudflare Workers**, and **R2**. Production coverage is divisions-first. The supported production API is `/search`, `/reverse`, and `/id/:gers_id`. Development and publication of the unified Places/address v2 API is paused; its contract is documented in `docs/api-v2.md` and its implementation is preserved at git tag `v2-paused-2026-09`; production `/v2` paths return 404.
+An administrative gazetteer and experimental forward/reverse geocoder built on [Overture Maps](https://overturemaps.org/) data, powered by **Rust**, **Cloudflare Workers**, and **R2**. Production coverage is divisions-first. The supported production API is `/search`, `/reverse`, and `/id/:gers_id`. Production `/v2` paths return 404.
+
+> The [V2 experiment](docs/v2/README.md) has its own Worker and R2 bucket.
+> It supports autocomplete, full search and reverse geocoding. See the
+> [experimental API](docs/api/README.md) for examples.
 
 ## Features
 
@@ -153,17 +157,12 @@ graph LR
     R2 --> Parquet[Parquet ID Index]
 ```
 
-## Paused Places search experiment
+## Experimental V2
 
-The completed architecture spike selected a compact, range-readable spatial
-binary plus a small packed global head for Places/POI search. The implementation
-and evidence remain in the repository, but further processing and production
-serving are paused pending a concrete downstream owner and migration plan. See the
-[Places search spike decision](docs/places-search-spike.md) for the experiments,
-measured tradeoffs, rejected designs, and next implementation gate.
-
-On 2026-12-21 search work was reopened as an experiment with a different index
-layout, on branch `v2/local-iteration`. It is not part of the production API.
+The [V2 prototype](docs/v2/README.md) combines divisions, streets, places,
+addresses, buildings and natural features in a range-readable index.
+The [earlier Places search spike](docs/places-search-spike.md) is preserved
+for comparison at `v2-paused-2026-09`.
 
 ## Performance
 
@@ -276,4 +275,5 @@ A scheduled workflow (monthly, 25th) that rebuilds all data from the latest Over
 
 ## License
 
-MIT
+The code is MIT. The data in the index and in answers is Overture's and
+carries its own licenses: see [docs/v2/DATA-LICENSES.md](docs/v2/DATA-LICENSES.md).

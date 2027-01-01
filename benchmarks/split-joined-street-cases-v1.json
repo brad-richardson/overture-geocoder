@@ -1,0 +1,2886 @@
+{
+ "schema": "benchmark-v2-forward-cases-v1",
+ "description": "A real street in a real town, its name typed split where the data writes one word or joined where the data writes two; five countries; each town also has a street that begins the same way and ends otherwise. The right answer is that street, as a street. Name-and-distance scored. Held-out part: sha256(id) % 10 < 3.",
+ "cases": [
+  {
+   "id": "split-joined:NL:ba57763a29f4657a",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Dijk weg Honselersdijk",
+   "expected_name": "Dijkweg",
+   "expected_feature_type": "street",
+   "expected_lat": 52.0030413,
+   "expected_lon": 4.2205636,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NL",
+    "town": "Honselersdijk",
+    "trap": "Dijkstraat"
+   }
+  },
+  {
+   "id": "split-joined:NL:53a6b474a3445343",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Hobo straat Helmond",
+   "expected_name": "Hobostraat",
+   "expected_feature_type": "street",
+   "expected_lat": 51.4989238,
+   "expected_lon": 5.6673582,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NL",
+    "town": "Helmond",
+    "trap": "Hoboplein"
+   }
+  },
+  {
+   "id": "split-joined:NL:ae21eb9c9b52d28d",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Haven straat Eindhoven",
+   "expected_name": "Havenstraat",
+   "expected_feature_type": "street",
+   "expected_lat": 51.4361909,
+   "expected_lon": 5.486603,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NL",
+    "town": "Eindhoven",
+    "trap": "Havensingel"
+   }
+  },
+  {
+   "id": "split-joined:NL:1503ae74e96fe005",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Haar weg Gorinchem",
+   "expected_name": "Haarweg",
+   "expected_feature_type": "street",
+   "expected_lat": 51.8494058,
+   "expected_lon": 4.9566196,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NL",
+    "town": "Gorinchem",
+    "trap": "Haarstraat"
+   }
+  },
+  {
+   "id": "split-joined:NL:5d72217c2199df5e",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Oostmaas laan Rotterdam",
+   "expected_name": "Oostmaaslaan",
+   "expected_feature_type": "street",
+   "expected_lat": 51.9177927,
+   "expected_lon": 4.5126685,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NL",
+    "town": "Rotterdam",
+    "trap": "Oostmaasstraat"
+   }
+  },
+  {
+   "id": "split-joined:NL:76ec15bc03141000",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Stations straat Stedum",
+   "expected_name": "Stationsstraat",
+   "expected_feature_type": "street",
+   "expected_lat": 53.3262463,
+   "expected_lon": 6.6885423,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NL",
+    "town": "Stedum",
+    "trap": "Stationsweg"
+   }
+  },
+  {
+   "id": "split-joined:NL:f48c27bc79616b74",
+   "kind": "place",
+   "query_style": "split",
+   "query": "IJssel straat Deventer",
+   "expected_name": "IJsselstraat",
+   "expected_feature_type": "street",
+   "expected_lat": 52.2527089,
+   "expected_lon": 6.1526682,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NL",
+    "town": "Deventer",
+    "trap": "IJsselkade"
+   }
+  },
+  {
+   "id": "split-joined:NL:a1104723efd2fa87",
+   "kind": "place",
+   "query_style": "split",
+   "query": "School straat Norg",
+   "expected_name": "Schoolstraat",
+   "expected_feature_type": "street",
+   "expected_lat": 53.0648976,
+   "expected_lon": 6.4622857,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NL",
+    "town": "Norg",
+    "trap": "Schoolpad"
+   }
+  },
+  {
+   "id": "split-joined:NL:f52f1569c5992b70",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Kerk plein Medemblik",
+   "expected_name": "Kerkplein",
+   "expected_feature_type": "street",
+   "expected_lat": 52.7733882,
+   "expected_lon": 5.1042199,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NL",
+    "town": "Medemblik",
+    "trap": "Kerksteeg"
+   }
+  },
+  {
+   "id": "split-joined:NL:2a91775e31b1d177",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Molen singel Maastricht",
+   "expected_name": "Molensingel",
+   "expected_feature_type": "street",
+   "expected_lat": 50.8217005,
+   "expected_lon": 5.7121687,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NL",
+    "town": "Maastricht",
+    "trap": "Molenweg"
+   }
+  },
+  {
+   "id": "split-joined:NL:e30c2bf5d032678d",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Twekkeler plein Hengelo",
+   "expected_name": "Twekkelerplein",
+   "expected_feature_type": "street",
+   "expected_lat": 52.2573469,
+   "expected_lon": 6.8015266,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NL",
+    "town": "Hengelo",
+    "trap": "Twekkelerweg"
+   }
+  },
+  {
+   "id": "split-joined:NL:5dd597e604e8190c",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Kerk plein 's-Gravenhage",
+   "expected_name": "Kerkplein",
+   "expected_feature_type": "street",
+   "expected_lat": 52.0778762,
+   "expected_lon": 4.3070152,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NL",
+    "town": "'s-Gravenhage",
+    "trap": "Kerklaan"
+   }
+  },
+  {
+   "id": "split-joined:NL:b529b414cfbd184e",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Kerk plein Vriezenveen",
+   "expected_name": "Kerkplein",
+   "expected_feature_type": "street",
+   "expected_lat": 52.4111105,
+   "expected_lon": 6.6269941,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NL",
+    "town": "Vriezenveen",
+    "trap": "Kerkstraat"
+   }
+  },
+  {
+   "id": "split-joined:NL:d6e26bd84ac89e24",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Hout straat Schijndel",
+   "expected_name": "Houtstraat",
+   "expected_feature_type": "street",
+   "expected_lat": 51.6267215,
+   "expected_lon": 5.4238745,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NL",
+    "town": "Schijndel",
+    "trap": "Houtpad"
+   }
+  },
+  {
+   "id": "split-joined:NL:121cf93713da688a",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Meeuwen straat Rotterdam",
+   "expected_name": "Meeuwenstraat",
+   "expected_feature_type": "street",
+   "expected_lat": 51.9100014,
+   "expected_lon": 4.4890516,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NL",
+    "town": "Rotterdam",
+    "trap": "Meeuwenlaan"
+   }
+  },
+  {
+   "id": "split-joined:NL:91b7925ba4251628",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Nobel laan Almere",
+   "expected_name": "Nobellaan",
+   "expected_feature_type": "street",
+   "expected_lat": 52.3602504,
+   "expected_lon": 5.2892804,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NL",
+    "town": "Almere",
+    "trap": "Nobelstraat"
+   }
+  },
+  {
+   "id": "split-joined:NL:a2ba3601752bcb4a",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Kazerne straat Eefde",
+   "expected_name": "Kazernestraat",
+   "expected_feature_type": "street",
+   "expected_lat": 52.1636754,
+   "expected_lon": 6.2329289,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NL",
+    "town": "Eefde",
+    "trap": "Kazerneplein"
+   }
+  },
+  {
+   "id": "split-joined:NL:ce4c8ec4a5f93ada",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Krabbenbos weg Hengelo",
+   "expected_name": "Krabbenbosweg",
+   "expected_feature_type": "street",
+   "expected_lat": 52.2597949,
+   "expected_lon": 6.7728106,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NL",
+    "town": "Hengelo",
+    "trap": "Krabbenbosplein"
+   }
+  },
+  {
+   "id": "split-joined:NL:037d8068ce1b4598",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Erica laan Wageningen",
+   "expected_name": "Ericalaan",
+   "expected_feature_type": "street",
+   "expected_lat": 51.9685985,
+   "expected_lon": 5.6881348,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NL",
+    "town": "Wageningen",
+    "trap": "Ericaplein"
+   }
+  },
+  {
+   "id": "split-joined:NL:f70bdecd1f583322",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Oplose dijk Overloon",
+   "expected_name": "Oplosedijk",
+   "expected_feature_type": "street",
+   "expected_lat": 51.5785226,
+   "expected_lon": 5.927807,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NL",
+    "town": "Overloon",
+    "trap": "Oploseweg"
+   }
+  },
+  {
+   "id": "split-joined:NL:7ad0413ed496756d",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Schepenen hof Middelburg",
+   "expected_name": "Schepenenhof",
+   "expected_feature_type": "street",
+   "expected_lat": 51.4890754,
+   "expected_lon": 3.6149896,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NL",
+    "town": "Middelburg",
+    "trap": "Schepenenlaan"
+   }
+  },
+  {
+   "id": "split-joined:NL:27682b09b45d85cb",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Plataan laan Eindhoven",
+   "expected_name": "Plataanlaan",
+   "expected_feature_type": "street",
+   "expected_lat": 51.4433628,
+   "expected_lon": 5.4565714,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NL",
+    "town": "Eindhoven",
+    "trap": "Plataanplein"
+   }
+  },
+  {
+   "id": "split-joined:NL:63a9cb49faf476a9",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Wijde hof Rotterdam",
+   "expected_name": "Wijdehof",
+   "expected_feature_type": "street",
+   "expected_lat": 51.8785534,
+   "expected_lon": 4.5051616,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NL",
+    "town": "Rotterdam",
+    "trap": "Wijdesteeg"
+   }
+  },
+  {
+   "id": "split-joined:NL:e7c8e762df14f9f8",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Waarbeken weg Hengelo",
+   "expected_name": "Waarbekenweg",
+   "expected_feature_type": "street",
+   "expected_lat": 52.2568858,
+   "expected_lon": 6.8008311,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NL",
+    "town": "Hengelo",
+    "trap": "Waarbekenplein"
+   }
+  },
+  {
+   "id": "split-joined:NL:4e529249521a0b2d",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Ballon straat Leiden",
+   "expected_name": "Ballonstraat",
+   "expected_feature_type": "street",
+   "expected_lat": 52.1656641,
+   "expected_lon": 4.4843516,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NL",
+    "town": "Leiden",
+    "trap": "Ballonpad"
+   }
+  },
+  {
+   "id": "split-joined:NL:b1a3065d359c994f",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Maander dijk Ede",
+   "expected_name": "Maanderdijk",
+   "expected_feature_type": "street",
+   "expected_lat": 52.0154881,
+   "expected_lon": 5.6201269,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NL",
+    "town": "Ede",
+    "trap": "Maanderweg"
+   }
+  },
+  {
+   "id": "split-joined:NL:6000c4f0fe95dd3a",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Dahlia straat Zwolle",
+   "expected_name": "Dahliastraat",
+   "expected_feature_type": "street",
+   "expected_lat": 52.5016528,
+   "expected_lon": 6.1055741,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NL",
+    "town": "Zwolle",
+    "trap": "Dahliaweg"
+   }
+  },
+  {
+   "id": "split-joined:NL:46fc9bf88640e367",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Broekse hof Babyloniënbroek",
+   "expected_name": "Broeksehof",
+   "expected_feature_type": "street",
+   "expected_lat": 51.7423288,
+   "expected_lon": 5.0212484,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NL",
+    "town": "Babyloniënbroek",
+    "trap": "Broeksestraat"
+   }
+  },
+  {
+   "id": "split-joined:NL:c57569a9cea7441e",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Plantenkas pad Utrecht",
+   "expected_name": "Plantenkaspad",
+   "expected_feature_type": "street",
+   "expected_lat": 52.0959628,
+   "expected_lon": 5.0467546,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NL",
+    "town": "Utrecht",
+    "trap": "Plantenkasstraat"
+   }
+  },
+  {
+   "id": "split-joined:NL:bc370ddb4bb0a9e3",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Didamse weg Zevenaar",
+   "expected_name": "Didamseweg",
+   "expected_feature_type": "street",
+   "expected_lat": 51.9333985,
+   "expected_lon": 6.0839325,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NL",
+    "town": "Zevenaar",
+    "trap": "Didamsestraat"
+   }
+  },
+  {
+   "id": "split-joined:NL:e1f95d187078f2b0",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Laaksehof Zutphen",
+   "expected_name": "Laakse Hof",
+   "expected_feature_type": "street",
+   "expected_lat": 52.1262063,
+   "expected_lon": 6.2230541,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NL",
+    "town": "Zutphen",
+    "trap": "Laakse Laan"
+   }
+  },
+  {
+   "id": "split-joined:NL:aa90829f29001af4",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Nieuweweg Ingen",
+   "expected_name": "Nieuwe weg",
+   "expected_feature_type": "street",
+   "expected_lat": 51.9645037,
+   "expected_lon": 5.4964326,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NL",
+    "town": "Ingen",
+    "trap": "Nieuwe Steeg"
+   }
+  },
+  {
+   "id": "split-joined:NL:477d69c2ab37f1c0",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Nieuweplein Arnhem",
+   "expected_name": "Nieuwe Plein",
+   "expected_feature_type": "street",
+   "expected_lat": 51.9822696,
+   "expected_lon": 5.9029629,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NL",
+    "town": "Arnhem",
+    "trap": "Nieuwe Kade"
+   }
+  },
+  {
+   "id": "split-joined:NL:a7addd79737cef54",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Oudesteeg Schijndel",
+   "expected_name": "Oude Steeg",
+   "expected_feature_type": "street",
+   "expected_lat": 51.6221026,
+   "expected_lon": 5.4349803,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NL",
+    "town": "Schijndel",
+    "trap": "Oude Dijk"
+   }
+  },
+  {
+   "id": "split-joined:DE:7fea85e31858d25f",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Birken weg Hoppegarten",
+   "expected_name": "Birkenweg",
+   "expected_feature_type": "street",
+   "expected_lat": 52.5181985,
+   "expected_lon": 13.6549308,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Hoppegarten",
+    "trap": "Birkenplatz"
+   }
+  },
+  {
+   "id": "split-joined:DE:a177a02382af4f6b",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Schul straße Kalletal",
+   "expected_name": "Schulstraße",
+   "expected_feature_type": "street",
+   "expected_lat": 52.1267068,
+   "expected_lon": 9.0000755,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Kalletal",
+    "trap": "Schulweg"
+   }
+  },
+  {
+   "id": "split-joined:DE:07e451c0ee7866dc",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Wiesen straße Schkopau",
+   "expected_name": "Wiesenstraße",
+   "expected_feature_type": "street",
+   "expected_lat": 51.4060368,
+   "expected_lon": 12.0297384,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Schkopau",
+    "trap": "Wiesenweg"
+   }
+  },
+  {
+   "id": "split-joined:DE:8c8e7d3bcc3a32e3",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Schul gasse Altensteig",
+   "expected_name": "Schulgasse",
+   "expected_feature_type": "street",
+   "expected_lat": 48.5791339,
+   "expected_lon": 8.556161,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Altensteig",
+    "trap": "Schulstraße"
+   }
+  },
+  {
+   "id": "split-joined:DE:a807c5e5b6df1c99",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Sonnen straße Lennestadt",
+   "expected_name": "Sonnenstraße",
+   "expected_feature_type": "street",
+   "expected_lat": 51.1375006,
+   "expected_lon": 8.0065596,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Lennestadt",
+    "trap": "Sonnenweg"
+   }
+  },
+  {
+   "id": "split-joined:DE:1dcc7ebecac79862",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Rosen weg Altlandsberg",
+   "expected_name": "Rosenweg",
+   "expected_feature_type": "street",
+   "expected_lat": 52.5520799,
+   "expected_lon": 13.710237,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Altlandsberg",
+    "trap": "Rosenstraße"
+   }
+  },
+  {
+   "id": "split-joined:DE:369af95c183df95f",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Garten straße Lichtenau",
+   "expected_name": "Gartenstraße",
+   "expected_feature_type": "street",
+   "expected_lat": 50.9193116,
+   "expected_lon": 13.0178762,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Lichtenau",
+    "trap": "Gartenweg"
+   }
+  },
+  {
+   "id": "split-joined:DE:16ff8dd4817acdf9",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Kirch platz Grevenbroich",
+   "expected_name": "Kirchplatz",
+   "expected_feature_type": "street",
+   "expected_lat": 51.1239117,
+   "expected_lon": 6.5899847,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Grevenbroich",
+    "trap": "Kirchstraße"
+   }
+  },
+  {
+   "id": "split-joined:DE:1d8024a4ec95eab9",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Schul straße Colnrade",
+   "expected_name": "Schulstraße",
+   "expected_feature_type": "street",
+   "expected_lat": 52.8232167,
+   "expected_lon": 8.4786742,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Colnrade",
+    "trap": "Schulweg"
+   }
+  },
+  {
+   "id": "split-joined:DE:2cd19099073178eb",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Linden weg Ahrensbök",
+   "expected_name": "Lindenweg",
+   "expected_feature_type": "street",
+   "expected_lat": 53.9803356,
+   "expected_lon": 10.6285696,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Ahrensbök",
+    "trap": "Lindenstraße"
+   }
+  },
+  {
+   "id": "split-joined:DE:27088f0aaade1142",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Burg weg Wiesbaden",
+   "expected_name": "Burgweg",
+   "expected_feature_type": "street",
+   "expected_lat": 50.047807,
+   "expected_lon": 8.3626568,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Wiesbaden",
+    "trap": "Burgstraße"
+   }
+  },
+  {
+   "id": "split-joined:DE:de1a0e88138ec52d",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Wiesen weg Eibenstock",
+   "expected_name": "Wiesenweg",
+   "expected_feature_type": "street",
+   "expected_lat": 50.4797115,
+   "expected_lon": 12.617722,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Eibenstock",
+    "trap": "Wiesenstraße"
+   }
+  },
+  {
+   "id": "split-joined:DE:de03f620e07182d0",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Park weg Obergurig",
+   "expected_name": "Parkweg",
+   "expected_feature_type": "street",
+   "expected_lat": 51.1443724,
+   "expected_lon": 14.4046509,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Obergurig",
+    "trap": "Parkstraße"
+   }
+  },
+  {
+   "id": "split-joined:DE:5f9ac6cb471bfe4f",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Mühlen weg Königslutter am Elm, Stadt",
+   "expected_name": "Mühlenweg",
+   "expected_feature_type": "street",
+   "expected_lat": 52.2913725,
+   "expected_lon": 10.7520686,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Königslutter am Elm, Stadt",
+    "trap": "Mühlenring"
+   }
+  },
+  {
+   "id": "split-joined:DE:97d84c00a8370e3a",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Freiheits platz Langelsheim, Stadt",
+   "expected_name": "Freiheitsplatz",
+   "expected_feature_type": "street",
+   "expected_lat": 51.9361582,
+   "expected_lon": 10.3337596,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Langelsheim, Stadt",
+    "trap": "Freiheitsstraße"
+   }
+  },
+  {
+   "id": "split-joined:DE:c6a671f9bb55cc76",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Kirch gasse Rhönblick",
+   "expected_name": "Kirchgasse",
+   "expected_feature_type": "street",
+   "expected_lat": 50.5627508,
+   "expected_lon": 10.2360811,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Rhönblick",
+    "trap": "Kirchweg"
+   }
+  },
+  {
+   "id": "split-joined:DE:8296806c8524ab56",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Rosen straße Amöneburg",
+   "expected_name": "Rosenstraße",
+   "expected_feature_type": "street",
+   "expected_lat": 50.7475342,
+   "expected_lon": 8.9427007,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Amöneburg",
+    "trap": "Rosenweg"
+   }
+  },
+  {
+   "id": "split-joined:DE:293ce9d7a816b754",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Linden allee Haldensleben, Stadt",
+   "expected_name": "Lindenallee",
+   "expected_feature_type": "street",
+   "expected_lat": 52.2651235,
+   "expected_lon": 11.416493,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Haldensleben, Stadt",
+    "trap": "Lindenstraße"
+   }
+  },
+  {
+   "id": "split-joined:DE:c5ac42c25ea2eb52",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Schul straße Dornburg-Camburg",
+   "expected_name": "Schulstraße",
+   "expected_feature_type": "street",
+   "expected_lat": 51.0057192,
+   "expected_lon": 11.6753003,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Dornburg-Camburg",
+    "trap": "Schulplatz"
+   }
+  },
+  {
+   "id": "split-joined:DE:1faf3a1c3591782b",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Bodelschwingh weg Ravensburg",
+   "expected_name": "Bodelschwinghweg",
+   "expected_feature_type": "street",
+   "expected_lat": 47.7785768,
+   "expected_lon": 9.5913933,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Ravensburg",
+    "trap": "Bodelschwinghstraße"
+   }
+  },
+  {
+   "id": "split-joined:DE:807509b0e865825b",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Linden weg Hildesheim, Stadt",
+   "expected_name": "Lindenweg",
+   "expected_feature_type": "street",
+   "expected_lat": 52.1484357,
+   "expected_lon": 10.0056081,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Hildesheim, Stadt",
+    "trap": "Lindenallee"
+   }
+  },
+  {
+   "id": "split-joined:DE:3200613795ccb28a",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Schul straße Haigerloch",
+   "expected_name": "Schulstraße",
+   "expected_feature_type": "street",
+   "expected_lat": 48.4024981,
+   "expected_lon": 8.7780374,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Haigerloch",
+    "trap": "Schulweg"
+   }
+  },
+  {
+   "id": "split-joined:DE:6e36cd9479132c13",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Mühlen weg Syke, Stadt",
+   "expected_name": "Mühlenweg",
+   "expected_feature_type": "street",
+   "expected_lat": 52.9052064,
+   "expected_lon": 8.8338025,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Syke, Stadt",
+    "trap": "Mühlendamm"
+   }
+  },
+  {
+   "id": "split-joined:DE:da2f668e95e6be47",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Rosen gasse Neuental",
+   "expected_name": "Rosengasse",
+   "expected_feature_type": "street",
+   "expected_lat": 50.964496,
+   "expected_lon": 9.1975045,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Neuental",
+    "trap": "Rosenstraße"
+   }
+  },
+  {
+   "id": "split-joined:DE:9c2eed4b24eef960",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Ahorn straße Bernburg (Saale), Stadt",
+   "expected_name": "Ahornstraße",
+   "expected_feature_type": "street",
+   "expected_lat": 51.744582,
+   "expected_lon": 11.7540497,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Bernburg (Saale), Stadt",
+    "trap": "Ahornweg"
+   }
+  },
+  {
+   "id": "split-joined:DE:c198f08c7814fa62",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Chatten straße Gudensberg",
+   "expected_name": "Chattenstraße",
+   "expected_feature_type": "street",
+   "expected_lat": 51.1968671,
+   "expected_lon": 9.4049112,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Gudensberg",
+    "trap": "Chattenweg"
+   }
+  },
+  {
+   "id": "split-joined:DE:e88adda14297151b",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Stern straße Dresden",
+   "expected_name": "Sternstraße",
+   "expected_feature_type": "street",
+   "expected_lat": 51.0784768,
+   "expected_lon": 13.7068298,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Dresden",
+    "trap": "Sternplatz"
+   }
+  },
+  {
+   "id": "split-joined:DE:030f19ef8db817ca",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Oder weg Celle, Stadt",
+   "expected_name": "Oderweg",
+   "expected_feature_type": "street",
+   "expected_lat": 52.5966267,
+   "expected_lon": 10.1048688,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Celle, Stadt",
+    "trap": "Oderstraße"
+   }
+  },
+  {
+   "id": "split-joined:DE:2f8b78973437ac9c",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Kirch gasse Rheinau",
+   "expected_name": "Kirchgasse",
+   "expected_feature_type": "street",
+   "expected_lat": 48.6489365,
+   "expected_lon": 7.8960309,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Rheinau",
+    "trap": "Kirchplatz"
+   }
+  },
+  {
+   "id": "split-joined:DE:0c68168b7c2bced9",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Hagen weg Haldensleben, Stadt",
+   "expected_name": "Hagenweg",
+   "expected_feature_type": "street",
+   "expected_lat": 52.3320741,
+   "expected_lon": 11.3754761,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Haldensleben, Stadt",
+    "trap": "Hagenstraße"
+   }
+  },
+  {
+   "id": "split-joined:DE:86dab176acc2b79e",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Hohendodeleberstraße Magdeburg, Landeshauptstadt",
+   "expected_name": "Hohendodeleber Straße",
+   "expected_feature_type": "street",
+   "expected_lat": 52.1220111,
+   "expected_lon": 11.5903664,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Magdeburg, Landeshauptstadt",
+    "trap": "Hohendodeleber Weg"
+   }
+  },
+  {
+   "id": "split-joined:DE:21d890fa52091e79",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Wallinghausenerstraße Aurich, Stadt",
+   "expected_name": "Wallinghausener Straße",
+   "expected_feature_type": "street",
+   "expected_lat": 53.478637,
+   "expected_lon": 7.5256396,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Aurich, Stadt",
+    "trap": "Wallinghausener Ring"
+   }
+  },
+  {
+   "id": "split-joined:DE:804217fd33ed1bbd",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Markranstädterweg Markranstädt",
+   "expected_name": "Markranstädter Weg",
+   "expected_feature_type": "street",
+   "expected_lat": 51.3124938,
+   "expected_lon": 12.1814186,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Markranstädt",
+    "trap": "Markranstädter Straße"
+   }
+  },
+  {
+   "id": "split-joined:DE:8d9ec062ba9303e4",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Tiefthalerweg Erfurt",
+   "expected_name": "Tiefthaler Weg",
+   "expected_feature_type": "street",
+   "expected_lat": 50.9787831,
+   "expected_lon": 11.0037852,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Erfurt",
+    "trap": "Tiefthaler Straße"
+   }
+  },
+  {
+   "id": "split-joined:DE:1f02541fed4b7ac1",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Zollwitzerstraße Colditz",
+   "expected_name": "Zollwitzer Straße",
+   "expected_feature_type": "street",
+   "expected_lat": 51.1258319,
+   "expected_lon": 12.8455282,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Colditz",
+    "trap": "Zollwitzer Ring"
+   }
+  },
+  {
+   "id": "split-joined:DE:c11f2524251bd242",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Wallendorferweg Leuna, Stadt",
+   "expected_name": "Wallendorfer Weg",
+   "expected_feature_type": "street",
+   "expected_lat": 51.3532179,
+   "expected_lon": 12.0656239,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Leuna, Stadt",
+    "trap": "Wallendorfer Straße"
+   }
+  },
+  {
+   "id": "split-joined:DE:d7311cbd7d3a6631",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Santowerweg Grevesmühlen",
+   "expected_name": "Santower Weg",
+   "expected_feature_type": "street",
+   "expected_lat": 53.870777,
+   "expected_lon": 11.188241,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Grevesmühlen",
+    "trap": "Santower Straße"
+   }
+  },
+  {
+   "id": "split-joined:DE:7f2b673e3d832c34",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Wünscherweg Bad Lauchstädt, Goethestadt",
+   "expected_name": "Wünscher Weg",
+   "expected_feature_type": "street",
+   "expected_lat": 51.3831746,
+   "expected_lon": 11.8354075,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Bad Lauchstädt, Goethestadt",
+    "trap": "Wünscher Straße"
+   }
+  },
+  {
+   "id": "split-joined:DE:e7036b0491952d89",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Ettlingerstraße Karlsruhe",
+   "expected_name": "Ettlinger Straße",
+   "expected_feature_type": "street",
+   "expected_lat": 48.9993935,
+   "expected_lon": 8.4037438,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Karlsruhe",
+    "trap": "Ettlinger Allee"
+   }
+  },
+  {
+   "id": "split-joined:DE:91ac0c211902b3a5",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Kaltenbornerdamm Guben",
+   "expected_name": "Kaltenborner Damm",
+   "expected_feature_type": "street",
+   "expected_lat": 51.9397702,
+   "expected_lon": 14.707686,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Guben",
+    "trap": "Kaltenborner Straße"
+   }
+  },
+  {
+   "id": "split-joined:DE:b87ae3b145c6d2bd",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Büdingerweg Büdingen",
+   "expected_name": "Büdinger Weg",
+   "expected_feature_type": "street",
+   "expected_lat": 50.3075353,
+   "expected_lon": 9.0881949,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Büdingen",
+    "trap": "Büdinger Straße"
+   }
+  },
+  {
+   "id": "split-joined:DE:c07c7b9515954c42",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Görsdorferweg Storkow",
+   "expected_name": "Görsdorfer Weg",
+   "expected_feature_type": "street",
+   "expected_lat": 52.2171714,
+   "expected_lon": 13.8712075,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Storkow",
+    "trap": "Görsdorfer Straße"
+   }
+  },
+  {
+   "id": "split-joined:DE:76c8cd75a4ed7843",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Wohldorferstraße Hamburg",
+   "expected_name": "Wohldorfer Straße",
+   "expected_feature_type": "street",
+   "expected_lat": 53.5773448,
+   "expected_lon": 10.0425441,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Hamburg",
+    "trap": "Wohldorfer Damm"
+   }
+  },
+  {
+   "id": "split-joined:DE:28cbd4234b9539a3",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Eberswalderallee Schorfheide",
+   "expected_name": "Eberswalder Allee",
+   "expected_feature_type": "street",
+   "expected_lat": 52.9080787,
+   "expected_lon": 13.7083414,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Schorfheide",
+    "trap": "Eberswalder Straße"
+   }
+  },
+  {
+   "id": "split-joined:DE:17c34f3ee9d806ce",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Zwebendorferstraße Landsberg, Stadt",
+   "expected_name": "Zwebendorfer Straße",
+   "expected_feature_type": "street",
+   "expected_lat": 51.4837159,
+   "expected_lon": 12.1206937,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Landsberg, Stadt",
+    "trap": "Zwebendorfer Weg"
+   }
+  },
+  {
+   "id": "split-joined:DE:289562f89ad80559",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Lünerdamm Lüneburg, Hansestadt",
+   "expected_name": "Lüner Damm",
+   "expected_feature_type": "street",
+   "expected_lat": 53.252359,
+   "expected_lon": 10.4172885,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Lüneburg, Hansestadt",
+    "trap": "Lüner Straße"
+   }
+  },
+  {
+   "id": "split-joined:DE:e5473de6d389f0a0",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Merzdorferstraße Nuthe-Urstromtal",
+   "expected_name": "Merzdorfer Straße",
+   "expected_feature_type": "street",
+   "expected_lat": 52.0460735,
+   "expected_lon": 13.3907664,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Nuthe-Urstromtal",
+    "trap": "Merzdorfer Weg"
+   }
+  },
+  {
+   "id": "split-joined:DE:bbf67cd3f3bcfb8b",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Seerhausenerweg Riesa",
+   "expected_name": "Seerhausener Weg",
+   "expected_feature_type": "street",
+   "expected_lat": 51.2806745,
+   "expected_lon": 13.2267035,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Riesa",
+    "trap": "Seerhausener Straße"
+   }
+  },
+  {
+   "id": "split-joined:DE:2a235cdd90b5d999",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Saarbrückerplatz Idstein",
+   "expected_name": "Saarbrücker Platz",
+   "expected_feature_type": "street",
+   "expected_lat": 50.2256266,
+   "expected_lon": 8.2621996,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Idstein",
+    "trap": "Saarbrücker Weg"
+   }
+  },
+  {
+   "id": "split-joined:DE:9115b5db24d25778",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Nennhausenerweg Nennhausen",
+   "expected_name": "Nennhausener Weg",
+   "expected_feature_type": "street",
+   "expected_lat": 52.586227,
+   "expected_lon": 12.4350483,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Nennhausen",
+    "trap": "Nennhausener Straße"
+   }
+  },
+  {
+   "id": "split-joined:DE:029394db4dd8e9d7",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Anderbeckerweg Huy",
+   "expected_name": "Anderbecker Weg",
+   "expected_feature_type": "street",
+   "expected_lat": 52.0269974,
+   "expected_lon": 10.9596242,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Huy",
+    "trap": "Anderbecker Straße"
+   }
+  },
+  {
+   "id": "split-joined:DE:01058ec87df288c1",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Röhrsdorferallee Chemnitz",
+   "expected_name": "Röhrsdorfer Allee",
+   "expected_feature_type": "street",
+   "expected_lat": 50.86754,
+   "expected_lon": 12.8528281,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Chemnitz",
+    "trap": "Röhrsdorfer Straße"
+   }
+  },
+  {
+   "id": "split-joined:DE:1f1ff83ccd244479",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Großfurraerweg Sondershausen",
+   "expected_name": "Großfurraer Weg",
+   "expected_feature_type": "street",
+   "expected_lat": 51.3677144,
+   "expected_lon": 10.7376814,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Sondershausen",
+    "trap": "Großfurraer Straße"
+   }
+  },
+  {
+   "id": "split-joined:DE:251b5ee99de4f893",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Tilsiterweg Wolfsburg, Stadt",
+   "expected_name": "Tilsiter Weg",
+   "expected_feature_type": "street",
+   "expected_lat": 52.4527044,
+   "expected_lon": 10.8443702,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Wolfsburg, Stadt",
+    "trap": "Tilsiter Straße"
+   }
+  },
+  {
+   "id": "split-joined:DE:5e4efc9653ce5a43",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Cöthenerstraße Falkenberg",
+   "expected_name": "Cöthener Straße",
+   "expected_feature_type": "street",
+   "expected_lat": 52.803452,
+   "expected_lon": 13.9539435,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Falkenberg",
+    "trap": "Cöthener Weg"
+   }
+  },
+  {
+   "id": "split-joined:DE:6667b975bf44542a",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Bollensdorferweg Altlandsberg",
+   "expected_name": "Bollensdorfer Weg",
+   "expected_feature_type": "street",
+   "expected_lat": 52.5558986,
+   "expected_lon": 13.7278263,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Altlandsberg",
+    "trap": "Bollensdorfer Allee"
+   }
+  },
+  {
+   "id": "split-joined:DE:5828cc989daa7395",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Hatterstraße Hatten",
+   "expected_name": "Hatter Straße",
+   "expected_feature_type": "street",
+   "expected_lat": 53.0388982,
+   "expected_lon": 8.4093476,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Hatten",
+    "trap": "Hatter Weg"
+   }
+  },
+  {
+   "id": "split-joined:DE:39588b06ae1ee551",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Hülserstraße Kempen",
+   "expected_name": "Hülser Straße",
+   "expected_feature_type": "street",
+   "expected_lat": 51.3642975,
+   "expected_lon": 6.4332834,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Kempen",
+    "trap": "Hülser Weg"
+   }
+  },
+  {
+   "id": "split-joined:DE:72090c69257a06b0",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Bockauergasse Aue-Bad Schlema",
+   "expected_name": "Bockauer Gasse",
+   "expected_feature_type": "street",
+   "expected_lat": 50.5827134,
+   "expected_lon": 12.7014248,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Aue-Bad Schlema",
+    "trap": "Bockauer Straße"
+   }
+  },
+  {
+   "id": "split-joined:DE:f51688fcb0d34211",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Herselerweg Bornheim",
+   "expected_name": "Herseler Weg",
+   "expected_feature_type": "street",
+   "expected_lat": 50.7550066,
+   "expected_lon": 7.0331682,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Bornheim",
+    "trap": "Herseler Straße"
+   }
+  },
+  {
+   "id": "split-joined:DE:01ab383a294d8fe6",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Hofenerweg Bönnigheim",
+   "expected_name": "Hofener Weg",
+   "expected_feature_type": "street",
+   "expected_lat": 49.0357407,
+   "expected_lon": 9.1024366,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Bönnigheim",
+    "trap": "Hofener Straße"
+   }
+  },
+  {
+   "id": "split-joined:DE:e3330f274c05028f",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Ameckerdamm Sundern (Sauerl.)",
+   "expected_name": "Amecker Damm",
+   "expected_feature_type": "street",
+   "expected_lat": 51.3078672,
+   "expected_lon": 7.9408291,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Sundern (Sauerl.)",
+    "trap": "Amecker Straße"
+   }
+  },
+  {
+   "id": "split-joined:DE:2b0afee31e13916b",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Heinstetterweg Meßstetten",
+   "expected_name": "Heinstetter Weg",
+   "expected_feature_type": "street",
+   "expected_lat": 48.168872,
+   "expected_lon": 8.9588075,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Meßstetten",
+    "trap": "Heinstetter Straße"
+   }
+  },
+  {
+   "id": "split-joined:DE:7d4e4ad1d78c12b7",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Bergenerstraße Adorf/Vogtl.",
+   "expected_name": "Bergener Straße",
+   "expected_feature_type": "street",
+   "expected_lat": 50.3315049,
+   "expected_lon": 12.2334992,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Adorf/Vogtl.",
+    "trap": "Bergener Weg"
+   }
+  },
+  {
+   "id": "split-joined:DE:865f3c626d33be71",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Kurzestraße Brackenheim",
+   "expected_name": "Kurze Straße",
+   "expected_feature_type": "street",
+   "expected_lat": 49.0792138,
+   "expected_lon": 9.1051121,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Brackenheim",
+    "trap": "Kurze Gasse"
+   }
+  },
+  {
+   "id": "split-joined:DE:8397cbba26905da2",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Heimsheimerweg Renningen",
+   "expected_name": "Heimsheimer Weg",
+   "expected_feature_type": "street",
+   "expected_lat": 48.7838964,
+   "expected_lon": 8.8984842,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Renningen",
+    "trap": "Heimsheimer Straße"
+   }
+  },
+  {
+   "id": "split-joined:DE:927b0e30c5f4ea39",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Bagenzerweg Spremberg",
+   "expected_name": "Bagenzer Weg",
+   "expected_feature_type": "street",
+   "expected_lat": 51.5990718,
+   "expected_lon": 14.4472201,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Spremberg",
+    "trap": "Bagenzer Straße"
+   }
+  },
+  {
+   "id": "split-joined:DE:75a9b7d9bdffa79c",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Wehdenerdamm Schiffdorf",
+   "expected_name": "Wehdener Damm",
+   "expected_feature_type": "street",
+   "expected_lat": 53.5927903,
+   "expected_lon": 8.6675166,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Schiffdorf",
+    "trap": "Wehdener Straße"
+   }
+  },
+  {
+   "id": "split-joined:DE:765a898e72b44d17",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Hungenerweg Wölfersheim",
+   "expected_name": "Hungener Weg",
+   "expected_feature_type": "street",
+   "expected_lat": 50.383381,
+   "expected_lon": 8.8084072,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Wölfersheim",
+    "trap": "Hungener Straße"
+   }
+  },
+  {
+   "id": "split-joined:DE:6073d95c3aad3e4f",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Schornbacherplatz Schorndorf",
+   "expected_name": "Schornbacher Platz",
+   "expected_feature_type": "street",
+   "expected_lat": 48.8312965,
+   "expected_lon": 9.5119452,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Schorndorf",
+    "trap": "Schornbacher Weg"
+   }
+  },
+  {
+   "id": "split-joined:DE:49db7d35ac9d01cb",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Kallerweg Hoogstede",
+   "expected_name": "Kaller Weg",
+   "expected_feature_type": "street",
+   "expected_lat": 52.580898,
+   "expected_lon": 6.9215807,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Hoogstede",
+    "trap": "Kaller Straße"
+   }
+  },
+  {
+   "id": "split-joined:DE:afb2cef62405f8be",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Putzkauerweg Schmölln-Putzkau",
+   "expected_name": "Putzkauer Weg",
+   "expected_feature_type": "street",
+   "expected_lat": 51.1161667,
+   "expected_lon": 14.2282465,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Schmölln-Putzkau",
+    "trap": "Putzkauer Straße"
+   }
+  },
+  {
+   "id": "split-joined:DE:7a0a7a8c4cfacd00",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Rodenbacherstraße Frankenberg (Eder)",
+   "expected_name": "Rodenbacher Straße",
+   "expected_feature_type": "street",
+   "expected_lat": 51.0623687,
+   "expected_lon": 8.7804889,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Frankenberg (Eder)",
+    "trap": "Rodenbacher Weg"
+   }
+  },
+  {
+   "id": "split-joined:DE:6c392dc7ce442c2f",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Briesenerweg Dissen-Striesow",
+   "expected_name": "Briesener Weg",
+   "expected_feature_type": "street",
+   "expected_lat": 51.8236224,
+   "expected_lon": 14.2837,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Dissen-Striesow",
+    "trap": "Briesener Straße"
+   }
+  },
+  {
+   "id": "split-joined:DE:72239fb6306bccdc",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Lopshornerweg Augustdorf",
+   "expected_name": "Lopshorner Weg",
+   "expected_feature_type": "street",
+   "expected_lat": 51.9077927,
+   "expected_lon": 8.7473176,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Augustdorf",
+    "trap": "Lopshorner Allee"
+   }
+  },
+  {
+   "id": "split-joined:DE:8ea38948e7d4ec67",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Meinsdorferstraße Dessau-Roßlau, Stadt",
+   "expected_name": "Meinsdorfer Straße",
+   "expected_feature_type": "street",
+   "expected_lat": 51.8919998,
+   "expected_lon": 12.2585216,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Dessau-Roßlau, Stadt",
+    "trap": "Meinsdorfer Weg"
+   }
+  },
+  {
+   "id": "split-joined:DE:7b26fbd89205f17a",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Teichhütterweg Bad Grund (Harz)",
+   "expected_name": "Teichhütter Weg",
+   "expected_feature_type": "street",
+   "expected_lat": 51.7790265,
+   "expected_lon": 10.1715294,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Bad Grund (Harz)",
+    "trap": "Teichhütter Straße"
+   }
+  },
+  {
+   "id": "split-joined:DE:8310aa74c8bb78fc",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Göllingerweg Kyffhäuserland",
+   "expected_name": "Göllinger Weg",
+   "expected_feature_type": "street",
+   "expected_lat": 51.3448118,
+   "expected_lon": 10.9710335,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Kyffhäuserland",
+    "trap": "Göllinger Straße"
+   }
+  },
+  {
+   "id": "split-joined:DE:c6c04e4659325221",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Nemterstraße Wurzen",
+   "expected_name": "Nemter Straße",
+   "expected_feature_type": "street",
+   "expected_lat": 51.360313,
+   "expected_lon": 12.7419398,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Wurzen",
+    "trap": "Nemter Weg"
+   }
+  },
+  {
+   "id": "split-joined:DE:740dadb6e2f018fb",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Grazerstraße Stade, Hansestadt",
+   "expected_name": "Grazer Straße",
+   "expected_feature_type": "street",
+   "expected_lat": 53.5866326,
+   "expected_lon": 9.4628426,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Stade, Hansestadt",
+    "trap": "Grazer Platz"
+   }
+  },
+  {
+   "id": "split-joined:DK:27a0bb949499342b",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Skole vej Fredericia",
+   "expected_name": "Skolevej",
+   "expected_feature_type": "street",
+   "expected_lat": 55.5188147,
+   "expected_lon": 9.6287736,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DK",
+    "town": "Fredericia",
+    "trap": "Skolevænget"
+   }
+  },
+  {
+   "id": "split-joined:DK:40293f50d6b82b55",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Ladby stræde Næstved",
+   "expected_name": "Ladbystræde",
+   "expected_feature_type": "street",
+   "expected_lat": 55.2608227,
+   "expected_lon": 11.7211359,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DK",
+    "town": "Næstved",
+    "trap": "Ladbyvej"
+   }
+  },
+  {
+   "id": "split-joined:DK:5b5d2e3968e674f7",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Stations vænget Ringe",
+   "expected_name": "Stationsvænget",
+   "expected_feature_type": "street",
+   "expected_lat": 55.1929514,
+   "expected_lon": 10.349034,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DK",
+    "town": "Ringe",
+    "trap": "Stationsvej"
+   }
+  },
+  {
+   "id": "split-joined:DK:f8a0a96c9851afbe",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Jernbane allé Roslev",
+   "expected_name": "Jernbaneallé",
+   "expected_feature_type": "street",
+   "expected_lat": 56.6672022,
+   "expected_lon": 9.0098192,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DK",
+    "town": "Roslev",
+    "trap": "Jernbanegade"
+   }
+  },
+  {
+   "id": "split-joined:DK:99fcfaf8c797590a",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Dalby gade Kolding",
+   "expected_name": "Dalbygade",
+   "expected_feature_type": "street",
+   "expected_lat": 55.4839314,
+   "expected_lon": 9.4758857,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DK",
+    "town": "Kolding",
+    "trap": "Dalbyvej"
+   }
+  },
+  {
+   "id": "split-joined:DK:ee54d1d5f99a158f",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Øster gade Odder",
+   "expected_name": "Østergade",
+   "expected_feature_type": "street",
+   "expected_lat": 55.975197,
+   "expected_lon": 10.1562778,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DK",
+    "town": "Odder",
+    "trap": "Østervænget"
+   }
+  },
+  {
+   "id": "split-joined:DK:5213a043657a4229",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Birke vænget Allinge",
+   "expected_name": "Birkevænget",
+   "expected_feature_type": "street",
+   "expected_lat": 55.2735728,
+   "expected_lon": 14.8012494,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DK",
+    "town": "Allinge",
+    "trap": "Birkevej"
+   }
+  },
+  {
+   "id": "split-joined:DK:6749d3297669e0bd",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Mølle vænget Thorsø",
+   "expected_name": "Møllevænget",
+   "expected_feature_type": "street",
+   "expected_lat": 56.3014117,
+   "expected_lon": 9.7832024,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DK",
+    "town": "Thorsø",
+    "trap": "Møllevej"
+   }
+  },
+  {
+   "id": "split-joined:DK:e868232845a06537",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Skov vænget Kalundborg",
+   "expected_name": "Skovvænget",
+   "expected_feature_type": "street",
+   "expected_lat": 55.7378352,
+   "expected_lon": 11.1088265,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DK",
+    "town": "Kalundborg",
+    "trap": "Skovvej"
+   }
+  },
+  {
+   "id": "split-joined:DK:e1fb9d8aec3d550f",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Snerle vej Gilleleje",
+   "expected_name": "Snerlevej",
+   "expected_feature_type": "street",
+   "expected_lat": 56.1135284,
+   "expected_lon": 12.232284,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DK",
+    "town": "Gilleleje",
+    "trap": "Snerlevænget"
+   }
+  },
+  {
+   "id": "split-joined:DK:0a2fda05aa027567",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Øster gade Vorbasse",
+   "expected_name": "Østergade",
+   "expected_feature_type": "street",
+   "expected_lat": 55.6288637,
+   "expected_lon": 9.0871198,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DK",
+    "town": "Vorbasse",
+    "trap": "Østervænget"
+   }
+  },
+  {
+   "id": "split-joined:DK:9d052259411a47a1",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Fuglemose vænget Kjellerup",
+   "expected_name": "Fuglemosevænget",
+   "expected_feature_type": "street",
+   "expected_lat": 56.2866197,
+   "expected_lon": 9.4215646,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DK",
+    "town": "Kjellerup",
+    "trap": "Fuglemosevej"
+   }
+  },
+  {
+   "id": "split-joined:DK:6942e73e908675cb",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Skole vænget Samsø",
+   "expected_name": "Skolevænget",
+   "expected_feature_type": "street",
+   "expected_lat": 55.8306284,
+   "expected_lon": 10.5873418,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DK",
+    "town": "Samsø",
+    "trap": "Skolegade"
+   }
+  },
+  {
+   "id": "split-joined:DK:9d01b16ff90a76d8",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Park vej Silkeborg",
+   "expected_name": "Parkvej",
+   "expected_feature_type": "street",
+   "expected_lat": 56.1563471,
+   "expected_lon": 9.5360372,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DK",
+    "town": "Silkeborg",
+    "trap": "Parkvænget"
+   }
+  },
+  {
+   "id": "split-joined:DK:72efe3d75383c7fe",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Birke vej Frederiksværk",
+   "expected_name": "Birkevej",
+   "expected_feature_type": "street",
+   "expected_lat": 55.9794391,
+   "expected_lon": 12.0240824,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DK",
+    "town": "Frederiksværk",
+    "trap": "Birkevænget"
+   }
+  },
+  {
+   "id": "split-joined:DK:a95f041d5adbde31",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Øster vej Tønder",
+   "expected_name": "Østervej",
+   "expected_feature_type": "street",
+   "expected_lat": 54.9791389,
+   "expected_lon": 8.8765278,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DK",
+    "town": "Tønder",
+    "trap": "Østergade"
+   }
+  },
+  {
+   "id": "split-joined:DK:8fba1432a59da4a8",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Kragsbjerg vænget Odense C",
+   "expected_name": "Kragsbjergvænget",
+   "expected_feature_type": "street",
+   "expected_lat": 55.3922782,
+   "expected_lon": 10.4014409,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DK",
+    "town": "Odense C",
+    "trap": "Kragsbjergvej"
+   }
+  },
+  {
+   "id": "split-joined:DK:5b40a0c95a432335",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Ørbæk vej Odense SØ",
+   "expected_name": "Ørbækvej",
+   "expected_feature_type": "street",
+   "expected_lat": 55.371601,
+   "expected_lon": 10.4497822,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DK",
+    "town": "Odense SØ",
+    "trap": "Ørbækvænget"
+   }
+  },
+  {
+   "id": "split-joined:DK:75164670c7fab2a7",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Egern vænget Rørvig",
+   "expected_name": "Egernvænget",
+   "expected_feature_type": "street",
+   "expected_lat": 55.9482188,
+   "expected_lon": 11.7399371,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DK",
+    "town": "Rørvig",
+    "trap": "Egernvej"
+   }
+  },
+  {
+   "id": "split-joined:DK:b4b0c600b8d5445e",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Råhøj vænget Viby J",
+   "expected_name": "Råhøjvænget",
+   "expected_feature_type": "street",
+   "expected_lat": 56.132518,
+   "expected_lon": 10.1128741,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DK",
+    "town": "Viby J",
+    "trap": "Råhøjvej"
+   }
+  },
+  {
+   "id": "split-joined:DK:b11558a6167578c5",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Borupsplads København N",
+   "expected_name": "Borups Plads",
+   "expected_feature_type": "street",
+   "expected_lat": 55.691202,
+   "expected_lon": 12.5388873,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DK",
+    "town": "København N",
+    "trap": "Borups Allé"
+   }
+  },
+  {
+   "id": "split-joined:DK:6480623bccf0adbf",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Toftegårdsplads Valby",
+   "expected_name": "Toftegårds Plads",
+   "expected_feature_type": "street",
+   "expected_lat": 55.6622352,
+   "expected_lon": 12.5171365,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DK",
+    "town": "Valby",
+    "trap": "Toftegårds Allé"
+   }
+  },
+  {
+   "id": "split-joined:DK:26c3898ef0593282",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Frederiksplads Aarhus C",
+   "expected_name": "Frederiks Plads",
+   "expected_feature_type": "street",
+   "expected_lat": 56.1494534,
+   "expected_lon": 10.2087143,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DK",
+    "town": "Aarhus C",
+    "trap": "Frederiks Allé"
+   }
+  },
+  {
+   "id": "split-joined:NO:8b2c1fc52dba4bee",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Skole vegen GRAN",
+   "expected_name": "Skolevegen",
+   "expected_feature_type": "street",
+   "expected_lat": 60.5148787,
+   "expected_lon": 10.2968553,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NO",
+    "town": "GRAN",
+    "trap": "Skolegata"
+   }
+  },
+  {
+   "id": "split-joined:NO:64a8dc6f52363771",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Kirke veien DRAMMEN",
+   "expected_name": "Kirkeveien",
+   "expected_feature_type": "street",
+   "expected_lat": 59.5460873,
+   "expected_lon": 10.3846134,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NO",
+    "town": "DRAMMEN",
+    "trap": "Kirkegata"
+   }
+  },
+  {
+   "id": "split-joined:NO:0f627a4fde8b1a4f",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Skole gata HALDEN",
+   "expected_name": "Skolegata",
+   "expected_feature_type": "street",
+   "expected_lat": 59.1252737,
+   "expected_lon": 11.4454447,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NO",
+    "town": "HALDEN",
+    "trap": "Skoleveien"
+   }
+  },
+  {
+   "id": "split-joined:NO:810038f2251c6437",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Industri veien TØNSBERG",
+   "expected_name": "Industriveien",
+   "expected_feature_type": "street",
+   "expected_lat": 59.3729792,
+   "expected_lon": 10.2615322,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NO",
+    "town": "TØNSBERG",
+    "trap": "Industrigaten"
+   }
+  },
+  {
+   "id": "split-joined:NO:639fcd5ee8174ec9",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Park gata VÅGAN",
+   "expected_name": "Parkgata",
+   "expected_feature_type": "street",
+   "expected_lat": 68.2334415,
+   "expected_lon": 14.5645311,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NO",
+    "town": "VÅGAN",
+    "trap": "Parkveien"
+   }
+  },
+  {
+   "id": "split-joined:NO:4a2f47882fafdae5",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Meieri gata ØSTRE TOTEN",
+   "expected_name": "Meierigata",
+   "expected_feature_type": "street",
+   "expected_lat": 60.6743783,
+   "expected_lon": 10.8124651,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NO",
+    "town": "ØSTRE TOTEN",
+    "trap": "Meierivegen"
+   }
+  },
+  {
+   "id": "split-joined:NO:7647fa3bd422a240",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Eidanger vegen PORSGRUNN",
+   "expected_name": "Eidangervegen",
+   "expected_feature_type": "street",
+   "expected_lat": 59.057996,
+   "expected_lon": 9.6947992,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NO",
+    "town": "PORSGRUNN",
+    "trap": "Eidangergata"
+   }
+  },
+  {
+   "id": "split-joined:NO:d6cab4b117f50217",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Strand vegen NÆRØYSUND",
+   "expected_name": "Strandvegen",
+   "expected_feature_type": "street",
+   "expected_lat": 64.8617793,
+   "expected_lon": 11.618562,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NO",
+    "town": "NÆRØYSUND",
+    "trap": "Strandgata"
+   }
+  },
+  {
+   "id": "split-joined:NO:9c3952c31b63eb91",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Fagerheim gaten FÆRDER",
+   "expected_name": "Fagerheimgaten",
+   "expected_feature_type": "street",
+   "expected_lat": 59.2639694,
+   "expected_lon": 10.3976836,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NO",
+    "town": "FÆRDER",
+    "trap": "Fagerheimveien"
+   }
+  },
+  {
+   "id": "split-joined:NO:b000c4c20d1aeed8",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Strand gata BAMBLE",
+   "expected_name": "Strandgata",
+   "expected_feature_type": "street",
+   "expected_lat": 59.0453603,
+   "expected_lon": 9.6979773,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NO",
+    "town": "BAMBLE",
+    "trap": "Strandveien"
+   }
+  },
+  {
+   "id": "split-joined:NO:ddc75a75dd0ef0e8",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Kyrkje gata STRANDA",
+   "expected_name": "Kyrkjegata",
+   "expected_feature_type": "street",
+   "expected_lat": 62.3095142,
+   "expected_lon": 6.9478774,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NO",
+    "town": "STRANDA",
+    "trap": "Kyrkjevegen"
+   }
+  },
+  {
+   "id": "split-joined:NO:46a536be1a1a54ef",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Bekke gaten HOLMESTRAND",
+   "expected_name": "Bekkegaten",
+   "expected_feature_type": "street",
+   "expected_lat": 59.4902589,
+   "expected_lon": 10.3150736,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NO",
+    "town": "HOLMESTRAND",
+    "trap": "Bekkeveien"
+   }
+  },
+  {
+   "id": "split-joined:NO:82cba75bc3b10fe4",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Fjell gaten BERGEN",
+   "expected_name": "Fjellgaten",
+   "expected_feature_type": "street",
+   "expected_lat": 60.3975253,
+   "expected_lon": 5.3287693,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NO",
+    "town": "BERGEN",
+    "trap": "Fjellveien"
+   }
+  },
+  {
+   "id": "split-joined:NO:2f968089617f3642",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Stein gata LARVIK",
+   "expected_name": "Steingata",
+   "expected_feature_type": "street",
+   "expected_lat": 59.0514491,
+   "expected_lon": 10.0332274,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NO",
+    "town": "LARVIK",
+    "trap": "Steinveien"
+   }
+  },
+  {
+   "id": "split-joined:NO:e74b32d1ed172338",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Gammel gata RINGSAKER",
+   "expected_name": "Gammelgata",
+   "expected_feature_type": "street",
+   "expected_lat": 60.882566,
+   "expected_lon": 10.9415265,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NO",
+    "town": "RINGSAKER",
+    "trap": "Gammelvegen"
+   }
+  },
+  {
+   "id": "split-joined:NO:0f7253def73958ae",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Kirke gata RINGERIKE",
+   "expected_name": "Kirkegata",
+   "expected_feature_type": "street",
+   "expected_lat": 60.1660536,
+   "expected_lon": 10.2592991,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NO",
+    "town": "RINGERIKE",
+    "trap": "Kirkeveien"
+   }
+  },
+  {
+   "id": "split-joined:NO:ad903b5f466d4fbd",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Rønvik gata BODØ",
+   "expected_name": "Rønvikgata",
+   "expected_feature_type": "street",
+   "expected_lat": 67.2850862,
+   "expected_lon": 14.3974893,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NO",
+    "town": "BODØ",
+    "trap": "Rønvikveien"
+   }
+  },
+  {
+   "id": "split-joined:NO:93f0a1730695f886",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Gvarv vegen MIDT-TELEMARK",
+   "expected_name": "Gvarvvegen",
+   "expected_feature_type": "street",
+   "expected_lat": 59.4073076,
+   "expected_lon": 9.1074708,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NO",
+    "town": "MIDT-TELEMARK",
+    "trap": "Gvarvgata"
+   }
+  },
+  {
+   "id": "split-joined:NO:cb22ecd6f7021b25",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Kirke gata VÅGAN",
+   "expected_name": "Kirkegata",
+   "expected_feature_type": "street",
+   "expected_lat": 68.2329262,
+   "expected_lon": 14.5651624,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NO",
+    "town": "VÅGAN",
+    "trap": "Kirkeveien"
+   }
+  },
+  {
+   "id": "split-joined:NO:46f4c9ef025d762d",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Sveli vegen ORKLAND",
+   "expected_name": "Svelivegen",
+   "expected_feature_type": "street",
+   "expected_lat": 63.2613074,
+   "expected_lon": 9.7601761,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NO",
+    "town": "ORKLAND",
+    "trap": "Sveligata"
+   }
+  },
+  {
+   "id": "split-joined:NO:36674cdf973db9d4",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Snorresplass BODØ",
+   "expected_name": "Snorres plass",
+   "expected_feature_type": "street",
+   "expected_lat": 67.2788268,
+   "expected_lon": 14.3964505,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NO",
+    "town": "BODØ",
+    "trap": "Snorres vei"
+   }
+  },
+  {
+   "id": "split-joined:NO:139c3dcada2efa7b",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Holbergsplass OSLO",
+   "expected_name": "Holbergs plass",
+   "expected_feature_type": "street",
+   "expected_lat": 59.9194267,
+   "expected_lon": 10.7338941,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NO",
+    "town": "OSLO",
+    "trap": "Holbergs gate"
+   }
+  },
+  {
+   "id": "split-joined:NO:f237d4bfa0704a26",
+   "kind": "place",
+   "query_style": "joined",
+   "query": "Sofiesplass OSLO",
+   "expected_name": "Sofies plass",
+   "expected_feature_type": "street",
+   "expected_lat": 59.9238557,
+   "expected_lon": 10.7354932,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NO",
+    "town": "OSLO",
+    "trap": "Sofies gate"
+   }
+  },
+  {
+   "id": "split-joined:FI:060566a3a8bd0384",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Pitkäniemen kuja RANUA",
+   "expected_name": "Pitkäniemenkuja",
+   "expected_feature_type": "street",
+   "expected_lat": 66.1689286,
+   "expected_lon": 26.2425463,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "FI",
+    "town": "RANUA",
+    "trap": "Pitkäniementie"
+   }
+  },
+  {
+   "id": "split-joined:FI:5419456960b14db0",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Ankeriaan kuja ESPOO",
+   "expected_name": "Ankeriaankuja",
+   "expected_feature_type": "street",
+   "expected_lat": 60.1453102,
+   "expected_lon": 24.694427,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "FI",
+    "town": "ESPOO",
+    "trap": "Ankeriaanpolku"
+   }
+  },
+  {
+   "id": "split-joined:FI:f67ba138edba88fa",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Vierukka tie HARTOLA",
+   "expected_name": "Vierukkatie",
+   "expected_feature_type": "street",
+   "expected_lat": 61.5786367,
+   "expected_lon": 26.0252666,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "FI",
+    "town": "HARTOLA",
+    "trap": "Vierukkapolku"
+   }
+  },
+  {
+   "id": "split-joined:FI:bd1348728f310895",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Halkotorin kuja KOUVOLA",
+   "expected_name": "Halkotorinkuja",
+   "expected_feature_type": "street",
+   "expected_lat": 60.8668872,
+   "expected_lon": 26.6969871,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "FI",
+    "town": "KOUVOLA",
+    "trap": "Halkotorinkatu"
+   }
+  },
+  {
+   "id": "split-joined:FI:da81ba693819a43e",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Parvi tie JOKELA",
+   "expected_name": "Parvitie",
+   "expected_feature_type": "street",
+   "expected_lat": 60.5732782,
+   "expected_lon": 24.9615427,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "FI",
+    "town": "JOKELA",
+    "trap": "Parvikuja"
+   }
+  },
+  {
+   "id": "split-joined:FI:2fc6dd3246efe664",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Ruukku katu NUMMENKYLÄ",
+   "expected_name": "Ruukkukatu",
+   "expected_feature_type": "street",
+   "expected_lat": 60.506809,
+   "expected_lon": 25.0931658,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "FI",
+    "town": "NUMMENKYLÄ",
+    "trap": "Ruukkupolku"
+   }
+  },
+  {
+   "id": "split-joined:FI:6cdd28ad5f508292",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Urpiaisen tie KILPISJÄRVI",
+   "expected_name": "Urpiaisentie",
+   "expected_feature_type": "street",
+   "expected_lat": 69.0182214,
+   "expected_lon": 20.8790449,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "FI",
+    "town": "KILPISJÄRVI",
+    "trap": "Urpiaisenkuja"
+   }
+  },
+  {
+   "id": "split-joined:FI:03544c79219bd034",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Kallio polku KOLHO",
+   "expected_name": "Kalliopolku",
+   "expected_feature_type": "street",
+   "expected_lat": 62.1406708,
+   "expected_lon": 24.4824266,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "FI",
+    "town": "KOLHO",
+    "trap": "Kalliotie"
+   }
+  },
+  {
+   "id": "split-joined:FI:e6748dd74ac659cb",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Keson tie KOUVOLA",
+   "expected_name": "Kesontie",
+   "expected_feature_type": "street",
+   "expected_lat": 60.8567998,
+   "expected_lon": 26.6794349,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "FI",
+    "town": "KOUVOLA",
+    "trap": "Kesonkuja"
+   }
+  },
+  {
+   "id": "split-joined:FI:0143bf367d35829b",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Syväojan kuja VANTTAUSKOSKI",
+   "expected_name": "Syväojankuja",
+   "expected_feature_type": "street",
+   "expected_lat": 66.3818978,
+   "expected_lon": 26.5736196,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "FI",
+    "town": "VANTTAUSKOSKI",
+    "trap": "Syväojantie"
+   }
+  },
+  {
+   "id": "split-joined:FI:161e8b47ff9656db",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Pukkisaaren tie PIETARSAARI",
+   "expected_name": "Pukkisaarentie",
+   "expected_feature_type": "street",
+   "expected_lat": 63.6519023,
+   "expected_lon": 22.7866695,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "FI",
+    "town": "PIETARSAARI",
+    "trap": "Pukkisaarenkaari"
+   }
+  },
+  {
+   "id": "split-joined:FI:9bbdbcd4036fc9d3",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Laivurin tie KEMINMAA",
+   "expected_name": "Laivurintie",
+   "expected_feature_type": "street",
+   "expected_lat": 65.7903888,
+   "expected_lon": 24.5226698,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "FI",
+    "town": "KEMINMAA",
+    "trap": "Laivurinkatu"
+   }
+  },
+  {
+   "id": "split-joined:FI:cf75d5db608e713b",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Vekara kuja OULU",
+   "expected_name": "Vekarakuja",
+   "expected_feature_type": "street",
+   "expected_lat": 64.9692414,
+   "expected_lon": 25.5416799,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "FI",
+    "town": "OULU",
+    "trap": "Vekaratie"
+   }
+  },
+  {
+   "id": "split-joined:FI:18fed251d0a25de3",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Sinkilä polku HELSINKI",
+   "expected_name": "Sinkiläpolku",
+   "expected_feature_type": "street",
+   "expected_lat": 60.2342835,
+   "expected_lon": 25.1112451,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "FI",
+    "town": "HELSINKI",
+    "trap": "Sinkilätie"
+   }
+  },
+  {
+   "id": "split-joined:FI:4ccce3b5e8487576",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Kivijärven polku LIESJÄRVI",
+   "expected_name": "Kivijärvenpolku",
+   "expected_feature_type": "street",
+   "expected_lat": 60.6822437,
+   "expected_lon": 24.0438902,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "FI",
+    "town": "LIESJÄRVI",
+    "trap": "Kivijärventie"
+   }
+  },
+  {
+   "id": "split-joined:FI:dd360e531bf1a2ab",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Kotikummun polku ORIMATTILA",
+   "expected_name": "Kotikummunpolku",
+   "expected_feature_type": "street",
+   "expected_lat": 60.7888935,
+   "expected_lon": 25.5659956,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "FI",
+    "town": "ORIMATTILA",
+    "trap": "Kotikummuntie"
+   }
+  },
+  {
+   "id": "split-joined:FI:c415bd2ecd924281",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Kiven tie KONGINKANGAS",
+   "expected_name": "Kiventie",
+   "expected_feature_type": "street",
+   "expected_lat": 62.7816234,
+   "expected_lon": 25.7901953,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "FI",
+    "town": "KONGINKANGAS",
+    "trap": "Kivenpolku"
+   }
+  },
+  {
+   "id": "split-joined:FI:bfe287bc7387c844",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Heituinlahden tie HEITUINLAHTI",
+   "expected_name": "Heituinlahdentie",
+   "expected_feature_type": "street",
+   "expected_lat": 61.1304405,
+   "expected_lon": 27.5071149,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "FI",
+    "town": "HEITUINLAHTI",
+    "trap": "Heituinlahdenpolku"
+   }
+  },
+  {
+   "id": "split-joined:FI:155c5065e0bb08cd",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Pormestarin katu TURKU",
+   "expected_name": "Pormestarinkatu",
+   "expected_feature_type": "street",
+   "expected_lat": 60.4318866,
+   "expected_lon": 22.344238,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "FI",
+    "town": "TURKU",
+    "trap": "Pormestarinpolku"
+   }
+  },
+  {
+   "id": "split-joined:FI:27810b5ee1ba13ee",
+   "kind": "place",
+   "query_style": "split",
+   "query": "Saukkojärven tie SAARI-KÄMÄ",
+   "expected_name": "Saukkojärventie",
+   "expected_feature_type": "street",
+   "expected_lat": 66.2639272,
+   "expected_lon": 26.5269438,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "FI",
+    "town": "SAARI-KÄMÄ",
+    "trap": "Saukkojärvenkuja"
+   }
+  }
+ ]
+}
