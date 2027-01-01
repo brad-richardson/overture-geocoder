@@ -1,0 +1,1506 @@
+{
+ "schema": "benchmark-v2-forward-cases-v1",
+ "description": "A real street in a real town with a house number past the end of the street, 10 countries. The right answer is that street, as a street. Name-and-distance scored against the street's address record; the tolerance is the spread of its addresses. Held-out part: sha256(id) % 10 < 3.",
+ "cases": [
+  {
+   "id": "missing-number:reported:miami",
+   "kind": "place",
+   "query_style": "number_first",
+   "query": "98765 SW 102ND ST MIAMI FL",
+   "expected_name": "SW 102ND ST",
+   "expected_feature_type": "street",
+   "expected_lat": 25.6735849,
+   "expected_lon": -80.3858077,
+   "tolerance_km": 3.0,
+   "strata": {
+    "country": "US",
+    "town": "Miami"
+   }
+  },
+  {
+   "id": "missing-number:US:4ca677495ebf1e43",
+   "kind": "place",
+   "query_style": "number_first",
+   "query": "11594 15th Avenue North, Moland Township",
+   "expected_name": "15th Avenue North",
+   "expected_feature_type": "street",
+   "expected_lat": 46.8927946,
+   "expected_lon": -96.5846034,
+   "tolerance_km": 4.68,
+   "strata": {
+    "country": "US",
+    "town": "Moland Township"
+   }
+  },
+  {
+   "id": "missing-number:US:867bdd6b06b75530",
+   "kind": "place",
+   "query_style": "number_first",
+   "query": "37375 River Bend Drive Parker AZ",
+   "expected_name": "River Bend Drive",
+   "expected_feature_type": "street",
+   "expected_lat": 34.2610833,
+   "expected_lon": -114.1269833,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "US",
+    "town": "Parker"
+   }
+  },
+  {
+   "id": "missing-number:US:d4600e5975140545",
+   "kind": "place",
+   "query_style": "number_first",
+   "query": "691 LAKE Road East London",
+   "expected_name": "LAKE Road East",
+   "expected_feature_type": "street",
+   "expected_lat": 37.1575092,
+   "expected_lon": -84.1488759,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "US",
+    "town": "London"
+   }
+  },
+  {
+   "id": "missing-number:US:0766e4b8c7fb7bc9",
+   "kind": "place",
+   "query_style": "number_first",
+   "query": "3851 Mission Lane Village Of Plover WI",
+   "expected_name": "Mission Lane",
+   "expected_feature_type": "street",
+   "expected_lat": 44.4562542,
+   "expected_lon": -89.5574696,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "US",
+    "town": "Village Of Plover"
+   }
+  },
+  {
+   "id": "missing-number:US:e9bcb32037d1eac7",
+   "kind": "place",
+   "query_style": "number_first",
+   "query": "6830 SUGAR CREEK Street, San Antonio",
+   "expected_name": "SUGAR CREEK Street",
+   "expected_feature_type": "street",
+   "expected_lat": 29.4864597,
+   "expected_lon": -98.3380854,
+   "tolerance_km": 0.53,
+   "strata": {
+    "country": "US",
+    "town": "San Antonio"
+   }
+  },
+  {
+   "id": "missing-number:US:1d14f558d43366e3",
+   "kind": "place",
+   "query_style": "number_first",
+   "query": "6178 SUNWOOD Place, Westerville",
+   "expected_name": "SUNWOOD Place",
+   "expected_feature_type": "street",
+   "expected_lat": 40.0850762,
+   "expected_lon": -82.8985884,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "US",
+    "town": "Westerville"
+   }
+  },
+  {
+   "id": "missing-number:US:6117554d8b2a2e5b",
+   "kind": "place",
+   "query_style": "number_first",
+   "query": "4259 Padre Lane, Pebble Beach, CA",
+   "expected_name": "PADRE LANE",
+   "expected_feature_type": "street",
+   "expected_lat": 36.5701607,
+   "expected_lon": -121.9616558,
+   "tolerance_km": 1.14,
+   "strata": {
+    "country": "US",
+    "town": "Pebble Beach"
+   }
+  },
+  {
+   "id": "missing-number:US:c69ffdd2c906eb95",
+   "kind": "place",
+   "query_style": "number_first",
+   "query": "174 Minnie B Anderson Road, Selma",
+   "expected_name": "Minnie B Anderson Road",
+   "expected_feature_type": "street",
+   "expected_lat": 32.3625268,
+   "expected_lon": -86.9903817,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "US",
+    "town": "Selma"
+   }
+  },
+  {
+   "id": "missing-number:US:3cc669ee5cdeae8d",
+   "kind": "place",
+   "query_style": "number_first",
+   "query": "267 VINE Street, Columbus Grove",
+   "expected_name": "VINE Street",
+   "expected_feature_type": "street",
+   "expected_lat": 40.8822127,
+   "expected_lon": -84.1480754,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "US",
+    "town": "Columbus Grove"
+   }
+  },
+  {
+   "id": "missing-number:US:0912cf33d596a915",
+   "kind": "place",
+   "query_style": "number_first",
+   "query": "418 Colony Drive Essex, North Caldwell Borough NJ",
+   "expected_name": "Colony Drive",
+   "expected_feature_type": "street",
+   "expected_lat": 40.8676541,
+   "expected_lon": -74.2515551,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "US",
+    "town": "Essex, North Caldwell Borough"
+   }
+  },
+  {
+   "id": "missing-number:US:2b7906f71843a632",
+   "kind": "place",
+   "query_style": "number_first",
+   "query": "2514 South Nisbett Street Jonesboro AR",
+   "expected_name": "South Nisbett Street",
+   "expected_feature_type": "street",
+   "expected_lat": 35.8386454,
+   "expected_lon": -90.718814,
+   "tolerance_km": 0.97,
+   "strata": {
+    "country": "US",
+    "town": "Jonesboro"
+   }
+  },
+  {
+   "id": "missing-number:US:23f8fd7a6dc75b60",
+   "kind": "place",
+   "query_style": "number_first",
+   "query": "3572 Griffis Place Sarpy NE",
+   "expected_name": "Griffis Place",
+   "expected_feature_type": "street",
+   "expected_lat": 41.1213137,
+   "expected_lon": -95.9659511,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "US",
+    "town": "Sarpy"
+   }
+  },
+  {
+   "id": "missing-number:US:e0f93742230a30a2",
+   "kind": "place",
+   "query_style": "number_first",
+   "query": "258 CEDAR Road Pine Knoll Shores",
+   "expected_name": "CEDAR Road",
+   "expected_feature_type": "street",
+   "expected_lat": 34.6992344,
+   "expected_lon": -76.8014338,
+   "tolerance_km": 0.6,
+   "strata": {
+    "country": "US",
+    "town": "Pine Knoll Shores"
+   }
+  },
+  {
+   "id": "missing-number:US:b205fbf324fb1391",
+   "kind": "place",
+   "query_style": "number_first",
+   "query": "4005 SUMMER BREEZE DRIVE, Colorado Springs, CO",
+   "expected_name": "SUMMER BREEZE DRIVE",
+   "expected_feature_type": "street",
+   "expected_lat": 38.9180001,
+   "expected_lon": -104.7581836,
+   "tolerance_km": 0.6,
+   "strata": {
+    "country": "US",
+    "town": "Colorado Springs"
+   }
+  },
+  {
+   "id": "missing-number:US:49e870e67ae5467d",
+   "kind": "place",
+   "query_style": "number_first",
+   "query": "35904 SPRINGVALE LN Murrieta",
+   "expected_name": "SPRINGVALE LN",
+   "expected_feature_type": "street",
+   "expected_lat": 33.6010959,
+   "expected_lon": -117.1786985,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "US",
+    "town": "Murrieta"
+   }
+  },
+  {
+   "id": "missing-number:US:065457e27547a7f7",
+   "kind": "place",
+   "query_style": "number_first",
+   "query": "14589 JELLY PINES Drive, Conroe",
+   "expected_name": "JELLY PINES Drive",
+   "expected_feature_type": "street",
+   "expected_lat": 30.2385892,
+   "expected_lon": -95.3101672,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "US",
+    "town": "Conroe"
+   }
+  },
+  {
+   "id": "missing-number:US:92ff811eb3c87a6f",
+   "kind": "place",
+   "query_style": "number_first",
+   "query": "11545 Tana Avenue Whittier",
+   "expected_name": "Tana Avenue",
+   "expected_feature_type": "street",
+   "expected_lat": 33.9265615,
+   "expected_lon": -118.0190322,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "US",
+    "town": "Whittier"
+   }
+  },
+  {
+   "id": "missing-number:US:f3a14fbf6c2dd559",
+   "kind": "place",
+   "query_style": "number_first",
+   "query": "4299 Clover Street, City of Oshkosh, WI",
+   "expected_name": "Clover Street",
+   "expected_feature_type": "street",
+   "expected_lat": 44.0480364,
+   "expected_lon": -88.5623652,
+   "tolerance_km": 0.69,
+   "strata": {
+    "country": "US",
+    "town": "City of Oshkosh"
+   }
+  },
+  {
+   "id": "missing-number:US:ca22e3eca9e746d5",
+   "kind": "place",
+   "query_style": "number_first",
+   "query": "3255 Hearns Lane, Albemarle County, VA",
+   "expected_name": "Hearns Lane",
+   "expected_feature_type": "street",
+   "expected_lat": 37.9965644,
+   "expected_lon": -78.366845,
+   "tolerance_km": 0.56,
+   "strata": {
+    "country": "US",
+    "town": "Albemarle County"
+   }
+  },
+  {
+   "id": "missing-number:BR:5a342bace2ddb54e",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "Rua Joao Simonelli 303, Indaiatuba",
+   "expected_name": "RUA JOAO SIMONELLI",
+   "expected_feature_type": "street",
+   "expected_lat": -23.1113518,
+   "expected_lon": -47.2193198,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "BR",
+    "town": "Indaiatuba"
+   }
+  },
+  {
+   "id": "missing-number:BR:53901c34122d9524",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "Rua 15 De Novembro 148 Ilhéus",
+   "expected_name": "RUA 15 DE NOVEMBRO",
+   "expected_feature_type": "street",
+   "expected_lat": -14.5063662,
+   "expected_lon": -39.4742826,
+   "tolerance_km": 0.62,
+   "strata": {
+    "country": "BR",
+    "town": "Ilhéus"
+   }
+  },
+  {
+   "id": "missing-number:BR:2d1f3038efd144a1",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "RUA WALDEMAR PINTO DA CUNHA 1944 São José dos Campos",
+   "expected_name": "RUA WALDEMAR PINTO DA CUNHA",
+   "expected_feature_type": "street",
+   "expected_lat": -23.2707362,
+   "expected_lon": -45.8965982,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "BR",
+    "town": "São José dos Campos"
+   }
+  },
+  {
+   "id": "missing-number:BR:527bf6adf6547e45",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "RUA ALMIRANTE TAMANDARE 875, Belo Horizonte",
+   "expected_name": "RUA ALMIRANTE TAMANDARE",
+   "expected_feature_type": "street",
+   "expected_lat": -19.936624,
+   "expected_lon": -43.9569429,
+   "tolerance_km": 0.55,
+   "strata": {
+    "country": "BR",
+    "town": "Belo Horizonte"
+   }
+  },
+  {
+   "id": "missing-number:BR:fc6ba713f3846b32",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "Rua Vitalina Do Nascimento 132, São João Batista",
+   "expected_name": "RUA VITALINA DO NASCIMENTO",
+   "expected_feature_type": "street",
+   "expected_lat": -27.2788009,
+   "expected_lon": -48.851134,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "BR",
+    "town": "São João Batista"
+   }
+  },
+  {
+   "id": "missing-number:BR:b39db470287487b2",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "RUA PROJETADA C 809 Ubiratã",
+   "expected_name": "RUA PROJETADA C",
+   "expected_feature_type": "street",
+   "expected_lat": -24.5230249,
+   "expected_lon": -52.9919873,
+   "tolerance_km": 0.57,
+   "strata": {
+    "country": "BR",
+    "town": "Ubiratã"
+   }
+  },
+  {
+   "id": "missing-number:BR:1b711a6f8afc51d4",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "VILA TEIXEIRA 933, Natal",
+   "expected_name": "VILA TEIXEIRA",
+   "expected_feature_type": "street",
+   "expected_lat": -5.7688932,
+   "expected_lon": -35.2621476,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "BR",
+    "town": "Natal"
+   }
+  },
+  {
+   "id": "missing-number:BR:4f1a5ce40fa2d572",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "Travessa Terceira Castro Alves 2519 Santaluz",
+   "expected_name": "TRAVESSA TERCEIRA CASTRO ALVES",
+   "expected_feature_type": "street",
+   "expected_lat": -11.2460629,
+   "expected_lon": -39.3742886,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "BR",
+    "town": "Santaluz"
+   }
+  },
+  {
+   "id": "missing-number:BR:c52a15b8f7a44f25",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "Beco Do Caqui 371 Santa Cruz do Sul",
+   "expected_name": "BECO DO CAQUI",
+   "expected_feature_type": "street",
+   "expected_lat": -29.7292051,
+   "expected_lon": -52.4435211,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "BR",
+    "town": "Santa Cruz do Sul"
+   }
+  },
+  {
+   "id": "missing-number:BR:feb98eb3f5c266a3",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "TRAVESSA TERCEIRA BELA VISTA 515, Santo Antônio de Jesus",
+   "expected_name": "TRAVESSA TERCEIRA BELA VISTA",
+   "expected_feature_type": "street",
+   "expected_lat": -12.9714781,
+   "expected_lon": -39.2579702,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "BR",
+    "town": "Santo Antônio de Jesus"
+   }
+  },
+  {
+   "id": "missing-number:FR:e10cbb5e159fa9a3",
+   "kind": "place",
+   "query_style": "number_first",
+   "query": "121 Rue de la Salle des Fetes Saint-Nauphary",
+   "expected_name": "Rue de la Salle des Fetes",
+   "expected_feature_type": "street",
+   "expected_lat": 43.96413,
+   "expected_lon": 1.4283264,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "FR",
+    "town": "Saint-Nauphary"
+   }
+  },
+  {
+   "id": "missing-number:FR:e36a1ad148570b8c",
+   "kind": "place",
+   "query_style": "number_first",
+   "query": "56 Rue d'Apach, Rustroff",
+   "expected_name": "Rue d'Apach",
+   "expected_feature_type": "street",
+   "expected_lat": 49.4451854,
+   "expected_lon": 6.3722485,
+   "tolerance_km": 0.9,
+   "strata": {
+    "country": "FR",
+    "town": "Rustroff"
+   }
+  },
+  {
+   "id": "missing-number:FR:4f2e4729672e0589",
+   "kind": "place",
+   "query_style": "number_first",
+   "query": "40 Lieu-Dit Charniac Louignac",
+   "expected_name": "Lieu-Dit Charniac",
+   "expected_feature_type": "street",
+   "expected_lat": 45.2102737,
+   "expected_lon": 1.292108,
+   "tolerance_km": 0.74,
+   "strata": {
+    "country": "FR",
+    "town": "Louignac"
+   }
+  },
+  {
+   "id": "missing-number:FR:57ed77665e76fbe7",
+   "kind": "place",
+   "query_style": "number_first",
+   "query": "128 Lotissement Yves Cuny Bertrichamps",
+   "expected_name": "Lotissement Yves Cuny",
+   "expected_feature_type": "street",
+   "expected_lat": 48.4336324,
+   "expected_lon": 6.7978269,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "FR",
+    "town": "Bertrichamps"
+   }
+  },
+  {
+   "id": "missing-number:FR:5412373a0bca5bc4",
+   "kind": "place",
+   "query_style": "number_first",
+   "query": "144 Impasse le Pont des Tables La Couronne",
+   "expected_name": "Impasse le Pont des Tables",
+   "expected_feature_type": "street",
+   "expected_lat": 45.6062403,
+   "expected_lon": 0.0834127,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "FR",
+    "town": "La Couronne"
+   }
+  },
+  {
+   "id": "missing-number:FR:12ddf0fc1ea7a4fd",
+   "kind": "place",
+   "query_style": "number_first",
+   "query": "414 Cité Germain Pilon Paris 18e Arrondissement",
+   "expected_name": "Cité Germain Pilon",
+   "expected_feature_type": "street",
+   "expected_lat": 48.8841829,
+   "expected_lon": 2.3362434,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "FR",
+    "town": "Paris 18e Arrondissement"
+   }
+  },
+  {
+   "id": "missing-number:FR:477a7d7301e8ea5c",
+   "kind": "place",
+   "query_style": "number_first",
+   "query": "134 Passage Fleury Jay, Grigny-sur-Rhône",
+   "expected_name": "Passage Fleury Jay",
+   "expected_feature_type": "street",
+   "expected_lat": 45.6063027,
+   "expected_lon": 4.7928301,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "FR",
+    "town": "Grigny-sur-Rhône"
+   }
+  },
+  {
+   "id": "missing-number:FR:22b4a80cbcf995cc",
+   "kind": "place",
+   "query_style": "number_first",
+   "query": "54 Rue des Binais, Sainte-Marie-de-Ré",
+   "expected_name": "Rue des Binais",
+   "expected_feature_type": "street",
+   "expected_lat": 46.1522748,
+   "expected_lon": -1.3203079,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "FR",
+    "town": "Sainte-Marie-de-Ré"
+   }
+  },
+  {
+   "id": "missing-number:FR:9949a4b3fc8210c6",
+   "kind": "place",
+   "query_style": "number_first",
+   "query": "315 Rue Yvon Carlier, L’Orée de Mormal",
+   "expected_name": "Rue Yvon Carlier",
+   "expected_feature_type": "street",
+   "expected_lat": 50.2817635,
+   "expected_lon": 3.7326243,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "FR",
+    "town": "L’Orée de Mormal"
+   }
+  },
+  {
+   "id": "missing-number:FR:197ad7222ad80b70",
+   "kind": "place",
+   "query_style": "number_first",
+   "query": "2215 Impasse des Bergeronnettes, Les Arcs",
+   "expected_name": "Impasse des Bergeronnettes",
+   "expected_feature_type": "street",
+   "expected_lat": 43.4788418,
+   "expected_lon": 6.4712103,
+   "tolerance_km": 1.01,
+   "strata": {
+    "country": "FR",
+    "town": "Les Arcs"
+   }
+  },
+  {
+   "id": "missing-number:DE:d4bf3148ea54bdc2",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "Brenschelbacher Straße 29 Blieskastel",
+   "expected_name": "Brenschelbacher Straße",
+   "expected_feature_type": "street",
+   "expected_lat": 49.1691125,
+   "expected_lon": 7.3132494,
+   "tolerance_km": 0.62,
+   "strata": {
+    "country": "DE",
+    "town": "Blieskastel"
+   }
+  },
+  {
+   "id": "missing-number:DE:1a3f819c298320bf",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "Rotenbergerstraße 56, Otterbach",
+   "expected_name": "Rotenbergerstraße",
+   "expected_feature_type": "street",
+   "expected_lat": 49.4841757,
+   "expected_lon": 7.7363044,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Otterbach"
+   }
+  },
+  {
+   "id": "missing-number:DE:54a45be3a21e13ae",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "Dieselstraße 421, Anröchte",
+   "expected_name": "Dieselstraße",
+   "expected_feature_type": "street",
+   "expected_lat": 51.5649281,
+   "expected_lon": 8.3096721,
+   "tolerance_km": 0.51,
+   "strata": {
+    "country": "DE",
+    "town": "Anröchte"
+   }
+  },
+  {
+   "id": "missing-number:DE:fde18393c71e4654",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "Dürener Straße 21, Lemgo",
+   "expected_name": "Dürener Straße",
+   "expected_feature_type": "street",
+   "expected_lat": 52.0273251,
+   "expected_lon": 8.9211222,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Lemgo"
+   }
+  },
+  {
+   "id": "missing-number:DE:ca999f2bc6a23e18",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "Sonnenland 446 Am Mellensee",
+   "expected_name": "Sonnenland",
+   "expected_feature_type": "street",
+   "expected_lat": 52.1700403,
+   "expected_lon": 13.395042,
+   "tolerance_km": 0.69,
+   "strata": {
+    "country": "DE",
+    "town": "Am Mellensee"
+   }
+  },
+  {
+   "id": "missing-number:DE:6522553106dd3ddc",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "Oberamteistraße 35, Künzelsau",
+   "expected_name": "Oberamteistraße",
+   "expected_feature_type": "street",
+   "expected_lat": 49.2786631,
+   "expected_lon": 9.6870373,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Künzelsau"
+   }
+  },
+  {
+   "id": "missing-number:DE:743ae20e6f82307b",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "Lütterzer Straße 418, Großenlüder",
+   "expected_name": "Lütterzer Straße",
+   "expected_feature_type": "street",
+   "expected_lat": 50.5763986,
+   "expected_lon": 9.5815192,
+   "tolerance_km": 0.59,
+   "strata": {
+    "country": "DE",
+    "town": "Großenlüder"
+   }
+  },
+  {
+   "id": "missing-number:DE:c4d7c740e3565e04",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "Ingeborg-Bachmann-Straße 129, Bad Schussenried",
+   "expected_name": "Ingeborg-Bachmann-Straße",
+   "expected_feature_type": "street",
+   "expected_lat": 48.0116143,
+   "expected_lon": 9.6475354,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Bad Schussenried"
+   }
+  },
+  {
+   "id": "missing-number:DE:b5594b4aa0ebfb55",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "Zum Tenterling 48 Polle, Flecken",
+   "expected_name": "Zum Tenterling",
+   "expected_feature_type": "street",
+   "expected_lat": 51.8990742,
+   "expected_lon": 9.3957114,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "DE",
+    "town": "Polle, Flecken"
+   }
+  },
+  {
+   "id": "missing-number:DE:9d5bcee6c91586ac",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "Ammertalbahnstraße 59, Tübingen",
+   "expected_name": "Ammertalbahnstraße",
+   "expected_feature_type": "street",
+   "expected_lat": 48.5247883,
+   "expected_lon": 8.9823557,
+   "tolerance_km": 0.53,
+   "strata": {
+    "country": "DE",
+    "town": "Tübingen"
+   }
+  },
+  {
+   "id": "missing-number:IT:1684dbba28a45e97",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "Via Degli Alpini 1530 Villa Lagarina",
+   "expected_name": "VIA DEGLI ALPINI",
+   "expected_feature_type": "street",
+   "expected_lat": 45.914457,
+   "expected_lon": 11.0344281,
+   "tolerance_km": 0.55,
+   "strata": {
+    "country": "IT",
+    "town": "Villa Lagarina"
+   }
+  },
+  {
+   "id": "missing-number:IT:d46bc39d469cf5e4",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "Via Pavullo Nel Frignano 1672, Roma",
+   "expected_name": "VIA PAVULLO NEL FRIGNANO",
+   "expected_feature_type": "street",
+   "expected_lat": 41.7891623,
+   "expected_lon": 12.3850085,
+   "tolerance_km": 0.64,
+   "strata": {
+    "country": "IT",
+    "town": "Roma"
+   }
+  },
+  {
+   "id": "missing-number:IT:a782a6404dbe188c",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "VIALE DELLA RIMEMBRANZA 49, Laino",
+   "expected_name": "VIALE DELLA RIMEMBRANZA",
+   "expected_feature_type": "street",
+   "expected_lat": 45.9825667,
+   "expected_lon": 9.07767,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "IT",
+    "town": "Laino"
+   }
+  },
+  {
+   "id": "missing-number:IT:8c04cb18e8d0c079",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "Via Rosara 128 Codevigo",
+   "expected_name": "VIA ROSARA",
+   "expected_feature_type": "street",
+   "expected_lat": 45.2898576,
+   "expected_lon": 12.1086529,
+   "tolerance_km": 1.87,
+   "strata": {
+    "country": "IT",
+    "town": "Codevigo"
+   }
+  },
+  {
+   "id": "missing-number:IT:a038aeab5a9f4284",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "Via Vincenzo Bellini 430, Caserta",
+   "expected_name": "VIA VINCENZO BELLINI",
+   "expected_feature_type": "street",
+   "expected_lat": 41.0747911,
+   "expected_lon": 14.3554057,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "IT",
+    "town": "Caserta"
+   }
+  },
+  {
+   "id": "missing-number:IT:d311597ef9062c4f",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "VIA BUSENTO 162, Montepaone",
+   "expected_name": "VIA BUSENTO",
+   "expected_feature_type": "street",
+   "expected_lat": 38.7183018,
+   "expected_lon": 16.5185596,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "IT",
+    "town": "Montepaone"
+   }
+  },
+  {
+   "id": "missing-number:IT:73881cc829bb4453",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "Via Giuseppe Gabetti 40 Roma",
+   "expected_name": "VIA GIUSEPPE GABETTI",
+   "expected_feature_type": "street",
+   "expected_lat": 41.7368394,
+   "expected_lon": 12.3535511,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "IT",
+    "town": "Roma"
+   }
+  },
+  {
+   "id": "missing-number:IT:3a73527203a3eb21",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "Via Gibilterra 1505, Crotone",
+   "expected_name": "VIA GIBILTERRA",
+   "expected_feature_type": "street",
+   "expected_lat": 39.059778,
+   "expected_lon": 17.117612,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "IT",
+    "town": "Crotone"
+   }
+  },
+  {
+   "id": "missing-number:IT:745bb7b85955398f",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "Via Cristoforo Colombo 427 Lendinara",
+   "expected_name": "VIA CRISTOFORO COLOMBO",
+   "expected_feature_type": "street",
+   "expected_lat": 45.0801756,
+   "expected_lon": 11.5598781,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "IT",
+    "town": "Lendinara"
+   }
+  },
+  {
+   "id": "missing-number:IT:ea1bf73043432f93",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "VIA LARIO 34 Vigevano",
+   "expected_name": "VIA LARIO",
+   "expected_feature_type": "street",
+   "expected_lat": 45.3112986,
+   "expected_lon": 8.8411805,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "IT",
+    "town": "Vigevano"
+   }
+  },
+  {
+   "id": "missing-number:ES:4c5bba08221d084e",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "Calle Bilbao Pp3/Pib 1522, Ponferrada",
+   "expected_name": "CALLE BILBAO PP3/PIB",
+   "expected_feature_type": "street",
+   "expected_lat": 42.554716,
+   "expected_lon": -6.6159143,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "ES",
+    "town": "Ponferrada"
+   }
+  },
+  {
+   "id": "missing-number:ES:dd4dd7422b066188",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "Camino Cabezo Del Angel 208 Murcia",
+   "expected_name": "CAMINO CABEZO DEL ANGEL",
+   "expected_feature_type": "street",
+   "expected_lat": 37.9859132,
+   "expected_lon": -1.2364996,
+   "tolerance_km": 0.76,
+   "strata": {
+    "country": "ES",
+    "town": "Murcia"
+   }
+  },
+  {
+   "id": "missing-number:ES:fe2f9f8626ba163b",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "PASAJE, PASADIZO CALVARIO 17, Cartagena",
+   "expected_name": "PASAJE, PASADIZO CALVARIO",
+   "expected_feature_type": "street",
+   "expected_lat": 37.5860386,
+   "expected_lon": -0.9530922,
+   "tolerance_km": 0.78,
+   "strata": {
+    "country": "ES",
+    "town": "Cartagena"
+   }
+  },
+  {
+   "id": "missing-number:ES:a4ce0273118763c6",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "LUGAR MONTERREY 93, Soto del Barco",
+   "expected_name": "LUGAR MONTERREY",
+   "expected_feature_type": "street",
+   "expected_lat": 43.5013264,
+   "expected_lon": -6.0723106,
+   "tolerance_km": 0.56,
+   "strata": {
+    "country": "ES",
+    "town": "Soto del Barco"
+   }
+  },
+  {
+   "id": "missing-number:ES:cb4a1445f682b208",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "CALLE FUENTE DE LA 1511 San Juan de Gredos",
+   "expected_name": "CALLE FUENTE DE LA",
+   "expected_feature_type": "street",
+   "expected_lat": 40.3709257,
+   "expected_lon": -5.283244,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "ES",
+    "town": "San Juan de Gredos"
+   }
+  },
+  {
+   "id": "missing-number:ES:2d173bebcaaa747b",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "Avenida San Juan De Dios 133 Ceuta",
+   "expected_name": "AVENIDA SAN JUAN DE DIOS",
+   "expected_feature_type": "street",
+   "expected_lat": 35.8883211,
+   "expected_lon": -5.3202606,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "ES",
+    "town": "Ceuta"
+   }
+  },
+  {
+   "id": "missing-number:ES:7a7d3b5f80466a03",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "Calle Arinade 16, Firgas",
+   "expected_name": "CALLE ARINADE",
+   "expected_feature_type": "street",
+   "expected_lat": 28.0980543,
+   "expected_lon": -15.5583207,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "ES",
+    "town": "Firgas"
+   }
+  },
+  {
+   "id": "missing-number:ES:779f71bec15a05f5",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "CALLE PERDIZ 51 Los Molinos",
+   "expected_name": "CALLE PERDIZ",
+   "expected_feature_type": "street",
+   "expected_lat": 40.7098537,
+   "expected_lon": -4.075384,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "ES",
+    "town": "Los Molinos"
+   }
+  },
+  {
+   "id": "missing-number:ES:4bf2330f4da0f120",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "CALLE ARENAL 65 Vegas del Genil",
+   "expected_name": "CALLE ARENAL",
+   "expected_feature_type": "street",
+   "expected_lat": 37.1652502,
+   "expected_lon": -3.6653419,
+   "tolerance_km": 0.57,
+   "strata": {
+    "country": "ES",
+    "town": "Vegas del Genil"
+   }
+  },
+  {
+   "id": "missing-number:ES:8a546d8afe434817",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "CALLE QUECHUA 145 Alcalá de Guadaíra",
+   "expected_name": "CALLE QUECHUA",
+   "expected_feature_type": "street",
+   "expected_lat": 37.3253494,
+   "expected_lon": -5.8577218,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "ES",
+    "town": "Alcalá de Guadaíra"
+   }
+  },
+  {
+   "id": "missing-number:AU:45a392fd9a884cda",
+   "kind": "place",
+   "query_style": "number_first",
+   "query": "1512 LINTON WAY, Meadow Heights, VIC",
+   "expected_name": "LINTON WAY",
+   "expected_feature_type": "street",
+   "expected_lat": -37.6569312,
+   "expected_lon": 144.9125595,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "AU",
+    "town": "Meadow Heights"
+   }
+  },
+  {
+   "id": "missing-number:AU:25a378bdbb1354fb",
+   "kind": "place",
+   "query_style": "number_first",
+   "query": "2220 Albert Street, Horseshoe Bend, NSW",
+   "expected_name": "ALBERT STREET",
+   "expected_feature_type": "street",
+   "expected_lat": -32.7330599,
+   "expected_lon": 151.5651265,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "AU",
+    "town": "Horseshoe Bend"
+   }
+  },
+  {
+   "id": "missing-number:AU:da57f7ea0b8d489d",
+   "kind": "place",
+   "query_style": "number_first",
+   "query": "426 Isabel Street Leura",
+   "expected_name": "ISABEL STREET",
+   "expected_feature_type": "street",
+   "expected_lat": -33.7187296,
+   "expected_lon": 150.3347023,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "AU",
+    "town": "Leura"
+   }
+  },
+  {
+   "id": "missing-number:AU:91cb44390307ce0f",
+   "kind": "place",
+   "query_style": "number_first",
+   "query": "154556 FOX VALLEY ROAD Wahroonga NSW",
+   "expected_name": "FOX VALLEY ROAD",
+   "expected_feature_type": "street",
+   "expected_lat": -33.732232,
+   "expected_lon": 151.1050375,
+   "tolerance_km": 1.72,
+   "strata": {
+    "country": "AU",
+    "town": "Wahroonga"
+   }
+  },
+  {
+   "id": "missing-number:AU:b7911d8b7cb7b0ee",
+   "kind": "place",
+   "query_style": "number_first",
+   "query": "1575 HARVEY AVENUE, Netley, SA",
+   "expected_name": "HARVEY AVENUE",
+   "expected_feature_type": "street",
+   "expected_lat": -34.9515537,
+   "expected_lon": 138.5490617,
+   "tolerance_km": 0.71,
+   "strata": {
+    "country": "AU",
+    "town": "Netley"
+   }
+  },
+  {
+   "id": "missing-number:AU:d399a2b693439e8b",
+   "kind": "place",
+   "query_style": "number_first",
+   "query": "61 Dotterel Street, Djugun",
+   "expected_name": "DOTTEREL STREET",
+   "expected_feature_type": "street",
+   "expected_lat": -17.932829,
+   "expected_lon": 122.2283888,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "AU",
+    "town": "Djugun"
+   }
+  },
+  {
+   "id": "missing-number:AU:992524460622f5e8",
+   "kind": "place",
+   "query_style": "number_first",
+   "query": "29 EMERSON PLACE Menai NSW",
+   "expected_name": "EMERSON PLACE",
+   "expected_feature_type": "street",
+   "expected_lat": -34.0037188,
+   "expected_lon": 151.012546,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "AU",
+    "town": "Menai"
+   }
+  },
+  {
+   "id": "missing-number:AU:2262165940956898",
+   "kind": "place",
+   "query_style": "number_first",
+   "query": "2411 CYNTHIA CLOSE, Mildura, VIC",
+   "expected_name": "CYNTHIA CLOSE",
+   "expected_feature_type": "street",
+   "expected_lat": -34.2015499,
+   "expected_lon": 142.1259718,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "AU",
+    "town": "Mildura"
+   }
+  },
+  {
+   "id": "missing-number:MX:113726b3a1863c25",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "Calle César Velarde 1578 Xalapa",
+   "expected_name": "CALLE CÉSAR VELARDE",
+   "expected_feature_type": "street",
+   "expected_lat": 19.5337917,
+   "expected_lon": -96.9147873,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "MX",
+    "town": "Xalapa"
+   }
+  },
+  {
+   "id": "missing-number:MX:ec763e5ab9b28fff",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "CALLE GERANIO 1485 Morelia",
+   "expected_name": "CALLE GERANIO",
+   "expected_feature_type": "street",
+   "expected_lat": 19.7210072,
+   "expected_lon": -101.2183211,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "MX",
+    "town": "Morelia"
+   }
+  },
+  {
+   "id": "missing-number:MX:0099b49fb1d35da8",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "Calle Bombax 1232, Celaya",
+   "expected_name": "CALLE BOMBAX",
+   "expected_feature_type": "street",
+   "expected_lat": 20.5567575,
+   "expected_lon": -100.857786,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "MX",
+    "town": "Celaya"
+   }
+  },
+  {
+   "id": "missing-number:MX:f97fc53bd9564d19",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "CALLE CORONADO 1220, Romita",
+   "expected_name": "CALLE CORONADO",
+   "expected_feature_type": "street",
+   "expected_lat": 20.8694704,
+   "expected_lon": -101.520771,
+   "tolerance_km": 0.59,
+   "strata": {
+    "country": "MX",
+    "town": "Romita"
+   }
+  },
+  {
+   "id": "missing-number:MX:e0635b7791cd338a",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "CALLE BENITO JUÁREZ 1518, Heroica Ciudad de Tlaxiaco",
+   "expected_name": "CALLE BENITO JUÁREZ",
+   "expected_feature_type": "street",
+   "expected_lat": 17.2703202,
+   "expected_lon": -97.6800938,
+   "tolerance_km": 0.54,
+   "strata": {
+    "country": "MX",
+    "town": "Heroica Ciudad de Tlaxiaco"
+   }
+  },
+  {
+   "id": "missing-number:MX:d77a91fe294050fc",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "CIRCUITO VALLE DE LA ARENA SUR 1661, Tlajomulco de Zúñiga",
+   "expected_name": "CIRCUITO VALLE DE LA ARENA SUR",
+   "expected_feature_type": "street",
+   "expected_lat": 20.5170248,
+   "expected_lon": -103.3619765,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "MX",
+    "town": "Tlajomulco de Zúñiga"
+   }
+  },
+  {
+   "id": "missing-number:MX:ba412272e8af4383",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "Calle 5 De Agosto 2358 Axtla de Terrazas",
+   "expected_name": "CALLE 5 DE AGOSTO",
+   "expected_feature_type": "street",
+   "expected_lat": 21.4451689,
+   "expected_lon": -98.8690822,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "MX",
+    "town": "Axtla de Terrazas"
+   }
+  },
+  {
+   "id": "missing-number:MX:7a397fb53bcc3b33",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "Calle Jacintos 1970 Victoria",
+   "expected_name": "CALLE JACINTOS",
+   "expected_feature_type": "street",
+   "expected_lat": 23.7663349,
+   "expected_lon": -99.1289562,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "MX",
+    "town": "Victoria"
+   }
+  },
+  {
+   "id": "missing-number:CA:e31d8af703f2af12",
+   "kind": "place",
+   "query_style": "number_first",
+   "query": "151 Bruce DR, Lower Sackville, NS",
+   "expected_name": "Bruce DR",
+   "expected_feature_type": "street",
+   "expected_lat": 44.7671023,
+   "expected_lon": -63.6889553,
+   "tolerance_km": 0.53,
+   "strata": {
+    "country": "CA",
+    "town": "Lower Sackville"
+   }
+  },
+  {
+   "id": "missing-number:CA:d105badb4a70279a",
+   "kind": "place",
+   "query_style": "number_first",
+   "query": "1991 Galway PL, Vernon",
+   "expected_name": "Galway PL",
+   "expected_feature_type": "street",
+   "expected_lat": 50.1901747,
+   "expected_lon": -119.5032732,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "CA",
+    "town": "Vernon"
+   }
+  },
+  {
+   "id": "missing-number:CA:2f8a9a063d48d215",
+   "kind": "place",
+   "query_style": "number_first",
+   "query": "275 Main AVE W, Fannystelle",
+   "expected_name": "Main AVE W",
+   "expected_feature_type": "street",
+   "expected_lat": 49.7445654,
+   "expected_lon": -97.7825967,
+   "tolerance_km": 0.59,
+   "strata": {
+    "country": "CA",
+    "town": "Fannystelle"
+   }
+  },
+  {
+   "id": "missing-number:CA:4c1efc24bc8a888d",
+   "kind": "place",
+   "query_style": "number_first",
+   "query": "1097 3rd ST E Owen Sound ON",
+   "expected_name": "3rd ST E",
+   "expected_feature_type": "street",
+   "expected_lat": 44.5559426,
+   "expected_lon": -80.9313292,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "CA",
+    "town": "Owen Sound"
+   }
+  },
+  {
+   "id": "missing-number:CA:78fd20264be624c9",
+   "kind": "place",
+   "query_style": "number_first",
+   "query": "273 Marlborough DR Fredericton",
+   "expected_name": "Marlborough DR",
+   "expected_feature_type": "street",
+   "expected_lat": 45.9595939,
+   "expected_lon": -66.6746283,
+   "tolerance_km": 0.54,
+   "strata": {
+    "country": "CA",
+    "town": "Fredericton"
+   }
+  },
+  {
+   "id": "missing-number:CA:f292f7a225981ffc",
+   "kind": "place",
+   "query_style": "number_first",
+   "query": "680 Tamarack AVE Kamloops BC",
+   "expected_name": "Tamarack AVE",
+   "expected_feature_type": "street",
+   "expected_lat": 50.6867988,
+   "expected_lon": -120.3456627,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "CA",
+    "town": "Kamloops"
+   }
+  },
+  {
+   "id": "missing-number:CA:d74ce6ac149ce0e4",
+   "kind": "place",
+   "query_style": "number_first",
+   "query": "3116 Barnes RD, Nanaimo, BC",
+   "expected_name": "Barnes RD",
+   "expected_feature_type": "street",
+   "expected_lat": 49.1188458,
+   "expected_lon": -123.8224492,
+   "tolerance_km": 1.47,
+   "strata": {
+    "country": "CA",
+    "town": "Nanaimo"
+   }
+  },
+  {
+   "id": "missing-number:CA:62d8e0e9b9ec3f3c",
+   "kind": "place",
+   "query_style": "number_first",
+   "query": "1539 Nelligan - RTE 182 RD Tignish PE",
+   "expected_name": "Nelligan - RTE 182 RD",
+   "expected_feature_type": "street",
+   "expected_lat": 47.0225882,
+   "expected_lon": -63.9998642,
+   "tolerance_km": 1.09,
+   "strata": {
+    "country": "CA",
+    "town": "Tignish"
+   }
+  },
+  {
+   "id": "missing-number:NL:6dcf9e4c1a5622cd",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "Geschieresweg 50, Aagtekerke",
+   "expected_name": "Geschieresweg",
+   "expected_feature_type": "street",
+   "expected_lat": 51.5327224,
+   "expected_lon": 3.4887518,
+   "tolerance_km": 1.0,
+   "strata": {
+    "country": "NL",
+    "town": "Aagtekerke"
+   }
+  },
+  {
+   "id": "missing-number:NL:fd300338cb799fc1",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "Hoofdweg 129, Smilde",
+   "expected_name": "Hoofdweg",
+   "expected_feature_type": "street",
+   "expected_lat": 52.9586651,
+   "expected_lon": 6.4559335,
+   "tolerance_km": 1.66,
+   "strata": {
+    "country": "NL",
+    "town": "Smilde"
+   }
+  },
+  {
+   "id": "missing-number:NL:920ecafc12cad5a1",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "Kwakernaat 412, Gorinchem",
+   "expected_name": "Kwakernaat",
+   "expected_feature_type": "street",
+   "expected_lat": 51.8416384,
+   "expected_lon": 4.9643944,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NL",
+    "town": "Gorinchem"
+   }
+  },
+  {
+   "id": "missing-number:NL:bd15e20fb2157e3d",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "Schoenmakersperk 412 Leeuwarden",
+   "expected_name": "Schoenmakersperk",
+   "expected_feature_type": "street",
+   "expected_lat": 53.2043532,
+   "expected_lon": 5.7956665,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NL",
+    "town": "Leeuwarden"
+   }
+  },
+  {
+   "id": "missing-number:NL:5941e8e2277cecdd",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "Gebroeders van Doornestraat 167 Eindhoven",
+   "expected_name": "Gebroeders van Doornestraat",
+   "expected_feature_type": "street",
+   "expected_lat": 51.4292432,
+   "expected_lon": 5.4920883,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NL",
+    "town": "Eindhoven"
+   }
+  },
+  {
+   "id": "missing-number:NL:48336c28d7453a4e",
+   "kind": "place",
+   "query_style": "number_last",
+   "query": "Jacob Catsstraat 420 Harlingen",
+   "expected_name": "Jacob Catsstraat",
+   "expected_feature_type": "street",
+   "expected_lat": 53.1696979,
+   "expected_lon": 5.4368715,
+   "tolerance_km": 0.5,
+   "strata": {
+    "country": "NL",
+    "town": "Harlingen"
+   }
+  }
+ ]
+}

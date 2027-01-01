@@ -1,0 +1,361 @@
+{
+ "summary": {
+  "requests": 53,
+  "errors": 0,
+  "p50_ms": 58,
+  "p95_ms": 107,
+  "max_ms": 438,
+  "version": "2026-11-25.0",
+  "when": "2026-12-21T23:43:53"
+ },
+ "results": {
+  "/health": [
+   200,
+   {
+    "overture_release": "2026-11-18.0",
+    "status": "ok",
+    "version": "2026-11-25.0"
+   }
+  ],
+  "/search?q=Boston&limit=3": [
+   200,
+   [
+    "5df2793f-5a0a-4fcf-bd3c-7edb8cc495d8",
+    "155c3e9a-4de2-4e4f-ae60-59f2afc6309b"
+   ]
+  ],
+  "/search?q=Stoneham+MA&limit=3": [
+   200,
+   [
+    "bcf0cda7-9e68-47a9-b7ff-1d4d0b8d5abc"
+   ]
+  ],
+  "/search?q=Paris&limit=3": [
+   200,
+   [
+    "8ac4f7a7-3596-4267-89a6-9ae3d1c6a634",
+    "1331c064-e204-4a8d-b77e-26b97327af28",
+    "880f15ef-2f48-4504-9d13-e7de2ce08a64"
+   ]
+  ],
+  "/search?q=Paris%2C+Texas&limit=3": [
+   200,
+   [
+    "1331c064-e204-4a8d-b77e-26b97327af28"
+   ]
+  ],
+  "/search?q=London&limit=3": [
+   200,
+   [
+    "316096ba-fc3f-40a9-9991-5a70f28dddab",
+    "fbd58ec5-d280-4a67-a638-688492b51ef4",
+    "12959c26-ddd5-4680-97d1-67962d127666"
+   ]
+  ],
+  "/search?q=Tokyo&limit=3": [
+   200,
+   [
+    "798895d4-5005-4b1d-b805-ee44a1f99a54",
+    "689e36ca-18f4-4801-b6d9-daab18f22de9"
+   ]
+  ],
+  "/search?q=S%C3%A3o+Paulo&limit=3": [
+   200,
+   [
+    "da93f482-8f04-4e8d-aec2-f0884d9c0ed2",
+    "ac9a5317-9295-4352-a5c1-4e56f6b4f547",
+    "bbc5caf5-d4b7-4371-93f6-a5634c6a42b1"
+   ]
+  ],
+  "/search?q=M%C3%BCnchen&limit=3": [
+   200,
+   [
+    "694b5dbd-13eb-4d10-853f-88e338d5b53b",
+    "09755310-09cb-4d76-861f-74f19544e65a",
+    "66c3753c-9c9e-4eee-bc47-fb35ad883701"
+   ]
+  ],
+  "/search?q=Cairo&limit=3": [
+   200,
+   [
+    "265b5149-8874-4b1a-bf1f-928bbf3cc346",
+    "e7f88ac4-efed-4b11-b357-66cfe2fbb402",
+    "8aa327a5-0739-4c31-9de7-6ef52306afbd"
+   ]
+  ],
+  "/search?q=Sydney&limit=3": [
+   200,
+   [
+    "76129bb5-96bb-4432-bebf-0d2167092342",
+    "e0a43764-c806-401f-bbe2-f06e5b59b213"
+   ]
+  ],
+  "/search?q=New+York&limit=3": [
+   200,
+   [
+    "a4c73b33-ce85-45ac-99e5-44abe35b6732",
+    "af4de2ef-11a7-45a8-a0a1-cfa91a8c6b16",
+    "db8e53c6-2e7d-4ef8-bb62-56330b73fc7f"
+   ]
+  ],
+  "/search?q=Massachusetts&limit=3": [
+   200,
+   [
+    "305f503f-b9db-400d-b588-6ed38b456ed5",
+    "5df2793f-5a0a-4fcf-bd3c-7edb8cc495d8",
+    "e66a9243-9cc5-40a8-a44e-363f9721113f"
+   ]
+  ],
+  "/search?q=California&limit=3": [
+   200,
+   [
+    "4c555166-326b-48b4-8a33-155eb7c23e8d",
+    "9ff911b5-6604-4809-833a-1eeebfd6bde6",
+    "d8406a5f-b2ad-480a-ae6c-0ed2602dba0c"
+   ]
+  ],
+  "/search?q=Germany&limit=3": [
+   200,
+   [
+    "567d1698-7209-4b94-b7b8-0bc71bde0104",
+    "9187e609-5a2f-4535-85ec-e2b88399eea3",
+    "0276a018-8212-42c2-a976-1112458bf537"
+   ]
+  ],
+  "/search?q=Brasil&limit=3": [
+   200,
+   [
+    "6dd0e3d7-b16a-4d38-bffd-9f7e17627b40",
+    "54a884bd-802f-4c89-acf0-bfbda407ecf9",
+    "51ba2b3e-9b34-4947-8a6a-d4c572b9ad83"
+   ]
+  ],
+  "/search?q=Seattle&limit=3": [
+   200,
+   [
+    "f195dba2-33a7-4585-ba9e-79fd7417b950"
+   ]
+  ],
+  "/search?q=Portland+OR&limit=3": [
+   200,
+   [
+    "20669090-f207-47bc-94de-ae92daac592f"
+   ]
+  ],
+  "/search?q=Springfield+IL&limit=3": [
+   200,
+   [
+    "374889b2-e986-4c45-9e1c-5ae1bd5897cc"
+   ]
+  ],
+  "/search?q=Cape+Town&limit=3": [
+   200,
+   [
+    "847df174-2797-406e-ba20-160bd1700dff"
+   ]
+  ],
+  "/search?q=Nairobi&limit=3": [
+   200,
+   [
+    "edec87f7-7263-487a-a89b-bf3e25fd5af6",
+    "fd63521e-e5a0-4b1c-ba9f-742640fa0fcc"
+   ]
+  ],
+  "/search?q=Mumbai&limit=3": [
+   200,
+   [
+    "8156f041-d549-47a0-b1f2-e4ee1264f87e",
+    "1ddc6b5d-cc59-4af3-b125-4439a157e745",
+    "2396ed8c-ff17-47d8-acbe-aafba9b41713"
+   ]
+  ],
+  "/search?q=Beijing&limit=3": [
+   200,
+   [
+    "f9512255-6ba0-4f19-a3a8-44a84780182f",
+    "a1cdb064-5357-4722-8a6a-1b6996be26d8",
+    "f6a424f0-bced-4b5e-99a8-253cd46ed2b6"
+   ]
+  ],
+  "/search?q=Moskva&limit=3": [
+   200,
+   [
+    "cfc47471-29c7-4588-a01e-1c9b86533702"
+   ]
+  ],
+  "/search?q=Toronto&limit=3": [
+   200,
+   [
+    "21381221-fa00-4111-bb1c-bb7020d75dfd",
+    "9fc3a6b4-bdda-43dc-a217-1e23d7295b17"
+   ]
+  ],
+  "/search?q=Vancouver&limit=3": [
+   200,
+   [
+    "25892922-9805-4a8b-a01a-a2e6be39b20e",
+    "934bf9c5-f0ab-478f-8a1a-73c9427eb784",
+    "b0534e94-9b7b-4737-8f56-693f4055d936"
+   ]
+  ],
+  "/search?q=Mexico+City&limit=3": [
+   200,
+   [
+    "29e0f904-3118-4d18-8e23-a70136fcf6d8",
+    "58f7fe14-0bdb-4078-998d-dcd77f095dfe",
+    "271f978b-9cc1-453c-8189-d8314b8f68de"
+   ]
+  ],
+  "/search?q=Buenos+Aires&limit=3": [
+   200,
+   [
+    "0c538abd-b49c-4500-b21e-bcdebad0ba7a",
+    "68cb23d8-35b4-4fa1-8b43-9c26e3a339b4",
+    "a7b2785d-bbb4-4d1e-b85d-9ebb1c5a3ac7"
+   ]
+  ],
+  "/search?q=Reykjavik&limit=3": [
+   200,
+   [
+    "bc4247c1-deba-438e-bb36-788fec678333",
+    "e2bf91fe-1be8-4aa4-97dd-37a899650947"
+   ]
+  ],
+  "/search?q=Auckland&limit=3": [
+   200,
+   [
+    "56850c8d-2c2c-4495-984c-383b9b68c23b",
+    "c69a2614-72e3-49d0-af95-e25700aaf1b4"
+   ]
+  ],
+  "/search?q=Lagos&limit=3": [
+   200,
+   [
+    "902166cd-3918-4b7d-b342-eac736aa984e",
+    "d5333446-e44c-4df0-bb09-e0f0d7d53e8f",
+    "246ecf78-8622-4d7d-8d12-102e73a67cda"
+   ]
+  ],
+  "/search?q=Z%C3%BCrich&limit=3": [
+   200,
+   [
+    "fb663f56-6057-40fa-9c37-adfd87c01f08",
+    "24df3474-8ae7-4612-9826-bd13134c2ddd",
+    "fa5b2d64-2f8f-4cf8-bd4a-7043eded402d"
+   ]
+  ],
+  "/search?q=Wien&limit=3": [
+   200,
+   [
+    "a1f6236b-6bd6-4ce9-b4e6-cf8b9d1d68fa",
+    "b7a8bc03-5bb6-439c-a325-a5b1d9329adf",
+    "6e6be3bb-c3b0-458a-a98a-1f609167ba22"
+   ]
+  ],
+  "/search?q=King+County&limit=3": [
+   200,
+   [
+    "9db07839-dc48-4cc5-850d-463a2b5b8a51",
+    "1b3486c9-3beb-4a97-8853-02b92bacf8db",
+    "8063dcad-a7c2-4299-ad96-f439cf12436c"
+   ]
+  ],
+  "/search?q=Middlesex+County+MA&limit=3": [
+   200,
+   [
+    "7c39658e-5b54-4e31-98f9-7ecf729bfb6a"
+   ]
+  ],
+  "/search?q=Back+Bay+Boston&limit=3": [
+   200,
+   []
+  ],
+  "/search?q=Brooklyn&limit=3": [
+   200,
+   [
+    "d6bbeae3-72bd-402d-8374-db153a63597b",
+    "3914aa43-e079-4463-b467-3868b7195045",
+    "0df6db33-c308-4388-9b36-ede7bc15b5d2"
+   ]
+  ],
+  "/search?q=Montmartre&limit=3": [
+   200,
+   [
+    "319d8f6c-d07a-4dc7-b349-63e10ad71105"
+   ]
+  ],
+  "/search?q=Shibuya&limit=3": [
+   200,
+   [
+    "a0045d82-d9e4-465f-8eaf-1a8b7d265a42",
+    "611dbe85-7591-4485-b6ad-152eead37fd2"
+   ]
+  ],
+  "/search?q=Ontario&limit=3": [
+   200,
+   [
+    "4f5d8471-8127-4212-b64e-44d04133c33e",
+    "b0605426-40ac-46eb-8c9e-55c3ca741ae0",
+    "eb1eed76-6420-4e40-8bf1-9bd11c6d8638"
+   ]
+  ],
+  "/search?q=Bavaria&limit=3": [
+   200,
+   [
+    "83df49db-87df-4925-80fb-1fbb9cc9802b"
+   ]
+  ],
+  "/reverse?lat=42.3601&lon=-71.0589": [
+   200,
+   "b3dfa4354c2e"
+  ],
+  "/reverse?lat=48.8566&lon=2.3522": [
+   200,
+   "37b0b53ea91d"
+  ],
+  "/reverse?lat=35.6762&lon=139.6503": [
+   200,
+   "3f8b4d9e9355"
+  ],
+  "/reverse?lat=-33.8688&lon=151.2093": [
+   200,
+   "8a06a38c8bf9"
+  ],
+  "/reverse?lat=51.5074&lon=-0.1278": [
+   200,
+   "7dcd4dec818b"
+  ],
+  "/reverse?lat=-23.5505&lon=-46.6333": [
+   200,
+   "e89480a6d402"
+  ],
+  "/reverse?lat=30.0444&lon=31.2357": [
+   200,
+   "e69bab14fe83"
+  ],
+  "/reverse?lat=47.6062&lon=-122.3321": [
+   200,
+   "fe5ef0dc5d89"
+  ],
+  "/reverse?lat=19.4326&lon=-99.1332": [
+   200,
+   "3f9e1a9ab61d"
+  ],
+  "/reverse?lat=-1.2921&lon=36.8219": [
+   200,
+   "fe51969b2d83"
+  ],
+  "/id/5df2793f-5a0a-4fcf-bd3c-7edb8cc495d8": [
+   200,
+   "ffe158f608e9"
+  ],
+  "/id/8ac4f7a7-3596-4267-89a6-9ae3d1c6a634": [
+   200,
+   "a1f551b80626"
+  ],
+  "/id/798895d4-5005-4b1d-b805-ee44a1f99a54": [
+   200,
+   "3dd5e6a3f5b4"
+  ]
+ }
+}

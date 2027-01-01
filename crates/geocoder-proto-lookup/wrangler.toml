@@ -1,0 +1,28 @@
+# PROTOTYPE: the v2 index's small lookup files (word dictionary, typo, area
+# and locality directories) in a SQLite-backed Durable Object, read by
+# `geocoder-v2-proto`. One object per index version, named by the version.
+# R2 stays the fallback for every read.
+#
+# Remove: take the LOOKUP binding out of geocoder-proto-worker/wrangler.toml
+# and deploy that Worker, then `wrangler delete --name geocoder-v2-lookup`,
+# which deletes every object and its data. If forgotten, what is paid for is
+# the stored data only: about 6.7 GB at $0.20 per GB-month.
+name = "geocoder-v2-lookup"
+main = "worker.js"
+compatibility_date = "2026-05-01"
+workers_dev = true
+
+[observability]
+enabled = false
+
+[[r2_buckets]]
+binding = "INDEX_BUCKET"
+bucket_name = "geocoder-v2-proto"
+
+[[durable_objects.bindings]]
+name = "LOOKUP"
+class_name = "Lookup"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Lookup"]

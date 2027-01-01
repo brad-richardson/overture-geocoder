@@ -1,0 +1,23 @@
+# THROWAWAY probe (2026-12-22): are dictionary lookups faster from a
+# SQLite-backed Durable Object than from R2 range reads? Its own Worker and
+# its own object; reads the v2 prototype bucket only. Remove with
+# `wrangler delete --name geocoder-v2-do-probe` (deletes the object's data).
+name = "geocoder-v2-do-probe"
+main = "worker.js"
+compatibility_date = "2026-05-01"
+workers_dev = true
+
+[observability]
+enabled = false
+
+[[r2_buckets]]
+binding = "INDEX_BUCKET"
+bucket_name = "geocoder-v2-proto"
+
+[[durable_objects.bindings]]
+name = "DICT"
+class_name = "DictProbe"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["DictProbe"]

@@ -1,0 +1,4694 @@
+{
+ "schema": "benchmark-v2-forward-cases-v1",
+ "description": "Addresses on numbered streets in 16 cities, written the way people write them (Fifth / 5th, the street type in full), whatever form the source stores (5 AVE, 5th Ave, 05TH ST, FIFTH AVE). Name-and-distance scored. Held-out part: sha256(id) % 10 < 3.",
+ "cases": [
+  {
+   "id": "numbered:ending:3cb39e5f-5146-4c56-bd8d-de59faff7347",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "17140 105th Avenue New York NY",
+   "expected_name": "17140 105 AVE",
+   "expected_feature_type": "address",
+   "expected_lat": 40.7021509,
+   "expected_lon": -73.7849517,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:95f66c99-4a17-4cdd-ba2e-40867ad10bf3",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "100 West 163rd Street New York NY",
+   "expected_name": "100 W 163 ST",
+   "expected_feature_type": "address",
+   "expected_lat": 40.8320545,
+   "expected_lon": -73.9293377,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:06ae1f08-c3d8-406e-afe7-b0aab9a9a27d",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "7011 11th Avenue, New York",
+   "expected_name": "7011 11 AVE",
+   "expected_feature_type": "address",
+   "expected_lat": 40.6254801,
+   "expected_lon": -74.0090027,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:e61db8de-6eda-48df-963e-6350e9f6a72e",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "527 West 27th Street, New York, NY",
+   "expected_name": "527 W 27 ST",
+   "expected_feature_type": "address",
+   "expected_lat": 40.7508146,
+   "expected_lon": -74.0034805,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:33c72b5e-ae5f-436f-9a42-108233ad7a7d",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "2266 28th Street, New York, NY",
+   "expected_name": "2266 28 ST",
+   "expected_feature_type": "address",
+   "expected_lat": 40.7760337,
+   "expected_lon": -73.914162,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:3af483d0-35d6-48e4-9261-5a7f67b46222",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "161 East 125th Street, New York",
+   "expected_name": "161 E 125 ST",
+   "expected_feature_type": "address",
+   "expected_lat": 40.8041629,
+   "expected_lon": -73.9364833,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:f6d4c88d-7a68-482b-9a3b-ce6a3697abd7",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "1921 22nd Drive New York NY",
+   "expected_name": "1921 22 DR",
+   "expected_feature_type": "address",
+   "expected_lat": 40.7797318,
+   "expected_lon": -73.9186991,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:7e4ea6db-0580-4e49-874d-c953b0afeb82",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "3236 96th Street, New York, NY",
+   "expected_name": "3236 96 ST",
+   "expected_feature_type": "address",
+   "expected_lat": 40.7577523,
+   "expected_lon": -73.872524,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:word:dc657431-ab52-43f9-b2ee-fd6a25fdfe75",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "629 Third Street New York NY",
+   "expected_name": "629 3 ST",
+   "expected_feature_type": "address",
+   "expected_lat": 40.6686821,
+   "expected_lon": -73.9743628,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:31d3a7b8-50d5-4e03-a40a-9167d71d1976",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "25974 148th Drive, New York",
+   "expected_name": "25974 148 DR",
+   "expected_feature_type": "address",
+   "expected_lat": 40.6533655,
+   "expected_lon": -73.7269191,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:c2e7d10a-8c8f-4fe5-80ea-f7ed16ea3397",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "21240 113th Avenue, New York",
+   "expected_name": "21240 113 AVE",
+   "expected_feature_type": "address",
+   "expected_lat": 40.704305,
+   "expected_lon": -73.7425817,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:word:e3c24753-dac0-486b-988b-c30759c93f2e",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "15 West Fourteenth Road New York NY",
+   "expected_name": "15 W 14 RD",
+   "expected_feature_type": "address",
+   "expected_lat": 40.6031981,
+   "expected_lon": -73.8209226,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:word:3996e7c3-ff78-46e0-8ac5-5630233e0050",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "19642 Forty-Fourth Avenue, New York, NY",
+   "expected_name": "19642 44 AVE",
+   "expected_feature_type": "address",
+   "expected_lat": 40.7569757,
+   "expected_lon": -73.7840218,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:5f64c2fb-1fbd-4c79-a4d2-81219653bd78",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "9502 69th Avenue New York NY",
+   "expected_name": "9502 69 AVE",
+   "expected_feature_type": "address",
+   "expected_lat": 40.716272,
+   "expected_lon": -73.8523616,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:3a14f10b-0afe-4be9-b8bf-dc57e720d64e",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "151 East 110th Street, New York",
+   "expected_name": "151 E 110 ST",
+   "expected_feature_type": "address",
+   "expected_lat": 40.7948041,
+   "expected_lon": -73.9441203,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:word:e3eb0ba7-c828-4cf0-a063-471c0227fc4a",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "22 West Sixty-Sixth Street, New York",
+   "expected_name": "22 W 66 ST",
+   "expected_feature_type": "address",
+   "expected_lat": 40.7727311,
+   "expected_lon": -73.9798622,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:217482bc-7703-4626-a5d5-593fc066896c",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "526 West 158th Street, New York",
+   "expected_name": "526 W 158 ST",
+   "expected_feature_type": "address",
+   "expected_lat": 40.8340219,
+   "expected_lon": -73.9430739,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:3319741d-04e3-4d91-a496-1900bde9f59b",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "307 West 90th Street, New York, NY",
+   "expected_name": "307 W 90 ST",
+   "expected_feature_type": "address",
+   "expected_lat": 40.7917157,
+   "expected_lon": -73.9763805,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:45af5e08-8b43-4cc2-abd6-1cca1cee67aa",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "8109 101st Avenue, New York",
+   "expected_name": "8109 101 AVE",
+   "expected_feature_type": "address",
+   "expected_lat": 40.6811512,
+   "expected_lon": -73.8574598,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:761d00cd-6dd2-42ef-b972-774799321478",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "16015 98th Street, New York",
+   "expected_name": "16015 98 ST",
+   "expected_feature_type": "address",
+   "expected_lat": 40.657697,
+   "expected_lon": -73.8344754,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:4e482f6a-622a-4cb1-bb01-047f9c357f32",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "10917 120th Street, New York, NY",
+   "expected_name": "10917 120 ST",
+   "expected_feature_type": "address",
+   "expected_lat": 40.6820589,
+   "expected_lon": -73.8208813,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:0fdbb2d5-e8be-41cc-8d16-5e4cbfee754e",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "3340 127th Place New York NY",
+   "expected_name": "3340 127 PL",
+   "expected_feature_type": "address",
+   "expected_lat": 40.760968,
+   "expected_lon": -73.8424069,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:1345d7a2-ad76-4cec-ad00-49be37d23579",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "120 East 90th Street, New York",
+   "expected_name": "120 E 90 ST",
+   "expected_feature_type": "address",
+   "expected_lat": 40.7820931,
+   "expected_lon": -73.9540577,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:word:e815e1e3-1ee3-4fb5-8413-c776e0650ad7",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "317 Seventh Street New York NY",
+   "expected_name": "317 7 ST",
+   "expected_feature_type": "address",
+   "expected_lat": 40.6707503,
+   "expected_lon": -73.9857706,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:41d9ca10-103a-495b-8637-46b9dab24023",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "6150 146th Place, New York, NY",
+   "expected_name": "6150 146 PL",
+   "expected_feature_type": "address",
+   "expected_lat": 40.7400855,
+   "expected_lon": -73.8235099,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:806be297-8ddc-4afd-8d65-3f70084156aa",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "230 East 173rd Street, New York",
+   "expected_name": "230 E 173 ST",
+   "expected_feature_type": "address",
+   "expected_lat": 40.8436328,
+   "expected_lon": -73.9083099,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:word:594dfb55-c7dc-4705-9c03-6b8d6732b0c5",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "216 East Seventy-Fourth Street, New York",
+   "expected_name": "216 E 74 ST",
+   "expected_feature_type": "address",
+   "expected_lat": 40.7706506,
+   "expected_lon": -73.9589041,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:19d4f8ed-5952-4d51-9627-6935fafc8a4b",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "211 8th Road New York NY",
+   "expected_name": "211 8 RD",
+   "expected_feature_type": "address",
+   "expected_lat": 40.6073102,
+   "expected_lon": -73.8164825,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:1bfdb331-3621-4fe7-b250-ddd618079135",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "147 6th Drive, New York",
+   "expected_name": "147 6 DR",
+   "expected_feature_type": "address",
+   "expected_lat": 40.7885975,
+   "expected_lon": -73.9201628,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:b6389f37-e55f-4883-9146-ad7b492186bc",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "139 East 28th Street, New York",
+   "expected_name": "139 E 28 ST",
+   "expected_feature_type": "address",
+   "expected_lat": 40.742458,
+   "expected_lon": -73.9817348,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:5f4b8ce0-93a6-48da-b209-f6d89746709e",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "628 East 43rd Street, New York, NY",
+   "expected_name": "628 E 43 ST",
+   "expected_feature_type": "address",
+   "expected_lat": 40.6399964,
+   "expected_lon": -73.9360777,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:word:25623fb3-e7f9-4cbc-808f-fc3af15082d2",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "1973 Fifty-Fourth Street, New York",
+   "expected_name": "1973 54 ST",
+   "expected_feature_type": "address",
+   "expected_lat": 40.6231369,
+   "expected_lon": -73.9797084,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:32752346-c757-4c63-8eef-d145d3eece5d",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "13709 173rd Street New York NY",
+   "expected_name": "13709 173 ST",
+   "expected_feature_type": "address",
+   "expected_lat": 40.6727261,
+   "expected_lon": -73.7673867,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:word:31af788d-1f94-451f-86ef-0c51780c0de4",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "6929 Sixty-Fifth Drive, New York, NY",
+   "expected_name": "6929 65 DR",
+   "expected_feature_type": "address",
+   "expected_lat": 40.7154488,
+   "expected_lon": -73.885406,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:b22129ca-139b-4cfd-b583-d8777e13eb7f",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "476 East 25th Street, New York, NY",
+   "expected_name": "476 E 25 ST",
+   "expected_feature_type": "address",
+   "expected_lat": 40.6386432,
+   "expected_lon": -73.9532558,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:974632c2-32a3-4940-9b8b-d4b888533852",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "9507 70th Avenue New York NY",
+   "expected_name": "9507 70 AVE",
+   "expected_feature_type": "address",
+   "expected_lat": 40.7144131,
+   "expected_lon": -73.8512841,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:2a9faca5-2a60-478c-8c1a-503abbbdf771",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "11465 177th Street, New York",
+   "expected_name": "11465 177 ST",
+   "expected_feature_type": "address",
+   "expected_lat": 40.6926189,
+   "expected_lon": -73.7722906,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:7d4b98c7-0f43-4076-852f-2262f3c9c1e2",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "16437 108th Drive, New York, NY",
+   "expected_name": "16437 108 DR",
+   "expected_feature_type": "address",
+   "expected_lat": 40.696895,
+   "expected_lon": -73.7876945,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:fa8c6e7a-ae64-4748-8d94-b598c8fdc9f2",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "4829 188th Street, New York, NY",
+   "expected_name": "4829 188 ST",
+   "expected_feature_type": "address",
+   "expected_lat": 40.7481565,
+   "expected_lon": -73.7899381,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:00b50719-f9bd-4dbc-a354-2cac8bce95d3",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "156 East 178th Street New York NY",
+   "expected_name": "156 E 178 ST",
+   "expected_feature_type": "address",
+   "expected_lat": 40.8506892,
+   "expected_lon": -73.9063207,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:25b1d5ac-34c6-4f27-9ea3-464f20ddc9e9",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "55 East 190th Street, New York",
+   "expected_name": "55 E 190 ST",
+   "expected_feature_type": "address",
+   "expected_lat": 40.8633193,
+   "expected_lon": -73.8988925,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:7527949b-fae9-4beb-ad9b-0f7e6afb61cf",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "22223 100th Road New York NY",
+   "expected_name": "22223 100 RD",
+   "expected_feature_type": "address",
+   "expected_lat": 40.7150328,
+   "expected_lon": -73.7297814,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:afa262f6-12e4-468a-ba58-4940bac43567",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "681 East 189th Street, New York",
+   "expected_name": "681 E 189 ST",
+   "expected_feature_type": "address",
+   "expected_lat": 40.8563251,
+   "expected_lon": -73.8836284,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:word:f65b0eeb-592d-4583-a226-cd4355c1a88a",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "2117 Twenty-Fourth Drive, New York, NY",
+   "expected_name": "2117 24 DR",
+   "expected_feature_type": "address",
+   "expected_lat": 40.775251,
+   "expected_lon": -73.9221108,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:c451923b-f5ce-44e8-b4ee-228d5efa08da",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "9109 164th Avenue, New York",
+   "expected_name": "9109 164 AVE",
+   "expected_feature_type": "address",
+   "expected_lat": 40.6507876,
+   "expected_lon": -73.8393639,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:257656b8-3fee-4a0f-b11c-e30312d899a8",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "8931 145th Street, New York",
+   "expected_name": "8931 145 ST",
+   "expected_feature_type": "address",
+   "expected_lat": 40.7024017,
+   "expected_lon": -73.8099574,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:07300882-a738-421d-bee9-edd316db0feb",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "19011 114th Drive, New York, NY",
+   "expected_name": "19011 114 DR",
+   "expected_feature_type": "address",
+   "expected_lat": 40.696805,
+   "expected_lon": -73.7623748,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:d9643357-335e-42f3-b42f-59f860947910",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "21843 133rd Road New York NY",
+   "expected_name": "21843 133 RD",
+   "expected_feature_type": "address",
+   "expected_lat": 40.6798054,
+   "expected_lon": -73.7492137,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:word:5ac88f83-b5a0-4ea1-b6c3-cd775d228ad6",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "25 East Eighth Street New York NY",
+   "expected_name": "25 E 8 ST",
+   "expected_feature_type": "address",
+   "expected_lat": 40.6498626,
+   "expected_lon": -73.9734845,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:27abd988-32fe-4bf1-941d-7bf11150094a",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "512 West 149th Street, New York",
+   "expected_name": "512 W 149 ST",
+   "expected_feature_type": "address",
+   "expected_lat": 40.8280188,
+   "expected_lon": -73.9466006,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:word:003437c0-b032-4bc1-b95f-af83340039f0",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "370 Sixth Street, New York",
+   "expected_name": "370 6 ST",
+   "expected_feature_type": "address",
+   "expected_lat": 40.6704194,
+   "expected_lon": -73.9838714,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:d2e33616-b8c0-4ab8-9cba-f934a1adae48",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "8569 67th Road, New York",
+   "expected_name": "8569 67 RD",
+   "expected_feature_type": "address",
+   "expected_lat": 40.7175064,
+   "expected_lon": -73.8593918,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:bd9159e6-53d9-4296-98a6-657e780c2fbf",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "203 North 11th Street, New York",
+   "expected_name": "203 N 11 ST",
+   "expected_feature_type": "address",
+   "expected_lat": 40.7189579,
+   "expected_lon": -73.9533959,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:977409af-d9af-4291-901a-623e1e8d56b6",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "1138 44th Road New York NY",
+   "expected_name": "1138 44 RD",
+   "expected_feature_type": "address",
+   "expected_lat": 40.7489093,
+   "expected_lon": -73.9478694,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:7e378cdd-d7f3-435b-895c-00a577812c9c",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "7807 19th Drive, New York",
+   "expected_name": "7807 19 DR",
+   "expected_feature_type": "address",
+   "expected_lat": 40.7723896,
+   "expected_lon": -73.8919265,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:7c0b598d-0c35-46dc-9985-565df1a0b30c",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "12510 107th Avenue New York NY",
+   "expected_name": "12510 107 AVE",
+   "expected_feature_type": "address",
+   "expected_lat": 40.6858006,
+   "expected_lon": -73.8177309,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:159eaa57-b0fb-4e03-a2e7-faf7bb3b7deb",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "2432 West 1st Street New York NY",
+   "expected_name": "2432 W 1 ST",
+   "expected_feature_type": "address",
+   "expected_lat": 40.5895959,
+   "expected_lon": -73.9711171,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:300820e2-6f74-4d64-a529-81e5be1a8c09",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "5 West 32nd Street, New York, NY",
+   "expected_name": "5 W 32 ST",
+   "expected_feature_type": "address",
+   "expected_lat": 40.7475037,
+   "expected_lon": -73.9860743,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:1b044d47-2976-4115-b571-674ea34cd19f",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "11148 132nd Street New York NY",
+   "expected_name": "11148 132 ST",
+   "expected_feature_type": "address",
+   "expected_lat": 40.6822545,
+   "expected_lon": -73.8101872,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:b0bd0f4d-9a8f-457b-b447-7587b0df346d",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "1109 East 72nd Street, New York",
+   "expected_name": "1109 E 72 ST",
+   "expected_feature_type": "address",
+   "expected_lat": 40.6273597,
+   "expected_lon": -73.9163458,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "New York",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:1f1007aa-51a8-4613-9b44-93ae26550e42",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "1351 15th Avenue, San Francisco",
+   "expected_name": "1351 15TH AVE",
+   "expected_feature_type": "address",
+   "expected_lat": 37.7627705,
+   "expected_lon": -122.4730636,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "San Francisco",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:744c78f4-675e-40e6-92bd-7f80353f0a98",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "2833 39th Avenue San Francisco CA",
+   "expected_name": "2833 39TH AVE",
+   "expected_feature_type": "address",
+   "expected_lat": 37.7341786,
+   "expected_lon": -122.4968101,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "San Francisco",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:b60b68fb-d4d4-4738-8209-649354dd0f89",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "2290 Fifteenth Street, San Francisco",
+   "expected_name": "2290 15TH ST",
+   "expected_feature_type": "address",
+   "expected_lat": 37.7659547,
+   "expected_lon": -122.4352274,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "San Francisco",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:3218a68f-d7a5-45f1-aa9f-b32eef1bf791",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "1515 12th Avenue San Francisco CA",
+   "expected_name": "1515 12TH AVE",
+   "expected_feature_type": "address",
+   "expected_lat": 37.7598065,
+   "expected_lon": -122.4695664,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "San Francisco",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:4ef018ce-6d95-4635-85b5-a7fb60676045",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "1471 Forty-Seventh Avenue San Francisco CA",
+   "expected_name": "1471 47TH AVE",
+   "expected_feature_type": "address",
+   "expected_lat": 37.7590533,
+   "expected_lon": -122.507234,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "San Francisco",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:a34cf6e3-23eb-4d4d-bbb0-6f7991e6606f",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "1658 38th Avenue, San Francisco",
+   "expected_name": "1658 38TH AVE",
+   "expected_feature_type": "address",
+   "expected_lat": 37.7559862,
+   "expected_lon": -122.4966896,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "San Francisco",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:25d930fd-a03d-41ec-8c93-bdd10d026c15",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "2426 Forty-First Avenue San Francisco CA",
+   "expected_name": "2426 41ST AVE",
+   "expected_feature_type": "address",
+   "expected_lat": 37.7414673,
+   "expected_lon": -122.4988952,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "San Francisco",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:760af729-ea5c-45e9-a214-48cfe015e3e9",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "1334 Forty-Third Avenue San Francisco CA",
+   "expected_name": "1334 43RD AVE",
+   "expected_feature_type": "address",
+   "expected_lat": 37.7617534,
+   "expected_lon": -122.5024673,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "San Francisco",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:f3d5eb6f-f93d-445d-b1e1-05ebe1a44299",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "221 Twenty-Seventh Street, San Francisco, CA",
+   "expected_name": "221 27TH ST",
+   "expected_feature_type": "address",
+   "expected_lat": 37.7467376,
+   "expected_lon": -122.4255783,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "San Francisco",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:05717011-871a-49f1-8355-189459401e88",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "260 12th Street, San Francisco",
+   "expected_name": "260 12TH ST",
+   "expected_feature_type": "address",
+   "expected_lat": 37.7708191,
+   "expected_lon": -122.4156092,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "San Francisco",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:f7c58ac9-0364-4dca-b461-4c81bf6ae23b",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "1810 23rd Street San Francisco CA",
+   "expected_name": "1810 23RD ST",
+   "expected_feature_type": "address",
+   "expected_lat": 37.7549973,
+   "expected_lon": -122.3981004,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "San Francisco",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:e2633d32-1062-43d5-985a-3dc3d9345099",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "1751 Forty-Eighth Avenue, San Francisco",
+   "expected_name": "1751 48TH AVE",
+   "expected_feature_type": "address",
+   "expected_lat": 37.7537564,
+   "expected_lon": -122.5079075,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "San Francisco",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:a938b838-67e6-41de-b42f-9b482f59ee8b",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "2186 34th Avenue San Francisco CA",
+   "expected_name": "2186 34TH AVE",
+   "expected_feature_type": "address",
+   "expected_lat": 37.7463662,
+   "expected_lon": -122.4917818,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "San Francisco",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:f7e7615f-16f1-498c-82e1-e7366a4d5959",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "546 3rd Avenue, San Francisco",
+   "expected_name": "546 03RD AVE",
+   "expected_feature_type": "address",
+   "expected_lat": 37.7783618,
+   "expected_lon": -122.4605381,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "San Francisco",
+    "stored": "padded"
+   }
+  },
+  {
+   "id": "numbered:ending:a5d888a9-e854-4afe-a829-27f340a79995",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "2338 31st Avenue San Francisco CA",
+   "expected_name": "2338 31ST AVE",
+   "expected_feature_type": "address",
+   "expected_lat": 37.7436028,
+   "expected_lon": -122.4882963,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "San Francisco",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:55b025ab-e37f-4cb6-9911-2f0f2e378ef0",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "4216 25th Street, San Francisco, CA",
+   "expected_name": "4216 25TH ST",
+   "expected_feature_type": "address",
+   "expected_lat": 37.7499109,
+   "expected_lon": -122.4344209,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "San Francisco",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:25cc77cf-ad18-4ee8-9a99-1d2711cd5052",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "249 Ninth Street, San Francisco",
+   "expected_name": "249 09TH ST",
+   "expected_feature_type": "address",
+   "expected_lat": 37.7745088,
+   "expected_lon": -122.4121706,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "San Francisco",
+    "stored": "padded"
+   }
+  },
+  {
+   "id": "numbered:word:690ba409-35fd-4083-95ea-4c33112df946",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "3722 Twenty-First Street San Francisco CA",
+   "expected_name": "3722 21ST ST",
+   "expected_feature_type": "address",
+   "expected_lat": 37.7565664,
+   "expected_lon": -122.4307589,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "San Francisco",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:098de3ad-c365-41b2-848a-b2632f3d7236",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "650 6th Avenue, San Francisco",
+   "expected_name": "650 06TH AVE",
+   "expected_feature_type": "address",
+   "expected_lat": 37.7762814,
+   "expected_lon": -122.4636126,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "San Francisco",
+    "stored": "padded"
+   }
+  },
+  {
+   "id": "numbered:word:797f7a21-656a-4056-9b91-290dd3e24504",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "515 Nineteenth Avenue, San Francisco, CA",
+   "expected_name": "515 19TH AVE",
+   "expected_feature_type": "address",
+   "expected_lat": 37.7780942,
+   "expected_lon": -122.4784021,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "San Francisco",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:1a99c792-a529-481d-ac89-04d8313ccdc5",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "2581 30th Avenue, San Francisco",
+   "expected_name": "2581 30TH AVE",
+   "expected_feature_type": "address",
+   "expected_lat": 37.7391406,
+   "expected_lon": -122.4875691,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "San Francisco",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:7c14da81-ff83-49eb-8a58-3bd9ce7d0b0a",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "2330 45th Avenue, San Francisco",
+   "expected_name": "2330 45TH AVE",
+   "expected_feature_type": "address",
+   "expected_lat": 37.7430788,
+   "expected_lon": -122.5033079,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "San Francisco",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:88f00c18-ad42-4ea2-b90f-f95053fccceb",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "2225 Third Street San Francisco CA",
+   "expected_name": "2225 03RD ST",
+   "expected_feature_type": "address",
+   "expected_lat": 37.7611624,
+   "expected_lon": -122.3884297,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "San Francisco",
+    "stored": "padded"
+   }
+  },
+  {
+   "id": "numbered:ending:af3bbaa1-d7f3-4916-a57e-7bceb566245a",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "2567 33rd Avenue, San Francisco, CA",
+   "expected_name": "2567 33RD AVE",
+   "expected_feature_type": "address",
+   "expected_lat": 37.739273,
+   "expected_lon": -122.4908038,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "San Francisco",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:de94615a-a323-420f-827c-21724e3adb4b",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "3160 16th Street, San Francisco",
+   "expected_name": "3160 16TH ST",
+   "expected_feature_type": "address",
+   "expected_lat": 37.7650619,
+   "expected_lon": -122.4232492,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "San Francisco",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:534de4b0-dfee-48bf-9ab1-d044bd1c6573",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "607 Second Avenue, San Francisco",
+   "expected_name": "607 02ND AVE",
+   "expected_feature_type": "address",
+   "expected_lat": 37.7772152,
+   "expected_lon": -122.4598987,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "San Francisco",
+    "stored": "padded"
+   }
+  },
+  {
+   "id": "numbered:word:a232aff6-34c0-4692-87af-c7cbba6411e2",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "1368 Eighteenth Avenue, San Francisco, CA",
+   "expected_name": "1368 18TH AVE",
+   "expected_feature_type": "address",
+   "expected_lat": 37.7624129,
+   "expected_lon": -122.4756454,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "San Francisco",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:baffc59e-6991-4e34-aeaa-a9eea00b9da4",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "2206 29th Avenue, San Francisco",
+   "expected_name": "2206 29TH AVE",
+   "expected_feature_type": "address",
+   "expected_lat": 37.7461105,
+   "expected_lon": -122.4863649,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "San Francisco",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:4f3066d0-f9f8-4274-9e37-6fa7a6818494",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "2019 19th Street, San Francisco",
+   "expected_name": "2019 19TH ST",
+   "expected_feature_type": "address",
+   "expected_lat": 37.7607921,
+   "expected_lon": -122.4026012,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "San Francisco",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:5dd26b1a-df79-4e66-b7f0-aac3611eae54",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "1224 Eleventh Avenue, San Francisco",
+   "expected_name": "1224 11TH AVE",
+   "expected_feature_type": "address",
+   "expected_lat": 37.7652694,
+   "expected_lon": -122.4682147,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "San Francisco",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:dd979a4d-7224-4422-9489-d3523b1a8cd3",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "18695 NE Twenty-Third Court, Miami",
+   "expected_name": "18695 NE 23RD CT",
+   "expected_feature_type": "address",
+   "expected_lat": 25.9480846,
+   "expected_lon": -80.1546974,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Miami",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:8b9a7026-dfd2-41e8-b78c-9c15085d1954",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "8131 SW 81st Place, Miami, FL",
+   "expected_name": "8131 SW 81ST PL",
+   "expected_feature_type": "address",
+   "expected_lat": 25.6943232,
+   "expected_lon": -80.3256675,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Miami",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:2739ba66-3500-4ddd-8564-054a0be93b07",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "10744 SW Eleventh Street, Miami",
+   "expected_name": "10744 SW 11TH ST",
+   "expected_feature_type": "address",
+   "expected_lat": 25.7573713,
+   "expected_lon": -80.368807,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Miami",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:47f77838-02e7-4283-9399-cad93bdd25d7",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "10921 SW 141st Avenue, Miami, FL",
+   "expected_name": "10921 SW 141ST AVE",
+   "expected_feature_type": "address",
+   "expected_lat": 25.6656215,
+   "expected_lon": -80.4232092,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Miami",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:7126c4bb-901c-47b2-8eb6-7e2d8358f066",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "455 NE 38th Street Miami FL",
+   "expected_name": "455 NE 38TH ST",
+   "expected_feature_type": "address",
+   "expected_lat": 25.8127847,
+   "expected_lon": -80.1877776,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Miami",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:1e63503d-90c1-4445-9d52-e3cc3e6a0adf",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "415 NE 152nd Street, Miami",
+   "expected_name": "415 NE 152ND ST",
+   "expected_feature_type": "address",
+   "expected_lat": 25.914957,
+   "expected_lon": -80.1913568,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Miami",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:5d66f237-bea2-4c03-949d-fcae66a0ca30",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "80 NW Sixty-Ninth Avenue, Miami",
+   "expected_name": "80 NW 69TH AVE",
+   "expected_feature_type": "address",
+   "expected_lat": 25.7716711,
+   "expected_lon": -80.3079103,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Miami",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:28d37bbc-5463-4f67-aee3-a0b0cb6f3fdd",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "100 NW 68th Terrace, Miami",
+   "expected_name": "100 NW 68TH TER",
+   "expected_feature_type": "address",
+   "expected_lat": 25.8375093,
+   "expected_lon": -80.1984981,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Miami",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:fcac40cb-1919-41c8-a830-912c59dc331a",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "15811 SW 54th Terrace, Miami, FL",
+   "expected_name": "15811 SW 54TH TER",
+   "expected_feature_type": "address",
+   "expected_lat": 25.7150693,
+   "expected_lon": -80.4493631,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Miami",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:5babc532-5612-467b-8680-81e296356345",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "4601 NW 77th Avenue, Miami, FL",
+   "expected_name": "4601 NW 77TH AVE",
+   "expected_feature_type": "address",
+   "expected_lat": 25.8159629,
+   "expected_lon": -80.3205094,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Miami",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:29026f21-7db0-47c7-9f7e-ff5f0e6daf8a",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "6950 NW Thirty-Seventh Court Miami FL",
+   "expected_name": "6950 NW 37TH CT",
+   "expected_feature_type": "address",
+   "expected_lat": 25.8364346,
+   "expected_lon": -80.2584818,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Miami",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:16c4cfeb-49a1-4cfe-89be-5bfab05a0b32",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "50 SW 67th Court, Miami, FL",
+   "expected_name": "50 SW 67TH CT",
+   "expected_feature_type": "address",
+   "expected_lat": 25.7695274,
+   "expected_lon": -80.3054451,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Miami",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:862f621c-2a13-4d32-a622-e463b6a9aa5a",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "1801 NW 117th Avenue, Miami, FL",
+   "expected_name": "1801 NW 117TH AVE",
+   "expected_feature_type": "address",
+   "expected_lat": 25.7917384,
+   "expected_lon": -80.3838599,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Miami",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:31f9ed37-5382-4b34-8c64-3568efe39542",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "1111 SW Twelfth Court, Miami, FL",
+   "expected_name": "1111 SW 12TH CT",
+   "expected_feature_type": "address",
+   "expected_lat": 25.762929,
+   "expected_lon": -80.2150388,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Miami",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:9f2d435f-f4d8-4d50-bf77-6e94596f3e23",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "31 NW Seventy-Sixth Avenue, Miami, FL",
+   "expected_name": "31 NW 76TH AVE",
+   "expected_feature_type": "address",
+   "expected_lat": 25.7705551,
+   "expected_lon": -80.3180087,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Miami",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:3e9776d5-c053-4ca9-8a1b-93a3681a32fd",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "6828 NW 18th Avenue, Miami",
+   "expected_name": "6828 NW 18TH AVE",
+   "expected_feature_type": "address",
+   "expected_lat": 25.8363736,
+   "expected_lon": -80.2273206,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Miami",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:e9c7fb56-0ad5-4d9b-b491-efd0ccf2e147",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "3755 NW Thirteenth Street Miami FL",
+   "expected_name": "3755 NW 13TH ST",
+   "expected_feature_type": "address",
+   "expected_lat": 25.7854231,
+   "expected_lon": -80.2575079,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Miami",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:f6890a21-30cc-4e42-94a1-001339c6b974",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "1105 SW 102nd Place, Miami",
+   "expected_name": "1105 SW 102ND PL",
+   "expected_feature_type": "address",
+   "expected_lat": 25.75927,
+   "expected_lon": -80.3616685,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Miami",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:1e103373-2c68-4270-9e82-3cb4e80b4026",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "283 NW 44th Avenue, Miami",
+   "expected_name": "283 NW 44TH AVE",
+   "expected_feature_type": "address",
+   "expected_lat": 25.7745019,
+   "expected_lon": -80.2680143,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Miami",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:6eb03f35-cfd2-4be3-ab7b-21a3130e6409",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "15566 SW Tenth Lane, Miami, FL",
+   "expected_name": "15566 SW 10TH LN",
+   "expected_feature_type": "address",
+   "expected_lat": 25.7560981,
+   "expected_lon": -80.4476172,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Miami",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:6e0e7399-9d20-49e1-b640-89da0d65fdd8",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "10001 SW Forty-Fifth Street, Miami",
+   "expected_name": "10001 SW 45TH ST",
+   "expected_feature_type": "address",
+   "expected_lat": 25.7261935,
+   "expected_lon": -80.3572167,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Miami",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:2c5d113f-0038-47bd-9c74-2e8ccae3cc80",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "13925 SW 154th Street, Miami, FL",
+   "expected_name": "13925 SW 154TH ST",
+   "expected_feature_type": "address",
+   "expected_lat": 25.6244551,
+   "expected_lon": -80.4192752,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Miami",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:634dc7a6-989f-4f15-8737-84157047c24f",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "5045 SW 148th Place, Miami, FL",
+   "expected_name": "5045 SW 148TH PL",
+   "expected_feature_type": "address",
+   "expected_lat": 25.7184063,
+   "expected_lon": -80.4360588,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Miami",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:b4f8d96a-c3bd-4fdd-9ba3-1a86c5db5fa8",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "15225 SW 31st Lane, Miami, FL",
+   "expected_name": "15225 SW 31ST LN",
+   "expected_feature_type": "address",
+   "expected_lat": 25.7377865,
+   "expected_lon": -80.4406589,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Miami",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:1d5e2864-862c-46d2-9981-2965eb350e95",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "13371 SW Sixty-Seventh Street, Miami",
+   "expected_name": "13371 SW 67TH ST",
+   "expected_feature_type": "address",
+   "expected_lat": 25.7044017,
+   "expected_lon": -80.4093839,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Miami",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:eac8413f-6fa2-4cf9-9b17-5d49fa513847",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "16009 South 18th Drive, Phoenix",
+   "expected_name": "16009 South 18th Drive",
+   "expected_feature_type": "address",
+   "expected_lat": 33.3013839,
+   "expected_lon": -112.0986225,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Phoenix",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:76c6f877-e262-48e8-a165-7d59fa751d2c",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "3614 North 79th Drive, Phoenix",
+   "expected_name": "3614 North 79th Drive",
+   "expected_feature_type": "address",
+   "expected_lat": 33.4896588,
+   "expected_lon": -112.2319087,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Phoenix",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:c1648c12-68dd-40c0-875b-330db6c7fb52",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "8232 South Sixth Lane, Phoenix",
+   "expected_name": "8232 South 6th Lane",
+   "expected_feature_type": "address",
+   "expected_lat": 33.3709624,
+   "expected_lon": -112.0830528,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Phoenix",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:31692279-fe55-4574-be9d-93604089b741",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "6221 South 34th Drive, Phoenix",
+   "expected_name": "6221 South 34th Drive",
+   "expected_feature_type": "address",
+   "expected_lat": 33.3898744,
+   "expected_lon": -112.1313645,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Phoenix",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:271a9944-e063-47e2-9828-86ee0dbb7122",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "2003 North 87th Drive, Phoenix",
+   "expected_name": "2003 North 87th Drive",
+   "expected_feature_type": "address",
+   "expected_lat": 33.4688291,
+   "expected_lon": -112.248079,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Phoenix",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:11f69762-1633-42c3-a35a-02d1af346554",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "8118 South Forty-Fourth Drive, Phoenix",
+   "expected_name": "8118 South 44th Drive",
+   "expected_feature_type": "address",
+   "expected_lat": 33.3723251,
+   "expected_lon": -112.1546992,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Phoenix",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:c002a75d-a349-446b-8227-41616dc5fd7d",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "27626 North 45th Way, Phoenix",
+   "expected_name": "27626 North 45th Way",
+   "expected_feature_type": "address",
+   "expected_lat": 33.736486,
+   "expected_lon": -111.9818332,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Phoenix",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:b697e213-015e-4bfb-83cf-07b3c77535f8",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "2012 North Seventy-Second Lane, Phoenix",
+   "expected_name": "2012 North 72nd Lane",
+   "expected_feature_type": "address",
+   "expected_lat": 33.4695693,
+   "expected_lon": -112.215668,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Phoenix",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:34ea1a17-2a31-403e-abfd-945029cbf463",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "6507 South 49th Drive, Phoenix",
+   "expected_name": "6507 South 49th Drive",
+   "expected_feature_type": "address",
+   "expected_lat": 33.3873714,
+   "expected_lon": -112.1640556,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Phoenix",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:4908bf8c-85fb-4120-9441-fbb29407b1d0",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "33905 North Fourth Drive, Phoenix, AZ",
+   "expected_name": "33905 North 4th Drive",
+   "expected_feature_type": "address",
+   "expected_lat": 33.7923275,
+   "expected_lon": -112.0796754,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Phoenix",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:ef8d5a46-c439-4cda-bff6-a8ac64da8ffd",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "17258 North Forty-Fifth Street Phoenix AZ",
+   "expected_name": "17258 North 45th Street",
+   "expected_feature_type": "address",
+   "expected_lat": 33.6443076,
+   "expected_lon": -111.9837225,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Phoenix",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:2e99d1f9-6b39-44d6-9277-8ca00641f7b2",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "5426 South 7th Street, Phoenix, AZ",
+   "expected_name": "5426 South 7th Street",
+   "expected_feature_type": "address",
+   "expected_lat": 33.3967966,
+   "expected_lon": -112.064981,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Phoenix",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:52392795-0399-4580-ac1e-490ae77f8012",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "6217 South Eighth Place Phoenix AZ",
+   "expected_name": "6217 South 8th Place",
+   "expected_feature_type": "address",
+   "expected_lat": 33.3897682,
+   "expected_lon": -112.0606574,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Phoenix",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:d82e1fa5-ee99-4ca6-b910-86bcaab513d0",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "8114 South Forty-Fifth Avenue Phoenix AZ",
+   "expected_name": "8114 South 45th Avenue",
+   "expected_feature_type": "address",
+   "expected_lat": 33.3723628,
+   "expected_lon": -112.1565806,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Phoenix",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:d586abf5-11d0-4129-bf8d-c1777c01b1e4",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "19032 North Twentieth Drive, Phoenix",
+   "expected_name": "19032 North 20th Drive",
+   "expected_feature_type": "address",
+   "expected_lat": 33.6591661,
+   "expected_lon": -112.1039769,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Phoenix",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:5c6d5d33-efff-470a-8f43-d50cf5d5bc20",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "6014 South 41st Avenue, Phoenix, AZ",
+   "expected_name": "6014 South 41st Avenue",
+   "expected_feature_type": "address",
+   "expected_lat": 33.3913815,
+   "expected_lon": -112.1472651,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Phoenix",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:6d2c3bfd-408f-49af-8396-83aa74140a72",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "1530 North 17th Drive, Phoenix, AZ",
+   "expected_name": "1530 North 17th Drive",
+   "expected_feature_type": "address",
+   "expected_lat": 33.4656802,
+   "expected_lon": -112.0969844,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Phoenix",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:3504782e-19db-475f-885f-046482885689",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "8841 North Second Way, Phoenix",
+   "expected_name": "8841 North 2nd Way",
+   "expected_feature_type": "address",
+   "expected_lat": 33.5656723,
+   "expected_lon": -112.0704057,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Phoenix",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:5abffbe6-e44c-455b-a45a-425ea47f23a6",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "3722 South 76th Drive Phoenix AZ",
+   "expected_name": "3722 South 76th Drive",
+   "expected_feature_type": "address",
+   "expected_lat": 33.4141564,
+   "expected_lon": -112.2244567,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Phoenix",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:4a477ee6-336e-4bd2-b74b-993e9bbfaa6d",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "16659 South 24th Place Phoenix AZ",
+   "expected_name": "16659 South 24th Place",
+   "expected_feature_type": "address",
+   "expected_lat": 33.2949346,
+   "expected_lon": -112.0310503,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Phoenix",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:2d642879-6285-4337-b018-5f2f27482e4e",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "2351 42nd Avenue East, Seattle",
+   "expected_name": "2351 42ND Avenue East",
+   "expected_feature_type": "address",
+   "expected_lat": 47.6404429,
+   "expected_lon": -122.2787417,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Seattle",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:2b57952d-79b6-489d-a581-bed7b8b5f87c",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "1409 11th Avenue Seattle WA",
+   "expected_name": "1409 11TH Avenue",
+   "expected_feature_type": "address",
+   "expected_lat": 47.6133151,
+   "expected_lon": -122.3184825,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Seattle",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:71bd7aae-7f49-4492-9382-fb51b4498f4f",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "2307 Twenty-Eighth Avenue West Seattle WA",
+   "expected_name": "2307 28TH Avenue West",
+   "expected_feature_type": "address",
+   "expected_lat": 47.6391065,
+   "expected_lon": -122.3933011,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Seattle",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:c167fd90-a4f2-47be-bc9d-d984a9b4d092",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "1066 NE 106th Street, Seattle, WA",
+   "expected_name": "1066 Northeast 106TH Street",
+   "expected_feature_type": "address",
+   "expected_lat": 47.7061602,
+   "expected_lon": -122.3160164,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Seattle",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:ff779b2b-5a78-4883-8f76-f47319878272",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "1041 NE Ninety-Sixth Street, Seattle",
+   "expected_name": "1041 Northeast 96TH Street",
+   "expected_feature_type": "address",
+   "expected_lat": 47.6983404,
+   "expected_lon": -122.3158954,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Seattle",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:1b235863-1166-4348-b54a-d83bc1e5c5bf",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "4155 Twelfth Avenue South Seattle WA",
+   "expected_name": "4155 12TH Avenue South",
+   "expected_feature_type": "address",
+   "expected_lat": 47.5656162,
+   "expected_lon": -122.3175936,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Seattle",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:1d46807e-6f35-41fc-b874-a7a697fa5bee",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "216 North 110th Street, Seattle",
+   "expected_name": "216 North 110TH Street",
+   "expected_feature_type": "address",
+   "expected_lat": 47.7088911,
+   "expected_lon": -122.3559165,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Seattle",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:3b9bf342-1a86-4c9e-be08-447d2e02d3f9",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "224 32nd Avenue East, Seattle, WA",
+   "expected_name": "224 32ND Avenue East",
+   "expected_feature_type": "address",
+   "expected_lat": 47.6209476,
+   "expected_lon": -122.2908788,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Seattle",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:8a15ee18-d311-4bec-87dc-60516083d45d",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "5230 39th Avenue NE Seattle WA",
+   "expected_name": "5230 39TH Avenue Northeast",
+   "expected_feature_type": "address",
+   "expected_lat": 47.667826,
+   "expected_lon": -122.2854491,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Seattle",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:ed0311f8-38f0-4d48-bfe6-291020724df5",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "852 NW 75th Street, Seattle",
+   "expected_name": "852 Northwest 75TH Street",
+   "expected_feature_type": "address",
+   "expected_lat": 47.6834255,
+   "expected_lon": -122.3675053,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Seattle",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:33564315-d4fa-452e-8e7a-993110cd8bef",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "12825 Sixtieth Lane South, Seattle",
+   "expected_name": "12825 60TH Lane South",
+   "expected_feature_type": "address",
+   "expected_lat": 47.4880124,
+   "expected_lon": -122.2580281,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Seattle",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:7adc351e-6236-4d59-a015-db321d529063",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "337 NW 112th Street, Seattle",
+   "expected_name": "337 Northwest 112TH Street",
+   "expected_feature_type": "address",
+   "expected_lat": 47.7102347,
+   "expected_lon": -122.3623234,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Seattle",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:3d61585d-b10a-48db-b584-04ef9e2a755d",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "11821 77th Avenue South, Seattle, WA",
+   "expected_name": "11821 77TH Avenue South",
+   "expected_feature_type": "address",
+   "expected_lat": 47.4967157,
+   "expected_lon": -122.2372663,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Seattle",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:03217057-b663-40f5-83ea-ba0db35e15bb",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "216 NW 115th Street Seattle WA",
+   "expected_name": "216 Northwest 115TH Street",
+   "expected_feature_type": "address",
+   "expected_lat": 47.7126082,
+   "expected_lon": -122.3603685,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Seattle",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:7872bf78-1172-418b-a275-6a0fbf60a6e0",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "12100 87th Avenue South Seattle WA",
+   "expected_name": "12100 87TH Avenue South",
+   "expected_feature_type": "address",
+   "expected_lat": 47.4941214,
+   "expected_lon": -122.2227545,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Seattle",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:8be3edaa-3e1f-43f8-9058-db28cc38f712",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "1585 34th Court West, Seattle",
+   "expected_name": "1585 34TH Court West",
+   "expected_feature_type": "address",
+   "expected_lat": 47.6332763,
+   "expected_lon": -122.3994048,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Seattle",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:328c5e8c-2aca-4222-a393-38d1ebb1f765",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "913 North 89th Street, Seattle",
+   "expected_name": "913 North 89TH Street",
+   "expected_feature_type": "address",
+   "expected_lat": 47.6932452,
+   "expected_lon": -122.3466044,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Seattle",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:a8b07cbc-7df9-4c63-bc00-8e6db8780e02",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "145 NW 76th Street, Seattle, WA",
+   "expected_name": "145 Northwest 76TH Street",
+   "expected_feature_type": "address",
+   "expected_lat": 47.6837852,
+   "expected_lon": -122.3599492,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Seattle",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:85566698-37c6-4b32-9c4c-f9d9766542b4",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "7152 30th Avenue SW, Seattle, WA",
+   "expected_name": "7152 30TH Avenue Southwest",
+   "expected_feature_type": "address",
+   "expected_lat": 47.537618,
+   "expected_lon": -122.3709014,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Seattle",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:b295d6a2-6f37-48da-8a21-fee54fdab3e9",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "1104 35th Avenue, Seattle, WA",
+   "expected_name": "1104 35TH Avenue",
+   "expected_feature_type": "address",
+   "expected_lat": 47.6118207,
+   "expected_lon": -122.2880012,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Seattle",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:f4060142-a8dc-4533-ab68-40898e70d69a",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "616 Fourth Place SW, Washington, DC",
+   "expected_name": "616 4TH Place Southwest",
+   "expected_feature_type": "address",
+   "expected_lat": 38.8819111,
+   "expected_lon": -77.0185703,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Washington",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:6d54db19-df36-4f9f-a286-ecb211ace430",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "3103 Twentieth Street SE, Washington",
+   "expected_name": "3103 20TH Street Southeast",
+   "expected_feature_type": "address",
+   "expected_lat": 38.852745,
+   "expected_lon": -76.9765261,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Washington",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:9815c125-3f4a-4f3e-b9c6-68e609a2fae9",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "1025 Fifteenth Street SE, Washington",
+   "expected_name": "1025 15TH Street Southeast",
+   "expected_feature_type": "address",
+   "expected_lat": 38.8777272,
+   "expected_lon": -76.9838602,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Washington",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:b557d144-62a1-45c2-a54d-3b49db6869ca",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "311 Thirty-Fourth Street NE, Washington, DC",
+   "expected_name": "311 34TH Street Northeast",
+   "expected_feature_type": "address",
+   "expected_lat": 38.8939931,
+   "expected_lon": -76.9572525,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Washington",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:31a972e2-23b6-4f0e-8382-e776a1db3d8d",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "4820 Forty-Third Street NW Washington DC",
+   "expected_name": "4820 43RD Street Northwest",
+   "expected_feature_type": "address",
+   "expected_lat": 38.9528693,
+   "expected_lon": -77.0840291,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Washington",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:06c2a33e-074b-4855-9fbb-e6675b927fe5",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "4212 Twentieth Street NE Washington DC",
+   "expected_name": "4212 20TH Street Northeast",
+   "expected_feature_type": "address",
+   "expected_lat": 38.9412689,
+   "expected_lon": -76.9765151,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Washington",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:39228a6e-2805-40e1-a479-d3d3e74f1f43",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "4704 45th Street NW Washington DC",
+   "expected_name": "4704 45TH Street Northwest",
+   "expected_feature_type": "address",
+   "expected_lat": 38.9513441,
+   "expected_lon": -77.0889244,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Washington",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:fb70f15a-4e23-4d17-811d-6e44dc604c94",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "3455 22nd Street SE, Washington",
+   "expected_name": "3455 22ND Street Southeast",
+   "expected_feature_type": "address",
+   "expected_lat": 38.8463597,
+   "expected_lon": -76.973182,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Washington",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:5e1f4661-50da-4e31-9a20-0e477e35f011",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "5360 Forty-Second Place NW, Washington",
+   "expected_name": "5360 42ND Place Northwest",
+   "expected_feature_type": "address",
+   "expected_lat": 38.9608013,
+   "expected_lon": -77.0831103,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Washington",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:557659ac-d3e9-407a-96a6-3072eefd5e41",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "109 57th Place SE Washington DC",
+   "expected_name": "109 57TH Place Southeast",
+   "expected_feature_type": "address",
+   "expected_lat": 38.8877491,
+   "expected_lon": -76.9195231,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Washington",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:3782e08b-de71-424c-82de-6494edfa2a0f",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "7226 15th Place NW, Washington, DC",
+   "expected_name": "7226 15TH Place Northwest",
+   "expected_feature_type": "address",
+   "expected_lat": 38.9772708,
+   "expected_lon": -77.0351034,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Washington",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:1afa10c3-7ef3-473e-98a1-4cacae256328",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "1738 33rd Place SE, Washington, DC",
+   "expected_name": "1738 33RD Place Southeast",
+   "expected_feature_type": "address",
+   "expected_lat": 38.8685596,
+   "expected_lon": -76.9569008,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Washington",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:dc46f15f-014a-43d3-b24d-0b1eb8237779",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "1850 47th Place NW Washington DC",
+   "expected_name": "1850 47TH Place Northwest",
+   "expected_feature_type": "address",
+   "expected_lat": 38.9137614,
+   "expected_lon": -77.0898056,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Washington",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:ca0ed965-7dbf-4ee6-ad0d-16c4fd354397",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "4644 Sixteenth Street SW, Washington",
+   "expected_name": "4644 16TH Street Southwest",
+   "expected_feature_type": "address",
+   "expected_lat": 38.8216598,
+   "expected_lon": -77.0219191,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Washington",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:cb126d3c-e559-4727-bae5-5af5ddbeca4f",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "4611 29th Place NW, Washington",
+   "expected_name": "4611 29TH Place Northwest",
+   "expected_feature_type": "address",
+   "expected_lat": 38.9508806,
+   "expected_lon": -77.0601952,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Washington",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:b9c7d524-cdbe-40ca-9b07-0e04583a40fd",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "920 45th Place NE Washington DC",
+   "expected_name": "920 45TH Place Northeast",
+   "expected_feature_type": "address",
+   "expected_lat": 38.9022632,
+   "expected_lon": -76.9377882,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Washington",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:3624a80c-08dc-4758-8c67-33474e45386f",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "1100 Fourth Street NE, Washington",
+   "expected_name": "1100 4TH Street Northeast",
+   "expected_feature_type": "address",
+   "expected_lat": 38.9038897,
+   "expected_lon": -77.0008273,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Washington",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:df3a5936-3bae-4cd8-9bc3-d99029c2eaf6",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "146 56th Place SE, Washington",
+   "expected_name": "146 56TH Place Southeast",
+   "expected_feature_type": "address",
+   "expected_lat": 38.8868509,
+   "expected_lon": -76.9197311,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Washington",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:4801e7d6-df93-49a8-94a1-c76b7e731af6",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "400 Seventh Street SW Washington DC",
+   "expected_name": "400 7TH Street Southwest",
+   "expected_feature_type": "address",
+   "expected_lat": 38.884089,
+   "expected_lon": -77.0215264,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Washington",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:e8d303e6-a69d-4465-8b7f-48c380db4119",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "3104 24th Street NE, Washington",
+   "expected_name": "3104 24TH Street Northeast",
+   "expected_feature_type": "address",
+   "expected_lat": 38.9295054,
+   "expected_lon": -76.9724263,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Washington",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:1412ee32-41f6-4a53-94d8-f664c5f2f2a6",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "435 West 125th Street Chicago IL",
+   "expected_name": "435 West 125TH Street",
+   "expected_feature_type": "address",
+   "expected_lat": 41.6667652,
+   "expected_lon": -87.6332939,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Chicago",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:e916c8f5-34a6-43e5-b35d-327e86df61be",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "755 East 62nd Street, Chicago",
+   "expected_name": "755 East 62ND Street",
+   "expected_feature_type": "address",
+   "expected_lat": 41.7820497,
+   "expected_lon": -87.6062086,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Chicago",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:80b06eda-4315-45a1-b899-cdd824ff5d4d",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "1428 East 53rd Street, Chicago, IL",
+   "expected_name": "1428 East 53RD Street",
+   "expected_feature_type": "address",
+   "expected_lat": 41.7998732,
+   "expected_lon": -87.590779,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Chicago",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:dad82149-cfd0-4c63-b441-78981a91b2ca",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "1126 West 40th Street, Chicago, IL",
+   "expected_name": "1126 West 40TH Street",
+   "expected_feature_type": "address",
+   "expected_lat": 41.8215947,
+   "expected_lon": -87.6541378,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Chicago",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:30b91052-5aa9-4963-ac31-10d27b15a665",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "2156 East 97th Place, Chicago, IL",
+   "expected_name": "2156 East 97TH Place",
+   "expected_feature_type": "address",
+   "expected_lat": 41.7179606,
+   "expected_lon": -87.5718903,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Chicago",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:cbe82422-9101-42cd-bdfb-291a79afb845",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "931 West 120th Street, Chicago",
+   "expected_name": "931 West 120TH Street",
+   "expected_feature_type": "address",
+   "expected_lat": 41.6765391,
+   "expected_lon": -87.6446316,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Chicago",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:90840234-c3e8-4cf1-8ea6-0ea2f8cd0add",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "2424 West 47th Place, Chicago",
+   "expected_name": "2424 West 47TH Place",
+   "expected_feature_type": "address",
+   "expected_lat": 41.8077059,
+   "expected_lon": -87.6855249,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Chicago",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:7da2c906-5529-4694-9c98-9ba3ac9b101f",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "1255 West 80th Street Chicago IL",
+   "expected_name": "1255 West 80TH Street",
+   "expected_feature_type": "address",
+   "expected_lat": 41.7485064,
+   "expected_lon": -87.6558671,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Chicago",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:eeb21b80-1ed3-48b0-9a0b-6265baade3f7",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "4450 West Twenty-Eighth Street, Chicago",
+   "expected_name": "4450 West 28TH Street",
+   "expected_feature_type": "address",
+   "expected_lat": 41.8406791,
+   "expected_lon": -87.7361858,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Chicago",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:dc7b6f3b-4c13-4cbf-a3d1-c0a8db234a77",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "2910 East 78th Place, Chicago, IL",
+   "expected_name": "2910 East 78TH Place",
+   "expected_feature_type": "address",
+   "expected_lat": 41.7528228,
+   "expected_lon": -87.5526592,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Chicago",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:f59f312e-4a61-43bb-9991-1d82dd10533a",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "1312 West Ninety-Fifth Street, Chicago",
+   "expected_name": "1312 West 95TH Street",
+   "expected_feature_type": "address",
+   "expected_lat": 41.7215521,
+   "expected_lon": -87.6560173,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Chicago",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:afca7261-f096-4010-af26-6b6dc5715c9c",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "1201 West 33rd Street Chicago IL",
+   "expected_name": "1201 West 33RD Street",
+   "expected_feature_type": "address",
+   "expected_lat": 41.8341088,
+   "expected_lon": -87.656105,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Chicago",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:5c46828f-b4d9-40b6-a8fd-890daba746cc",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "1034 West 34th Place, Chicago, IL",
+   "expected_name": "1034 West 34TH Place",
+   "expected_feature_type": "address",
+   "expected_lat": 41.8317763,
+   "expected_lon": -87.6523879,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Chicago",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:e167cafa-05db-47a6-ae8c-9ec18304f231",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "1634 West 33rd Place Chicago IL",
+   "expected_name": "1634 West 33RD Place",
+   "expected_feature_type": "address",
+   "expected_lat": 41.8334374,
+   "expected_lon": -87.6669518,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Chicago",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:d91ec625-fafb-42d1-813a-a54accc37e9d",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "1120 West 99th Street, Chicago",
+   "expected_name": "1120 West 99TH Street",
+   "expected_feature_type": "address",
+   "expected_lat": 41.7142732,
+   "expected_lon": -87.6514582,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Chicago",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:2b715bf3-abac-4cf8-adde-db8dbd91bb45",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "1909 38th Place, Los Angeles, CA",
+   "expected_name": "1909 38Th Place",
+   "expected_feature_type": "address",
+   "expected_lat": 34.0165709,
+   "expected_lon": -118.3165276,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Los Angeles",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:864d8463-5779-4a3f-9588-bf25a5efa8ee",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "6059 North 76th Street, Los Angeles, CA",
+   "expected_name": "6059 North 76Th Street",
+   "expected_feature_type": "address",
+   "expected_lat": 33.9717925,
+   "expected_lon": -118.3917715,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Los Angeles",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:3e997e23-83dc-400b-aa00-1d902d38b0db",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "3515 East 3rd Place, Los Angeles, CA",
+   "expected_name": "3515 East 3Rd Place",
+   "expected_feature_type": "address",
+   "expected_lat": 34.0333259,
+   "expected_lon": -118.1943262,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Los Angeles",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:5484fbcc-912f-4520-87bf-322eed7b0d03",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "507 West 115th Street, Los Angeles, CA",
+   "expected_name": "507 West 115Th Street",
+   "expected_feature_type": "address",
+   "expected_lat": 33.9299084,
+   "expected_lon": -118.2830867,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Los Angeles",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:f027d318-93cd-4cba-b1d6-4689904cdee4",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "2403 West 75th Street, Los Angeles, CA",
+   "expected_name": "2403 West 75Th Street",
+   "expected_feature_type": "address",
+   "expected_lat": 33.9720871,
+   "expected_lon": -118.3201184,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Los Angeles",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:acb3ea09-2004-4f99-92ce-8c72f59405a7",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "7401 85th Street, Los Angeles",
+   "expected_name": "7401 85Th Street",
+   "expected_feature_type": "address",
+   "expected_lat": 33.9607517,
+   "expected_lon": -118.4266314,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Los Angeles",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:3e9ca84a-5019-465a-85e4-ca9f21eaf6f2",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "2002 West Eighty-Fourth Place, Los Angeles",
+   "expected_name": "2002 West 84Th Place",
+   "expected_feature_type": "address",
+   "expected_lat": 33.9615946,
+   "expected_lon": -118.3135756,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Los Angeles",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:29555fc1-c055-4094-9db2-39f931c1ac28",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "6407 West 80th Street, Los Angeles",
+   "expected_name": "6407 West 80Th Street",
+   "expected_feature_type": "address",
+   "expected_lat": 33.9698598,
+   "expected_lon": -118.4001343,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Los Angeles",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:992127a1-22fd-4820-8813-acacfeec3f8a",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "1224 41st Street, Los Angeles",
+   "expected_name": "1224 41St Street",
+   "expected_feature_type": "address",
+   "expected_lat": 34.0091244,
+   "expected_lon": -118.2536012,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Los Angeles",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:6025d4a3-76bb-40d8-bd64-d62349b6d306",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "241 East 93rd Street, Los Angeles",
+   "expected_name": "241 East 93Rd Street",
+   "expected_feature_type": "address",
+   "expected_lat": 33.9520425,
+   "expected_lon": -118.270261,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Los Angeles",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:2c06ecd9-2c46-458a-9900-600d7c941ab4",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "3642 Sixth Avenue, Los Angeles, CA",
+   "expected_name": "3642 6Th Avenue",
+   "expected_feature_type": "address",
+   "expected_lat": 34.0216766,
+   "expected_lon": -118.3232547,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Los Angeles",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:51909844-c60b-40fd-bf0b-d9f74f5a6025",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "248 East 124th Street, Los Angeles, CA",
+   "expected_name": "248 East 124th Street",
+   "expected_feature_type": "address",
+   "expected_lat": 33.9198365,
+   "expected_lon": -118.2703349,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Los Angeles",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:52460c8f-d3ce-4629-bb5f-5ecc691954b9",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "317 West 118th Place Los Angeles CA",
+   "expected_name": "317 West 118Th Place",
+   "expected_feature_type": "address",
+   "expected_lat": 33.9257513,
+   "expected_lon": -118.2789671,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Los Angeles",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:e32f613f-ceb1-4671-bc90-e9338218bfa7",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "174314 West 64th Street Los Angeles CA",
+   "expected_name": "174314 West 64Th Street",
+   "expected_feature_type": "address",
+   "expected_lat": 33.9816833,
+   "expected_lon": -118.3081671,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Los Angeles",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:da9d9262-74cd-4be0-8994-65777d839d0f",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "2402 East 107th Place, Los Angeles, CA",
+   "expected_name": "2402 East 107th Place",
+   "expected_feature_type": "address",
+   "expected_lat": 33.9375957,
+   "expected_lon": -118.2287527,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Los Angeles",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:93bd10fa-2b4a-4542-b5aa-df443fa5167d",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "4315 NE 34th Avenue, Portland, OR",
+   "expected_name": "4315 Northeast 34th Avenue",
+   "expected_feature_type": "address",
+   "expected_lat": 45.5539706,
+   "expected_lon": -122.629983,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Portland",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:f24a76e0-fece-482c-8d98-b9d489140ab7",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "8314 SW 20th Avenue, Portland, OR",
+   "expected_name": "8314 Southwest 20th Avenue",
+   "expected_feature_type": "address",
+   "expected_lat": 45.4645951,
+   "expected_lon": -122.6981464,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Portland",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:bc5b54f8-8a1e-4fb5-834e-154149fa45bd",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "1745 NE 42nd Avenue Portland OR",
+   "expected_name": "1745 Northeast 42nd Avenue",
+   "expected_feature_type": "address",
+   "expected_lat": 45.5357271,
+   "expected_lon": -122.6200835,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Portland",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:2d88277d-a759-4261-ba37-0418a3b2acd9",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "227 NE 194th Avenue Portland OR",
+   "expected_name": "227 Northeast 194th Avenue",
+   "expected_feature_type": "address",
+   "expected_lat": 45.5243671,
+   "expected_lon": -122.4635491,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Portland",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:55aff708-2b1c-4401-8483-60edcc6d5ac5",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "1262 SE 49th Avenue, Portland, OR",
+   "expected_name": "1262 Southeast 49th Avenue",
+   "expected_feature_type": "address",
+   "expected_lat": 45.5137515,
+   "expected_lon": -122.6121781,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Portland",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:c863ff06-1ba8-4031-b085-e3f0eb84b518",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "2202 SE 178th Place, Portland, OR",
+   "expected_name": "2202 Southeast 178th Place",
+   "expected_feature_type": "address",
+   "expected_lat": 45.506606,
+   "expected_lon": -122.4798104,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Portland",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:54dbf36c-e4a1-4c76-a47d-e31e94c6449d",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "3534 SE 147th Court, Portland, OR",
+   "expected_name": "3534 Southeast 147th Court",
+   "expected_feature_type": "address",
+   "expected_lat": 45.4968038,
+   "expected_lon": -122.511584,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Portland",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:851a89cd-bd35-493a-a4d6-cf7229a133be",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "3126 SE 166th Avenue Portland OR",
+   "expected_name": "3126 Southeast 166th Avenue",
+   "expected_feature_type": "address",
+   "expected_lat": 45.4997515,
+   "expected_lon": -122.4914098,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Portland",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:1228c793-4dc9-423a-bf6f-eaa2853e459c",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "5255 NE Forty-Fifth Place, Portland",
+   "expected_name": "5255 Northeast 45th Place",
+   "expected_feature_type": "address",
+   "expected_lat": 45.5608921,
+   "expected_lon": -122.6164555,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Portland",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:5250dfc5-a82d-466c-8f25-b2e8466e8ab7",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "116 SE 153rd Avenue, Portland",
+   "expected_name": "116 Southeast 153rd Avenue",
+   "expected_feature_type": "address",
+   "expected_lat": 45.521491,
+   "expected_lon": -122.5057753,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Portland",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:4065e1a4-9ede-4a69-a565-b186d5b1c250",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "3527 NW 117th Place Portland OR",
+   "expected_name": "3527 Northwest 117th Place",
+   "expected_feature_type": "address",
+   "expected_lat": 45.5451431,
+   "expected_lon": -122.7971469,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Portland",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:e506c6a2-233f-487f-83dc-0b5449019919",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "6418 SE 144th Lane Portland OR",
+   "expected_name": "6418 Southeast 144th Lane",
+   "expected_feature_type": "address",
+   "expected_lat": 45.4764329,
+   "expected_lon": -122.5151265,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Portland",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:1891b9c8-2ae8-4e6e-8508-dfdaca0b8c38",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "6625 SE 131st Place, Portland, OR",
+   "expected_name": "6625 Southeast 131st Place",
+   "expected_feature_type": "address",
+   "expected_lat": 45.4743983,
+   "expected_lon": -122.5281551,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Portland",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:88d42b32-ec2d-47be-b37e-f3e23c74bed6",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "957 NE 110th Avenue, Portland, OR",
+   "expected_name": "957 Northeast 110th Avenue",
+   "expected_feature_type": "address",
+   "expected_lat": 45.5298054,
+   "expected_lon": -122.5496633,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Portland",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:504b2716-1c15-44de-b2ea-dbcea2c077f1",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "2536 NE 61st Avenue, Portland",
+   "expected_name": "2536 Northeast 61st Avenue",
+   "expected_feature_type": "address",
+   "expected_lat": 45.5415366,
+   "expected_lon": -122.600186,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Portland",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:b4a59d36-42b9-4192-85fa-3ec734af715e",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "2809 East Ninety-Seventh Court South, Tulsa",
+   "expected_name": "2809 East 97TH Court South",
+   "expected_feature_type": "address",
+   "expected_lat": 36.0225851,
+   "expected_lon": -95.9482399,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Tulsa",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:31cfa9bc-b45c-46c8-b645-e12579b58586",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "4020 West 45th Place South, Tulsa",
+   "expected_name": "4020 West 45TH Place South",
+   "expected_feature_type": "address",
+   "expected_lat": 36.097386,
+   "expected_lon": -96.037839,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Tulsa",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:1f639b74-6e43-4d4e-bef8-b6c8b16556eb",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "8121 East 32nd Street South Tulsa OK",
+   "expected_name": "8121 East 32ND Street South",
+   "expected_feature_type": "address",
+   "expected_lat": 36.116577,
+   "expected_lon": -95.885417,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Tulsa",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:d7e4fe0d-2c30-4da4-bf68-3ab42f767cb7",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "3318 West 47th Place South Tulsa OK",
+   "expected_name": "3318 West 47TH Place South",
+   "expected_feature_type": "address",
+   "expected_lat": 36.094236,
+   "expected_lon": -96.030395,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Tulsa",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:9767fe3e-b6be-4990-8743-23117e0b027f",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "3015 West Sixty-Eighth Place South Tulsa OK",
+   "expected_name": "3015 West 68TH Place South",
+   "expected_feature_type": "address",
+   "expected_lat": 36.064131,
+   "expected_lon": -96.025364,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Tulsa",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:e7d3375f-253f-45e7-a6cb-f3a9e00b4976",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "434 East Sixty-Fifth Place North, Tulsa",
+   "expected_name": "434 East 65TH Place North",
+   "expected_feature_type": "address",
+   "expected_lat": 36.2481679,
+   "expected_lon": -95.9887115,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Tulsa",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:919a2a83-7a6d-4bce-852e-9eddfc6ce9d7",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "137 West 50th Place North Tulsa OK",
+   "expected_name": "137 West 50TH Place North",
+   "expected_feature_type": "address",
+   "expected_lat": 36.2267767,
+   "expected_lon": -95.9986983,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Tulsa",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:9fc00a08-23fb-4912-91c7-c04774eaf61f",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "8923 East 62nd Street South, Tulsa",
+   "expected_name": "8923 East 62ND Street South",
+   "expected_feature_type": "address",
+   "expected_lat": 36.073921,
+   "expected_lon": -95.876263,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Tulsa",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:ending:821ebacf-163f-482e-be65-28c9b7fa3d01",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "6333 East 85th Court South, Tulsa",
+   "expected_name": "6333 East 85TH Court South",
+   "expected_feature_type": "address",
+   "expected_lat": 36.0388465,
+   "expected_lon": -95.9051276,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Tulsa",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:1389c00c-4b8b-471c-aa5b-1987d5191ebd",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "8084 West Seventeenth Street South, Tulsa",
+   "expected_name": "8084 West 17TH Street South",
+   "expected_feature_type": "address",
+   "expected_lat": 36.1380235,
+   "expected_lon": -96.0831087,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Tulsa",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:d1c19984-6b54-4217-9a7c-e8d476c0e899",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "2900 Twentieth Street South, Saint Cloud",
+   "expected_name": "2900 20 Street SOUTH",
+   "expected_feature_type": "address",
+   "expected_lat": 45.5377065,
+   "expected_lon": -94.1937821,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Saint Cloud",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:word:047a88d2-32e6-4e11-acfe-90fe7e486901",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "491 Fifty-Fifth Avenue SE Saint Cloud MN",
+   "expected_name": "491 55 Avenue SOUTHEAST",
+   "expected_feature_type": "address",
+   "expected_lat": 45.5618901,
+   "expected_lon": -94.0487304,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Saint Cloud",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:fa1f087f-01cc-43f8-b27b-a57a81f61d83",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "2615 15th Street North Saint Cloud MN",
+   "expected_name": "2615 15 Street NORTH",
+   "expected_feature_type": "address",
+   "expected_lat": 45.5767991,
+   "expected_lon": -94.1900583,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Saint Cloud",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:b2687d33-3b67-4486-aae7-82185e5d7821",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "1000 44th Avenue North, Saint Cloud, MN",
+   "expected_name": "1000 44 Avenue NORTH",
+   "expected_feature_type": "address",
+   "expected_lat": 45.568857,
+   "expected_lon": -94.2121659,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Saint Cloud",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:5bf262fe-a512-43e4-988f-a4eb6d3eecd4",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "621 19th Avenue SE, Saint Cloud, MN",
+   "expected_name": "621 19 Avenue SOUTHEAST",
+   "expected_feature_type": "address",
+   "expected_lat": 45.5604754,
+   "expected_lon": -94.12176,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Saint Cloud",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:5534f487-d851-4cac-9c9e-eefa138b12ff",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "1131 32nd Avenue North Saint Cloud MN",
+   "expected_name": "1131 32 Avenue NORTH",
+   "expected_feature_type": "address",
+   "expected_lat": 45.572344,
+   "expected_lon": -94.1969092,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Saint Cloud",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:word:fc3f708d-d8f6-49f5-8e9b-7176ebcf9b82",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "1220 Twenty-Seventh Street SE, Saint Cloud",
+   "expected_name": "1220 27 Street SOUTHEAST",
+   "expected_feature_type": "address",
+   "expected_lat": 45.5301459,
+   "expected_lon": -94.1346335,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Saint Cloud",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:6eabc097-2a5e-4616-863c-ae15d684972f",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "1932 14th Street South, Saint Cloud, MN",
+   "expected_name": "1932 14 Street SOUTH",
+   "expected_feature_type": "address",
+   "expected_lat": 45.544371,
+   "expected_lon": -94.1811433,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Saint Cloud",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:word:97157d70-ff5f-4572-8428-aa5eb0d30b1b",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "1011 Seventeenth Avenue North, Saint Cloud",
+   "expected_name": "1011 17 Avenue NORTH",
+   "expected_feature_type": "address",
+   "expected_lat": 45.5665832,
+   "expected_lon": -94.1769662,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Saint Cloud",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:11779d73-6a6c-415c-9dee-9c1115f127be",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "400 15th Avenue SE Saint Cloud MN",
+   "expected_name": "400 15 Avenue SOUTHEAST",
+   "expected_feature_type": "address",
+   "expected_lat": 45.564336,
+   "expected_lon": -94.1318078,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Saint Cloud",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:3e57e9b5-96be-4155-9c2b-57c988896925",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "3229 136th Street, Toledo",
+   "expected_name": "3229 136 Street",
+   "expected_feature_type": "address",
+   "expected_lat": 41.7232738,
+   "expected_lon": -83.468695,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Toledo",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:c5835476-e305-4dfa-a14d-681f4457b4a5",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "308 2nd Street Toledo OH",
+   "expected_name": "308 2 Street",
+   "expected_feature_type": "address",
+   "expected_lat": 41.6447877,
+   "expected_lon": -83.5261188,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Toledo",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:976b87d8-d81f-4d85-9984-9037f914e2a5",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "3130 126th Street Toledo OH",
+   "expected_name": "3130 126 Street",
+   "expected_feature_type": "address",
+   "expected_lat": 41.7176389,
+   "expected_lon": -83.4708928,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Toledo",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:3d37d73d-2ff7-4248-bd45-975629c16c78",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "3544 147th Street Toledo OH",
+   "expected_name": "3544 147 Street",
+   "expected_feature_type": "address",
+   "expected_lat": 41.730577,
+   "expected_lon": -83.4611552,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Toledo",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:b5939890-6cd0-4b35-bfb1-e00cfbacf4e2",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "2146 North 13th Street, Toledo",
+   "expected_name": "2146 North 13 Street",
+   "expected_feature_type": "address",
+   "expected_lat": 41.6639147,
+   "expected_lon": -83.5409685,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Toledo",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:26fa975e-1993-4286-92f3-844f74262f03",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "3023 116th Street Toledo OH",
+   "expected_name": "3023 116 Street",
+   "expected_feature_type": "address",
+   "expected_lat": 41.7120997,
+   "expected_lon": -83.4742168,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Toledo",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:06a399dc-c5a0-4e4f-af59-dff7763f6d9a",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "2835 117th Street, Toledo, OH",
+   "expected_name": "2835 117 Street",
+   "expected_feature_type": "address",
+   "expected_lat": 41.7129063,
+   "expected_lon": -83.4776803,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Toledo",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:fb8a9bc5-cc17-4e7d-af91-f872450e9161",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "2908 107th Street, Toledo",
+   "expected_name": "2908 107 Street",
+   "expected_feature_type": "address",
+   "expected_lat": 41.7069332,
+   "expected_lon": -83.4763337,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Toledo",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:word:0a9e4700-cfca-4f74-b675-78ea76709aeb",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "698 East Sixth Street South Boston MA",
+   "expected_name": "698 EAST SIXTH STREET",
+   "expected_feature_type": "address",
+   "expected_lat": 42.3333287,
+   "expected_lon": -71.0325806,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "South Boston",
+    "stored": "word"
+   }
+  },
+  {
+   "id": "numbered:ending:f3247d0e-daee-432b-b2e5-dbae0bc2cf61",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "378 West 1st Street, South Boston",
+   "expected_name": "378 WEST FIRST STREET",
+   "expected_feature_type": "address",
+   "expected_lat": 42.3383187,
+   "expected_lon": -71.0445806,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "South Boston",
+    "stored": "word"
+   }
+  },
+  {
+   "id": "numbered:ending:74157f02-d632-4eaf-99d9-0eddfe13336c",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "87 West 7th Street, South Boston, MA",
+   "expected_name": "87 WEST SEVENTH STREET",
+   "expected_feature_type": "address",
+   "expected_lat": 42.3364287,
+   "expected_lon": -71.0543806,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "South Boston",
+    "stored": "word"
+   }
+  },
+  {
+   "id": "numbered:word:edec3664-40a5-4e98-8f87-ab21b5fb18fe",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "170 West Third Street, South Boston",
+   "expected_name": "170 WEST THIRD STREET",
+   "expected_feature_type": "address",
+   "expected_lat": 42.3397687,
+   "expected_lon": -71.0499006,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "South Boston",
+    "stored": "word"
+   }
+  },
+  {
+   "id": "numbered:ending:ad756df2-d857-4b27-8ba2-b7183aa74f06",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "299 West 2nd Street, South Boston",
+   "expected_name": "299 WEST SECOND STREET",
+   "expected_feature_type": "address",
+   "expected_lat": 42.3392587,
+   "expected_lon": -71.0481306,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "South Boston",
+    "stored": "word"
+   }
+  },
+  {
+   "id": "numbered:word:0710fe61-e91b-481c-8a09-e3a53c3096fc",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "6514 North Fifth Street, Fresno, CA",
+   "expected_name": "6514 N FIFTH ST",
+   "expected_feature_type": "address",
+   "expected_lat": 36.8322805,
+   "expected_lon": -119.7656422,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Fresno",
+    "stored": "word"
+   }
+  },
+  {
+   "id": "numbered:ending:e04b2f77-b42c-408c-afa2-dfcba6cbf36c",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "1802 North 7th Street, Fresno",
+   "expected_name": "1802 N 7TH ST",
+   "expected_feature_type": "address",
+   "expected_lat": 36.7670392,
+   "expected_lon": -119.7613687,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Fresno",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:eea37e17-2d55-4fd5-86c3-dc19f8b25458",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "1733 South Fifth Street, Fresno",
+   "expected_name": "1733 S FIFTH ST",
+   "expected_feature_type": "address",
+   "expected_lat": 36.7253819,
+   "expected_lon": -119.765617,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Fresno",
+    "stored": "word"
+   }
+  },
+  {
+   "id": "numbered:ending:eee89f42-da55-4fea-9dcb-d6d1b360f771",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "2475 South 11th Street, Fresno, CA",
+   "expected_name": "2475 S 11TH ST",
+   "expected_feature_type": "address",
+   "expected_lat": 36.7114733,
+   "expected_lon": -119.7556542,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Fresno",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:1cdc9f72-74b5-4a2c-b7a3-dfa167e72fcf",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "26432645 North Second Street, Fresno",
+   "expected_name": "26432645 N SECOND ST",
+   "expected_feature_type": "address",
+   "expected_lat": 36.7747523,
+   "expected_lon": -119.7716757,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Fresno",
+    "stored": "word"
+   }
+  },
+  {
+   "id": "numbered:ending:f1b98326-7602-4577-b015-7a421335d064",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "2743 North 8th Street, Fresno, CA",
+   "expected_name": "2743 N EIGHTH ST",
+   "expected_feature_type": "address",
+   "expected_lat": 36.775777,
+   "expected_lon": -119.7622071,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Fresno",
+    "stored": "word"
+   }
+  },
+  {
+   "id": "numbered:ending:d7b530a1-3f40-40a2-b0a4-52cefd1b633d",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "8363 North 4th Street Fresno CA",
+   "expected_name": "8363 N FOURTH ST",
+   "expected_feature_type": "address",
+   "expected_lat": 36.8574715,
+   "expected_lon": -119.7700806,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Fresno",
+    "stored": "word"
+   }
+  },
+  {
+   "id": "numbered:word:da5d8960-0b1b-4e05-adb8-2977d1d2c722",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "1604 North Ninth Street, Fresno, CA",
+   "expected_name": "1604 N 9TH ST",
+   "expected_feature_type": "address",
+   "expected_lat": 36.7654057,
+   "expected_lon": -119.7587507,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Fresno",
+    "stored": "ending"
+   }
+  },
+  {
+   "id": "numbered:word:6e3be36e-4f9d-498f-900c-70f25a27e0b1",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "523 South First Street Fresno CA",
+   "expected_name": "523 S FIRST ST",
+   "expected_feature_type": "address",
+   "expected_lat": 36.7378436,
+   "expected_lon": -119.7723284,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Fresno",
+    "stored": "word"
+   }
+  },
+  {
+   "id": "numbered:ending:35f6d0ea-13af-4bb9-a312-012830247ba5",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "1639 South 3rd Street, Fresno, CA",
+   "expected_name": "1639 S THIRD ST",
+   "expected_feature_type": "address",
+   "expected_lat": 36.7263658,
+   "expected_lon": -119.769026,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Fresno",
+    "stored": "word"
+   }
+  },
+  {
+   "id": "numbered:word:5117664a-8e97-406f-a71c-7a40d27a0d15",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "714 West Fourteenth Street, Winston-Salem, NC",
+   "expected_name": "714 West FOURTEENTH Street",
+   "expected_feature_type": "address",
+   "expected_lat": 36.1116014,
+   "expected_lon": -80.2518074,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Winston-Salem",
+    "stored": "word"
+   }
+  },
+  {
+   "id": "numbered:ending:ce675023-9b5b-42f6-b7d6-e76c9a3d3b79",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "1139 East 22nd Street, Winston-Salem, NC",
+   "expected_name": "1139 East TWENTY-SECOND Street",
+   "expected_feature_type": "address",
+   "expected_lat": 36.1191762,
+   "expected_lon": -80.2305864,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Winston-Salem",
+    "stored": "word"
+   }
+  },
+  {
+   "id": "numbered:ending:d226591d-332c-4121-be5a-4e1c139c45d3",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "1236 East 23rd Street, Winston-Salem, NC",
+   "expected_name": "1236 East TWENTY-THIRD Street",
+   "expected_feature_type": "address",
+   "expected_lat": 36.1198854,
+   "expected_lon": -80.2287407,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Winston-Salem",
+    "stored": "word"
+   }
+  },
+  {
+   "id": "numbered:word:dcbdb9e1-4e49-4b33-8044-c77a82ee4c85",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "820 West Eighth Street, Winston-Salem",
+   "expected_name": "820 West EIGHTH Street",
+   "expected_feature_type": "address",
+   "expected_lat": 36.1033622,
+   "expected_lon": -80.255994,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Winston-Salem",
+    "stored": "word"
+   }
+  },
+  {
+   "id": "numbered:ending:4eedbfb9-505c-490b-a690-fa599a732054",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "436 West 26th Street Winston-Salem NC",
+   "expected_name": "436 West TWENTY-SIXTH Street",
+   "expected_feature_type": "address",
+   "expected_lat": 36.1224715,
+   "expected_lon": -80.2551103,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Winston-Salem",
+    "stored": "word"
+   }
+  },
+  {
+   "id": "numbered:ending:faa6d391-4030-4a8f-b209-e4364d0f6f87",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "516 East 28th Street Winston-Salem NC",
+   "expected_name": "516 East TWENTY-EIGHTH Street",
+   "expected_feature_type": "address",
+   "expected_lat": 36.124699,
+   "expected_lon": -80.2385121,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Winston-Salem",
+    "stored": "word"
+   }
+  },
+  {
+   "id": "numbered:ending:1858fc50-d706-49cf-87e9-c8f57c2ccaad",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "1321 East 4th Street, Winston-Salem, NC",
+   "expected_name": "1321 East FOURTH Street",
+   "expected_feature_type": "address",
+   "expected_lat": 36.0996297,
+   "expected_lon": -80.2293423,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Winston-Salem",
+    "stored": "word"
+   }
+  },
+  {
+   "id": "numbered:ending:b47b0613-981a-450d-b7ed-b703f3778d82",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "802 West 7th Street, Winston-Salem, NC",
+   "expected_name": "802 West SEVENTH Street",
+   "expected_feature_type": "address",
+   "expected_lat": 36.1026322,
+   "expected_lon": -80.2549768,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Winston-Salem",
+    "stored": "word"
+   }
+  },
+  {
+   "id": "numbered:word:170bd602-6e9c-427a-9423-d0d45b2c5f61",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "1816 East First Street, Winston-Salem",
+   "expected_name": "1816 East FIRST Street",
+   "expected_feature_type": "address",
+   "expected_lat": 36.0954563,
+   "expected_lon": -80.2225663,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Winston-Salem",
+    "stored": "word"
+   }
+  },
+  {
+   "id": "numbered:ending:27e38390-6b81-4ba5-86e6-5a10bcbb28f5",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "1112 East 29th Street, Winston-Salem",
+   "expected_name": "1112 East TWENTY-NINTH Street",
+   "expected_feature_type": "address",
+   "expected_lat": 36.1262711,
+   "expected_lon": -80.2310851,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "US",
+    "town": "Winston-Salem",
+    "stored": "word"
+   }
+  },
+  {
+   "id": "numbered:ending:af0ddcf0-4ff3-457f-a7b5-fee9e2ce55d7",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "11700 29th Street SE, Calgary",
+   "expected_name": "11700 29 ST SE",
+   "expected_feature_type": "address",
+   "expected_lat": 50.9491825,
+   "expected_lon": -113.9967894,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "CA",
+    "town": "Calgary",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:e033a35b-7052-4f64-b19e-cac8746dc02f",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "13123 6th Street SW Calgary AB",
+   "expected_name": "13123 6 ST SW",
+   "expected_feature_type": "address",
+   "expected_lat": 50.9348848,
+   "expected_lon": -114.0761437,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "CA",
+    "town": "Calgary",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:word:f6584c61-c02e-4145-a145-d06830030e44",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "3830 First Street SW, Calgary",
+   "expected_name": "3830 1 ST SW",
+   "expected_feature_type": "address",
+   "expected_lat": 51.0206445,
+   "expected_lon": -114.0654916,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "CA",
+    "town": "Calgary",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:b76ac6ca-7207-4bc9-9b4a-39b4277af701",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "11885 163rd Avenue SE Calgary AB",
+   "expected_name": "11885 163 AVE SE",
+   "expected_feature_type": "address",
+   "expected_lat": 50.9052827,
+   "expected_lon": -113.8626869,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "CA",
+    "town": "Calgary",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:65f3ba8d-0206-4520-8751-0f2f1fbc99be",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "525 30th Street NW Calgary AB",
+   "expected_name": "525 30 ST NW",
+   "expected_feature_type": "address",
+   "expected_lat": 51.0568135,
+   "expected_lon": -114.1310977,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "CA",
+    "town": "Calgary",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:21388c3a-e8fe-4993-a0f8-ad6a3f752339",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "2416 51st Street NE Calgary AB",
+   "expected_name": "2416 51 ST NE",
+   "expected_feature_type": "address",
+   "expected_lat": 51.0749042,
+   "expected_lon": -113.9599335,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "CA",
+    "town": "Calgary",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:word:7e9213e3-2d9d-429d-988d-cdc5ce36f38c",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "1105 Eighth Street SE, Calgary",
+   "expected_name": "1105 8 ST SE",
+   "expected_feature_type": "address",
+   "expected_lat": 51.0398246,
+   "expected_lon": -114.0418752,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "CA",
+    "town": "Calgary",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:bbb72a2e-8d73-4b08-a59f-5e62f14f6e38",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "1540 49th Street SE, Calgary",
+   "expected_name": "1540 49 ST SE",
+   "expected_feature_type": "address",
+   "expected_lat": 51.0395709,
+   "expected_lon": -113.9626669,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "CA",
+    "town": "Calgary",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:word:4ae836cf-91a0-4d74-bd4d-08ceb1e4096a",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "2728 Seventeenth Street NW, Calgary",
+   "expected_name": "2728 17 ST NW",
+   "expected_feature_type": "address",
+   "expected_lat": 51.0765139,
+   "expected_lon": -114.1019536,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "CA",
+    "town": "Calgary",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:word:e397e6b7-8f0c-4513-8fa8-c25a2f4743ff",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "319 Forty-Eighth Avenue NE, Calgary, AB",
+   "expected_name": "319 48 AVE NE",
+   "expected_feature_type": "address",
+   "expected_lat": 51.0956246,
+   "expected_lon": -114.0569167,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "CA",
+    "town": "Calgary",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:word:74a148ae-3263-4fda-9023-2ca1a5b9edbb",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "913 Fourteenth Street SE Calgary AB",
+   "expected_name": "913 14 ST SE",
+   "expected_feature_type": "address",
+   "expected_lat": 51.0387444,
+   "expected_lon": -114.0295967,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "CA",
+    "town": "Calgary",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:word:cec8f917-e9ce-4c38-ba9d-24598df27ddc",
+   "kind": "place",
+   "query_style": "written_word",
+   "query": "914 Fifty-Fifth Avenue NE, Calgary",
+   "expected_name": "914 55 AVE NE",
+   "expected_feature_type": "address",
+   "expected_lat": 51.1022898,
+   "expected_lon": -114.0416703,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "CA",
+    "town": "Calgary",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:d4aec2ee-14e3-41d3-94d5-55a3e03d72b1",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "1336 154th Avenue SW, Calgary, AB",
+   "expected_name": "1336 154 AVE SW",
+   "expected_feature_type": "address",
+   "expected_lat": 50.9154689,
+   "expected_lon": -114.093713,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "CA",
+    "town": "Calgary",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:8c83059a-3f55-468d-8ea3-bf8452d5c10b",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "8415 31st Street SE Calgary AB",
+   "expected_name": "8415 31 ST SE",
+   "expected_feature_type": "address",
+   "expected_lat": 50.9782217,
+   "expected_lon": -113.9916419,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "CA",
+    "town": "Calgary",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:a910ce11-cc45-4fb1-be67-db511938b78f",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "1245 70th Avenue SE Calgary AB",
+   "expected_name": "1245 70 AVE SE",
+   "expected_feature_type": "address",
+   "expected_lat": 50.9910675,
+   "expected_lon": -114.0383209,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "CA",
+    "town": "Calgary",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:8780d716-5334-4488-98d1-efbe727a6f28",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "775 130th Avenue SW, Calgary, AB",
+   "expected_name": "775 130 AVE SW",
+   "expected_feature_type": "address",
+   "expected_lat": 50.936188,
+   "expected_lon": -114.0755046,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "CA",
+    "town": "Calgary",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:ad744c0c-c1a8-40bf-88d1-903d8d9467ca",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "7622 24th Street SE, Calgary",
+   "expected_name": "7622 24 ST SE",
+   "expected_feature_type": "address",
+   "expected_lat": 50.9842071,
+   "expected_lon": -114.0015125,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "CA",
+    "town": "Calgary",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:9725a891-eacb-4fe3-807f-5b4c49289349",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "3503 51st Street SW Calgary AB",
+   "expected_name": "3503 51 ST SW",
+   "expected_feature_type": "address",
+   "expected_lat": 51.0237215,
+   "expected_lon": -114.1611099,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "CA",
+    "town": "Calgary",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:0d12a6e5-37b5-4cd6-bf9f-5aec53e8cf9b",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "8075 22nd Street NE Calgary AB",
+   "expected_name": "8075 22 ST NE",
+   "expected_feature_type": "address",
+   "expected_lat": 51.1255037,
+   "expected_lon": -114.006034,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "CA",
+    "town": "Calgary",
+    "stored": "bare"
+   }
+  },
+  {
+   "id": "numbered:ending:91e9c33b-65a7-4649-a54d-cb66da33f6ff",
+   "kind": "place",
+   "query_style": "written_ending",
+   "query": "3717 41st Street SW Calgary AB",
+   "expected_name": "3717 41 ST SW",
+   "expected_feature_type": "address",
+   "expected_lat": 51.0215773,
+   "expected_lon": -114.1469964,
+   "tolerance_km": 0.2,
+   "strata": {
+    "country": "CA",
+    "town": "Calgary",
+    "stored": "bare"
+   }
+  }
+ ]
+}

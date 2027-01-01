@@ -18,7 +18,7 @@ Work in this order:
 
 1. Anything that breaks production or the monthly v1 release.
 2. Changes that cut maintenance or running cost.
-3. v2 experiment work, on its branch and its own Worker and bucket.
+3. v2 experiment work, on its own Worker and bucket.
 4. Everything else is recorded and deferred.
 
 ## 2. How a v1 release happens
@@ -37,12 +37,12 @@ Version strings (`YYYY-MM-DD.N`) are build dates, not Overture release ids.
 
 ## 3. v2: the paused design and the reopened experiment
 
-**The reopened experiment (2026-12-21).** Branch `v2/local-iteration`, crates
+**The reopened experiment (2026-12-21).** The experimental crates on `main` are
 `geocoder-proto` (index builder and search) and `geocoder-proto-worker` (a
 Worker named `geocoder-v2-proto` reading bucket `geocoder-v2-proto`). It keeps
 every posting in range-readable files instead of a precomputed head, and covers
-places, streets, named buildings, addresses, and divisions in one index. It is
-not on `main` and is not wired to production. Putting v2 routes on the
+places, streets, named buildings, addresses, and divisions in one index. Its release workflow is manual.
+The prototype is served at `geocoder-v2.bradr.dev`. Putting v2 routes on the
 production Worker needs passing tests, good measured latency and quality, and
 clean v1 checks before and after; ask the owner before anything that deletes
 production data, changes a schema or shard v1 reads, changes DNS, or raises

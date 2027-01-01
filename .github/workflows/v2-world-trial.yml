@@ -1,0 +1,210 @@
+# Isolated world sizing run. Each runner builds a disposable index.
+# Direct trials have no upload path. Only a reusable call from the manual
+# release workflow can pass the V2 credentials and request staging.
+name: v2 world index trial
+on:
+  workflow_call:
+    inputs:
+      parts:
+        type: string
+        required: true
+      requested_release:
+        type: string
+        default: ""
+      stage_candidate:
+        type: boolean
+        default: false
+    secrets:
+      V2_PROTO_R2_ACCESS_KEY_ID:
+        required: false
+      V2_PROTO_R2_SECRET_ACCESS_KEY:
+        required: false
+      V2_PROTO_R2_ENDPOINT:
+        required: false
+    outputs:
+      prefix:
+        value: ${{ jobs.index.outputs.prefix }}
+  workflow_dispatch:
+    inputs:
+      parts:
+        description: "integrated, integrated-reverse, integrated-split, audit, context, addresses, addresses-all, combined, all or space-separated parts (base streets divisions places-0 … buildings-7)"
+        default: all
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v2-world-trial-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      release: ${{ steps.pin.outputs.release }}
+      parts: ${{ steps.pin.outputs.parts }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: pin
+        env:
+          PARTS: ${{ inputs.parts }}
+          ASKED: ${{ inputs.requested_release }}
+        shell: bash
+        run: |
+          parts=$(python3 scripts/proto_world_trial.py plan)
+          echo "parts=$parts" >> "$GITHUB_OUTPUT"
+          release=$(python3 scripts/proto_release_check.py --release "$ASKED" --manifest "$RUNNER_TEMP/manifest.json")
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          cat "$RUNNER_TEMP/manifest.json"
+
+  index:
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    outputs:
+      prefix: ${{ steps.upload.outputs.prefix }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.release.outputs.parts) }}
+    env:
+      RELEASE: ${{ needs.release.outputs.release }}
+      PART: ${{ matrix.part }}
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - name: Tools
+        run: |
+          nproc; free -h; df -h /
+          python -m pip install -q duckdb==2.0.1
+          cargo build --manifest-path crates/Cargo.toml --locked --release -p geocoder-proto --bin proto-build -p geocoder-local --bin geocoder-local
+      - name: Measure raw address fields
+        if: matrix.part == 'audit' || matrix.part == 'context'
+        shell: bash
+        run: python -u -m scripts.proto_address_audit "$RUNNER_TEMP/audit" "$PART" 2>&1 | tee "$RUNNER_TEMP/report.log"
+      - name: Forward integration tools
+        if: startsWith(matrix.part, 'integrated')
+        run: |
+          zstd --version
+          python -m pip install -q requests==2.32.5
+          cargo build --manifest-path crates/Cargo.toml --locked --release -p geocoder-proto --bin proto-join --bin proto-names
+      - name: Address tools
+        if: startsWith(matrix.part, 'addresses') || startsWith(matrix.part, 'integrated')
+        run: |
+          python -c 'import duckdb; duckdb.execute("INSTALL spatial; LOAD spatial")'
+          cargo build --manifest-path crates/Cargo.toml --locked --release -p geocoder-proto --bin proto-numbers --bin proto-reverse
+      - name: Fetch all address files
+        if: startsWith(matrix.part, 'addresses') || startsWith(matrix.part, 'integrated')
+        shell: bash
+        run: python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" fetch 2>&1 | tee -a "$RUNNER_TEMP/report.log"
+      - name: Count source rows and calculate nearest addresses
+        if: startsWith(matrix.part, 'addresses')
+        shell: bash
+        run: python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" reference 2>&1 | tee -a "$RUNNER_TEMP/report.log"
+      - name: Stream sorted addresses into house-number blocks
+        if: startsWith(matrix.part, 'addresses') || startsWith(matrix.part, 'integrated')
+        shell: bash
+        run: python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" numbers 2>&1 | tee -a "$RUNNER_TEMP/report.log"
+      - name: Assign divisions to address streets
+        if: startsWith(matrix.part, 'addresses')
+        shell: bash
+        run: python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" stamp 2>&1 | tee -a "$RUNNER_TEMP/report.log"
+      - name: Build address street records and reverse points
+        if: startsWith(matrix.part, 'addresses')
+        shell: bash
+        run: python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" index 2>&1 | tee -a "$RUNNER_TEMP/report.log"
+      - name: Verify the address-only reverse API
+        if: startsWith(matrix.part, 'addresses')
+        shell: bash
+        run: python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" check 2>&1 | tee -a "$RUNNER_TEMP/report.log"
+      - name: Project, index and query
+        if: matrix.part != 'context' && matrix.part != 'audit' && !startsWith(matrix.part, 'integrated') && matrix.part != 'combined' && !startsWith(matrix.part, 'addresses')
+        shell: bash
+        run: |
+          python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" 2>&1 | tee "$RUNNER_TEMP/report.log"
+      - name: World divisions
+        # The regional build gets spatial from its address export. This trial skips it.
+        if: matrix.part == 'combined' || startsWith(matrix.part, 'integrated')
+        shell: bash
+        run: |
+          python -c 'import duckdb; duckdb.execute("INSTALL spatial; LOAD spatial")'
+          python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" divisions 2>&1 | tee -a "$RUNNER_TEMP/report.log"
+      - name: World streets
+        if: matrix.part == 'combined' || startsWith(matrix.part, 'integrated')
+        shell: bash
+        run: python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" streets 2>&1 | tee -a "$RUNNER_TEMP/report.log"
+      - name: Join stamped addresses to roads and postcodes
+        if: startsWith(matrix.part, 'integrated')
+        shell: bash
+        run: python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" join 2>&1 | tee -a "$RUNNER_TEMP/report.log"
+      - name: World base
+        if: matrix.part == 'combined' || startsWith(matrix.part, 'integrated')
+        shell: bash
+        run: python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" base 2>&1 | tee -a "$RUNNER_TEMP/report.log"
+      - name: World buildings
+        if: matrix.part == 'combined' || startsWith(matrix.part, 'integrated')
+        shell: bash
+        run: python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" buildings 2>&1 | tee -a "$RUNNER_TEMP/report.log"
+      - name: World places
+        if: matrix.part == 'combined' || startsWith(matrix.part, 'integrated')
+        shell: bash
+        run: python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" places 2>&1 | tee -a "$RUNNER_TEMP/report.log"
+      - name: World index
+        if: matrix.part == 'combined' || startsWith(matrix.part, 'integrated')
+        shell: bash
+        run: python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" index 2>&1 | tee -a "$RUNNER_TEMP/report.log"
+      - name: Check the integrated index
+        if: startsWith(matrix.part, 'integrated')
+        shell: bash
+        run: python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" check 2>&1 | tee -a "$RUNNER_TEMP/report.log"
+      - name: Inventory and verify the complete index
+        if: matrix.part == 'integrated-split'
+        shell: bash
+        run: python -u scripts/proto_world_trial.py "$RELEASE" "$PART" "$RUNNER_TEMP/world" seal 2>&1 | tee -a "$RUNNER_TEMP/report.log"
+      - name: Stage a new immutable V2 candidate
+        id: upload
+        if: github.event_name == 'workflow_dispatch' && inputs.stage_candidate && matrix.part == 'integrated-split'
+        shell: bash
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.V2_PROTO_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.V2_PROTO_R2_SECRET_ACCESS_KEY }}
+          AWS_ENDPOINT_URL: ${{ secrets.V2_PROTO_R2_ENDPOINT }}
+        run: |
+          python -m pip install -q boto3==1.40.72
+          prefix="candidates/$RELEASE.$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT/"
+          python -m scripts.proto_publish stage --prefix "$prefix" --index "$RUNNER_TEMP/world/index" \
+            --manifest "$RUNNER_TEMP/world/index-manifest.json"
+          echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
+      - if: always()
+        name: Resource summary
+        run: |
+          grep -E '^(START|STAGE|COVERAGE|PRESSURE|CHECK|FILE|SUGGEST|FETCH|READS_100_PLUS) ' "$RUNNER_TEMP/report.log" > "$RUNNER_TEMP/stages.log" || true
+          {
+            echo "### $PART, release $RELEASE at $GITHUB_SHA"
+            echo '~~~'
+            grep -E 'STAGE|COVERAGE|PRESSURE .*status=(ok|failed)|CHECK|SUGGEST sorting|done:|work files|error:|Error:' "$RUNNER_TEMP/report.log" || true
+            df -h / | tail -1
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep measurements even on failure
+        if: always() && matrix.part == 'integrated-split'
+        uses: actions/upload-artifact@v7
+        with:
+          name: v2-metrics-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/stages.log
+            ${{ runner.temp }}/pressure.jsonl
+            ${{ runner.temp }}/world/forward-report.json
+            ${{ runner.temp }}/world/index-manifest.json
+            ${{ runner.temp }}/world/index/meta.json
