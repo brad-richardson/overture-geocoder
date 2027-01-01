@@ -3,6 +3,22 @@
 /// Dedicated suggestions, address extents and layer-aware deletion keys.
 /// Older readers reject this schema instead of silently misreading a block ID.
 pub const SPLIT_SCHEMA: &str = "geocoder-proto-split-v1";
+/// Address postings retain the full primary locality hash. The country
+/// byte (used only on divisions) can prefilter a second locality.
+pub const POSTAL_ALIASES: &str = "postal-city-v1";
+
+pub fn postal_tag(hash: u16) -> u8 {
+    (hash as u8).max(1)
+}
+
+pub fn postal_city<'a>(fields: &[&'a str; ROW_FIELDS]) -> Option<&'a str> {
+    if fields[FIELD_KIND] == "address" {
+        fields[10].strip_prefix("p:").filter(|s| !s.is_empty())
+    } else {
+        None
+    }
+}
+
 /// 31-bit term IDs in 128-term blocks leave eight bits free.
 pub const FUZZY_BLOCK_MASK: u32 = 0x00ff_ffff;
 
@@ -64,7 +80,8 @@ pub struct Entry {
     pub prominence: u8,
     pub signals: u8,
     pub flags: u8,
-    /// 8-bit hash of the record's country code.
+    /// Country code hash, or a postal city tag on address postings in
+    /// indexes with POSTAL_ALIASES (zero when absent).
     pub country: u8,
 }
 

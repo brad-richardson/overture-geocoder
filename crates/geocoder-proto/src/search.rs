@@ -304,11 +304,43 @@ enum Spot {
 struct Scope<'a> {
     /// Per interpretation, the divisions its locality words resolved to.
     areas: &'a [Vec<Area>],
+    // Explicit state code as typed, before street abbreviations are folded.
+    us_state: Option<&'a str>,
     // A postcode written before the town, removed from the locality words.
     removed_postcode: Option<&'a str>,
     /// Exact house components and associated reading, so a wider pass
     /// can't turn 1/234 into a match to an unrelated 12/34.
     multipart: Option<(usize, crate::written::Multipart<'a>)>,
+}
+
+impl Scope<'_> {
+    /// An explicit wrong state can prevent a town from resolving at all.
+    /// Also check shorter readings. Moving "Street" from the name into
+    /// "Street Selma" must not let a house outside Selma pass the filter.
+    /// An isolated two-letter token is ambiguous unless it is a state code.
+    fn contradicts(&self, readings: &[Interpretation], locality: &[String], region: &str) -> bool {
+        if let (Some(code), Some(state)) = (self.us_state, region.strip_prefix("US-")) {
+            if !code.eq_ignore_ascii_case(state) {
+                return true;
+            }
+        }
+        readings.iter().zip(self.areas).any(|(reading, areas)| {
+            let suffix = &reading.locality;
+            !areas.is_empty()
+                && (suffix.len() > 1 || suffix.first().is_some_and(|word| word.len() > 2))
+                && locality.ends_with(suffix)
+        })
+    }
+}
+
+fn us_state_code(word: &str) -> Option<&str> {
+    const CODES: &str = "AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT \
+                         NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC AS GU MP PR VI";
+    (word.len() == 2
+        && CODES
+            .split_whitespace()
+            .any(|code| code.eq_ignore_ascii_case(word)))
+    .then_some(word)
 }
 
 /// Where the index files are read from: local files, or an object store
@@ -380,6 +412,7 @@ pub struct Tables {
     /// signature.
     fuzzy_row_bytes: usize,
     split_search: bool,
+    postal_aliases: bool,
     address_grid: Vec<u8>,
     /// Whether a prefix list's entries say how their word goes on
     /// (`continuation_bits`) where other entries have their prefix bits.
@@ -768,6 +801,11 @@ impl Tables {
             .map_err(|error| format!("meta.json: {error}"))?;
         let packed_records = crate::records::compressed(&meta)?;
         let split_search = meta["schema"] == SPLIT_SCHEMA;
+        let postal_aliases = match meta.get("postal_aliases") {
+            None => false,
+            Some(v) if split_search && v == POSTAL_ALIASES => true,
+            Some(_) => return Err("unsupported postal alias encoding".into()),
+        };
         if split_search
             && (meta["suggestions"] != crate::suggest::VERSION
                 || meta["fuzzy_row_bytes"] != FUZZY_WIDE_ROW_BYTES
@@ -931,6 +969,7 @@ impl Tables {
             dict_index,
             packed_records,
             split_search,
+            postal_aliases,
             address_grid,
             dict_len: size(0)?,
             cell_codes,
@@ -2014,7 +2053,24 @@ impl<S: Storage> Index<S> {
     /// but where that city is: the record's region or country, by code or
     /// by name, and perhaps a postcode ("hermiston or 97838").
     async fn city_text_matches(&self, fields: &[&str; ROW_FIELDS], locality: &[String]) -> bool {
-        let city = tokenize_query(fields[4]);
+        if self.city_with_qualifiers(fields, fields[4], locality).await {
+            return true;
+        }
+        if self.tables.postal_aliases {
+            if let Some(alias) = postal_city(fields) {
+                return self.city_with_qualifiers(fields, alias, locality).await;
+            }
+        }
+        false
+    }
+
+    async fn city_with_qualifiers(
+        &self,
+        fields: &[&str; ROW_FIELDS],
+        name: &str,
+        locality: &[String],
+    ) -> bool {
+        let city = tokenize_query(name);
         if city.is_empty() || !locality.starts_with(&city) {
             return false;
         }
@@ -2388,6 +2444,11 @@ impl<S: Storage> Index<S> {
             return Vec::new();
         }
         let prefix_last = query.autocomplete && ends_mid_word(query.text);
+        let written_suffix = query
+            .text
+            .rsplit(|c: char| !c.is_alphanumeric())
+            .find(|word| !word.is_empty() && !word.chars().any(|c| c.is_ascii_digit()))
+            .unwrap_or_default();
         let mut interpretations = Vec::new();
         for locality_words in 0..=MAX_LOCALITY_WORDS.min(words.len() - 1) {
             let split = words.len() - locality_words;
@@ -2458,6 +2519,20 @@ impl<S: Storage> Index<S> {
                 },
                 postcode: None,
             });
+            // The street tokenizer expands "AL" to "alameda". Keep
+            // the literal code in the locality of a numbered reading.
+            let mut locality = locality;
+            if written_suffix.eq_ignore_ascii_case("AL") {
+                if let Some(last) = locality
+                    .iter_mut()
+                    .rev()
+                    .find(|word| !word.chars().any(|c| c.is_ascii_digit()))
+                {
+                    if last == "alameda" {
+                        *last = "al".to_owned();
+                    }
+                }
+            }
             for (street, number, number_last) in addresses {
                 let mut name: Vec<String> = Vec::new();
                 for token in &street {
@@ -2857,6 +2932,7 @@ impl<S: Storage> Index<S> {
                     Mode::Strict,
                     &Scope {
                         areas: &none,
+                        us_state: None,
                         removed_postcode: None,
                         multipart: None,
                     },
@@ -2969,6 +3045,7 @@ impl<S: Storage> Index<S> {
         // Strict first; widen only when strict finds nothing.
         let scope = Scope {
             areas: &areas,
+            us_state: us_state_code(written_suffix),
             removed_postcode: removed_postcode.as_deref(),
             multipart,
         };
@@ -3535,6 +3612,12 @@ impl<S: Storage> Index<S> {
                         // division's context is checked on its record.
                         if locality != 0
                             && !city_hashes.contains(&entry.locality)
+                            && !(self.tables.postal_aliases
+                                && entry.flags & FLAG_ADDRESS != 0
+                                && entry.country != 0
+                                && city_hashes
+                                    .iter()
+                                    .any(|&hash| postal_tag(hash) == entry.country))
                             && !is_division
                             && !areas
                                 .iter()
@@ -4058,11 +4141,15 @@ impl<S: Storage> Index<S> {
                             }
                         })
                 };
-            if !interpretation.locality.is_empty()
-                && !locality_matched
-                && mode != Mode::IgnoreLocality
-            {
-                continue;
+            if !interpretation.locality.is_empty() && !locality_matched {
+                if mode != Mode::IgnoreLocality {
+                    continue;
+                }
+                if interpretation.number.is_some()
+                    && scope.contradicts(interpretations, &interpretation.locality, fields[5])
+                {
+                    continue;
+                }
             }
             if locality_matched {
                 score += 0.10;

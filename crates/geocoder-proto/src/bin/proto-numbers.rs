@@ -3,9 +3,9 @@
 //! [<postcodes-out.tsv> <street-postcodes-out.tsv> [<expected-addresses>]]`.
 //!
 //! Input columns (from `scripts/proto_export_addresses.py`): country, region,
-//! city, postcode, street, number, unit, lon, lat, id; sorted so that one
-//! street's rows are adjacent. Output: one prototype record per street (kind
-//! `address`), whose id points at its block in `numbers.bin`.
+//! city, postcode, street, number, unit, lon, lat, id, optional postal city;
+//! sorted by street group and postal city. Each group produces one
+//! `address` record whose id points at its block in `numbers.bin`.
 //!
 //! With the two further outputs (index v9): the blocks are of the newer
 //! form, which keeps each row's postcode and its number as written; one
@@ -25,6 +25,8 @@ struct Group {
     key: String,
     country: String,
     city: String,
+    // Only US township rows carry this secondary grouping key.
+    postal_city: String,
     street: String,
     block: Vec<u8>,
     newer: BlockWriter,
@@ -106,7 +108,12 @@ fn main() -> std::io::Result<()> {
             } else {
                 dx | (dy << 16)
             };
-            format!("b:{packed:x}")
+            let mut signal = format!("b:{packed:x}");
+            if !group.postal_city.is_empty() {
+                signal.push_str(":p:");
+                signal.push_str(&group.postal_city);
+            }
+            signal
         } else {
             "0".to_owned()
         };
@@ -143,7 +150,7 @@ fn main() -> std::io::Result<()> {
     for line in input.lines() {
         let line = line?;
         let fields: Vec<&str> = line.split('\t').collect();
-        if fields.len() != 10 {
+        if fields.len() != 10 && !(extents && fields.len() == 11) {
             continue;
         }
         let (Ok(lon), Ok(lat)) = (fields[7].parse::<f64>(), fields[8].parse::<f64>()) else {
@@ -161,19 +168,20 @@ fn main() -> std::io::Result<()> {
             place.to_lowercase(),
             fields[4].to_lowercase()
         );
+        let postal_city = fields.get(10).copied().unwrap_or("").trim();
         // In the all-points reverse trial a blank street is unknown. Keep
         // its own coordinates for containment, rather than treating every
         // unnamed address in a locality as a single enormous street.
-        if current
-            .as_ref()
-            .is_some_and(|group| group.key != key || fields[4].is_empty())
-        {
+        if current.as_ref().is_some_and(|group| {
+            group.key != key || group.postal_city != postal_city || fields[4].is_empty()
+        }) {
             flush(current.take().unwrap(), &mut streets, &mut numbers)?;
         }
         let group = current.get_or_insert_with(|| Group {
             key,
             country: fields[0].to_string(),
             city: fields[2].to_string(),
+            postal_city: postal_city.to_owned(),
             street: fields[4].to_string(),
             block: Vec::new(),
             newer: BlockWriter::default(),

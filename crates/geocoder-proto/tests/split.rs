@@ -86,6 +86,17 @@ fn split_profile_preserves_houses_and_guards_old_prefix_path() {
     );
     let meta = dir.join("meta.json");
     let mut value: serde_json::Value = serde_json::from_slice(&fs::read(&meta).unwrap()).unwrap();
+    assert_eq!(
+        value["postal_aliases"],
+        geocoder_proto::format::POSTAL_ALIASES
+    );
+    value["postal_aliases"] = serde_json::json!("future-codec");
+    fs::write(&meta, value.to_string()).unwrap();
+    assert!(open().is_err());
+    // A previous split index stores the country hash in every posting.
+    value.as_object_mut().unwrap().remove("postal_aliases");
+    fs::write(&meta, value.to_string()).unwrap();
+    assert!(open().is_ok());
     value.as_object_mut().unwrap().remove("suggestions");
     fs::write(meta, value.to_string()).unwrap();
     assert!(open().is_err());

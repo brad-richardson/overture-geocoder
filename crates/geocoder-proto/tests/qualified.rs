@@ -70,3 +70,88 @@ fn address_in_longer_qualified_town() {
     }
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn township_street_has_separate_postal_cities_and_keeps_its_name() {
+    let dir = std::env::temp_dir().join(format!("postal-town-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let mut raw = String::new();
+    for (number, alias) in [
+        (10, ""),
+        (12, "columbus"),
+        (14, "westerville"),
+        (16, "westerville"),
+    ] {
+        raw.push_str(&format!("US\tOH\tBlendon TWP\t43081\tSunwood Place\t{number}\t\t-82.9\t40.08\t{number:08}-0000-4000-8000-000000000000\t{alias}\n"));
+    }
+    fs::write(dir.join("raw"), raw).unwrap();
+    assert!(Command::new(env!("CARGO_BIN_EXE_proto-numbers"))
+        .current_dir(&dir)
+        .args([
+            "--block-extents",
+            "raw",
+            "streets",
+            "numbers.bin",
+            "postcodes",
+            "codes",
+            "4"
+        ])
+        .status()
+        .unwrap()
+        .success());
+    let streets = fs::read_to_string(dir.join("streets")).unwrap();
+    assert_eq!(streets.lines().count(), 3);
+    // Supply the region normally carried by the geographic stamping step.
+    let mut rows = streets.replace("Blendon TWP\t\tUS", "Blendon TWP\tUS-OH\tUS");
+    // The postal towns deliberately do not contain the street.
+    for (id, town) in [(1, "Columbus"), (2, "Westerville"), (3, "Cleveland")] {
+        rows.push_str(&format!("{id:08}-0000-4000-8000-000000000000\t{town}\t\tlocality\t\tUS-OH\tUS\t180\t41\t-81\t0\t\tdivision\t-81.1,40.9,-80.9,41.1\n"));
+    }
+    fs::write(dir.join("rows"), rows).unwrap();
+    assert!(Command::new(env!("CARGO_BIN_EXE_proto-build"))
+        .current_dir(&dir)
+        .args(["--split-search", "rows", "."])
+        .status()
+        .unwrap()
+        .success());
+    let index = block_on(Index::open(FsStorage::new(&dir))).unwrap();
+    let search = |house, city| {
+        let params = [
+            ("q".into(), format!("{house} Sunwood Place, {city}")),
+            ("layer".into(), "address".into()),
+        ]
+        .into_iter()
+        .collect();
+        let (status, body, _, _) = block_on(search_answer(&index, &params, "test"));
+        assert_eq!(status, 200, "{body}");
+        body["features"].clone()
+    };
+    for (number, city) in [
+        (10, "Blendon TWP"),
+        (12, "Columbus"),
+        (14, "Westerville OH"),
+        (16, "Blendon TWP OH"),
+    ] {
+        let hits = search(number, city);
+        let g = &hits[0]["properties"]["geocoding"];
+        assert_eq!(g["city"], "Blendon TWP", "{hits}");
+        assert_eq!(g["match"], "strict", "{hits}");
+        assert_eq!(g["housenumber"], number.to_string());
+    }
+    for (number, town) in [
+        (10, "Westerville"),
+        (12, "Westerville"),
+        (14, "Columbus"),
+        (14, "Cleveland"),
+        (14, "Cleveland OH"),
+        (14, "Westerville AZ"),
+        (14, "Selma AL"),
+    ] {
+        assert_eq!(
+            search(number, town),
+            serde_json::json!([]),
+            "{number} {town}"
+        );
+    }
+    fs::remove_dir_all(dir).unwrap();
+}

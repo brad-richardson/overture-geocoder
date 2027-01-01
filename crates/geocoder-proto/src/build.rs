@@ -461,9 +461,11 @@ pub fn build_with(
         let mut extent = u32::MAX;
         let clean;
         let line = if fields[FIELD_KIND] == "address" && fields[10].starts_with("b:") {
-            extent =
-                u32::from_str_radix(&fields[10][2..], 16).map_err(|_| "invalid address extent")?;
-            fields[10] = "0";
+            let (bounds, alias) = fields[10][2..]
+                .split_once(':')
+                .unwrap_or((&fields[10][2..], "0"));
+            extent = u32::from_str_radix(bounds, 16).map_err(|_| "invalid address extent")?;
+            fields[10] = alias;
             clean = fields.join("\t");
             &clean
         } else {
@@ -643,11 +645,17 @@ pub fn build_with(
         } else {
             tokenize_query(fields[4])
         };
-        if !locality_tokens.is_empty() {
+        let postal_tokens = postal_city(&fields)
+            .map(tokenize_query)
+            .filter(|tokens| !tokens.is_empty() && *tokens != locality_tokens);
+        for tokens in std::iter::once(&locality_tokens)
+            .chain(postal_tokens.iter())
+            .filter(|t| !t.is_empty())
+        {
             let shift = COORD_BITS - LOCALITY_CLUSTER_BITS;
             let coarse = (lon_q >> shift) << LOCALITY_CLUSTER_BITS | (lat_q >> shift);
             let cluster = localities
-                .entry(locality_key(&locality_tokens))
+                .entry(locality_key(tokens))
                 .or_default()
                 .entry(coarse)
                 .or_insert((0, 0.0, 0.0));
@@ -680,7 +688,11 @@ pub fn build_with(
             } else {
                 locality_hash(&locality_tokens)
             },
-            country: if fields[6].is_empty() {
+            country: if options.split_search && kind_flag == FLAG_ADDRESS {
+                postal_tokens
+                    .as_ref()
+                    .map_or(0, |tokens| postal_tag(locality_hash(tokens)))
+            } else if fields[6].is_empty() {
                 0
             } else {
                 country_code_hash(fields[6])
@@ -1202,6 +1214,9 @@ pub fn build_with(
         "chunk_entries": CHUNK_ENTRIES,
     });
     // Separate processes derive names and tables before final compaction.
+    if options.split_search {
+        meta["postal_aliases"] = serde_json::json!(POSTAL_ALIASES);
+    }
     if crate::text::one_form() {
         meta["forms"] = serde_json::json!(2);
         meta["numbers"] = serde_json::json!(2);

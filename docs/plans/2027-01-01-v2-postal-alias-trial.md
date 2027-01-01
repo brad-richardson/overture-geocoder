@@ -74,7 +74,7 @@ reverse top IDs were unchanged. The two regional indexes added 768 and
 3,682 bytes across 152 and 898 aliased streets respectively. This measures
 final file size only. It excludes any extra intermediate export bytes.
 
-## Before rollout
+## Open questions after the first trial
 
 Test the no-alias path for streets crossing postal boundaries on a full
 release, including ZIP-qualified addresses and wrong towns. Compare the
@@ -90,3 +90,60 @@ in both baseline and variant. These were marked `ignored_locality`.
 The small regional indexes lack most competing results elsewhere. Test
 this behavior on the planet before deciding whether to offer a strict
 locality option or suppress address results with a contradictory state.
+
+## Integrated implementation and second trial
+
+The split builder now groups a US township street by the source postal
+city, keeping rows without a postal city in their own group. Requiring a
+single unanimous alias for a whole street cost 24 previously correct Ohio
+matches once the fallback was tightened. Grouping recovered all 24. Every
+point still belongs to one block and the displayed city is the township.
+
+The primary locality hash still has all 16 bits. With the metadata marker
+`postal_aliases=postal-city-v1`, the address posting's country byte stores
+an 8-bit postal city tag, zero if absent. Only divisions use that byte for
+country filtering. A tag match admits the record for verification against
+the actual name and qualifiers. Older split indexes have no marker and
+skip alias matching. Unknown markers fail to open.
+
+Repeat the same two regional builds using the integrated exporter with
+`--postal-aliases`, `proto-numbers --block-extents` and the split builder.
+Compare with the state-only baseline above.
+
+| Measure | State fix | Grouped postal cities and stricter fallback |
+|---|---:|---:|
+| Ohio postal city, first of 3,085 | 2,657 | 2,898 |
+| Second set postal city, first of 3,000 | 149 | 2,595 |
+| Postal city reads, both sets | 199,367 | 88,928 |
+| Postal city queries with at least 100 reads | 76 | 0 |
+| Township, first of 6,085 | 5,493 | 5,493 |
+| Township reads | 103,675 | 104,283 |
+| Westerville missing house number, reads | 80 | 13 |
+
+No previously correct first result was lost on either spelling or on 800
+controls. All 6,085 reverse top IDs stayed the same. The two regional
+indexes together grew by 10 street records and 3,644 bytes. These are
+local index reads and final file sizes. Planet build overhead, competition
+for common street names and hosted latency remain unmeasured.
+
+For numbered queries, the fallback now checks for a conflicting US state
+code or a recognized area in a locality suffix, even when another parsing
+puts a street word in front of that suffix. Unresolved text can still
+fall back to `ignored_locality`. Disabling that fallback entirely lost
+legitimate matches including West Island and Guetersloh.
+
+Repeat the two 500-row samples above, with five suffixes per row. Use the
+postal city plus AZ, postal city plus Arizona, Selma, Selma AL, and a wrong
+town in the same state (Cleveland OH or Newark NJ). On the original two
+variants, the source ID went from first 1,821 times out of 2,000 to absent
+from the first ten every time. Across all 5,000 requests to the local
+`/v2/search` with all layers and limit 10, no address appeared. Streets
+and POIs can still appear. These are regional controls, so a real address
+in the requested town elsewhere on the planet could be a valid result.
+
+On the older V10 world index, seven suites gave identical feature arrays
+for 5,839 of 5,840 cases. The remaining query, `6 DE JULIO DE 1784 14
+MALDONADO`, lost two wrong house results. Its first result stayed the
+same and neither version found the expected house. Seven queries used 36
+extra reads in total. This checks reader compatibility only. Verify the
+reader together with a new alias-enabled planet index before deployment.
