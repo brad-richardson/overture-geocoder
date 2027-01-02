@@ -64,8 +64,10 @@ def main():
             break
         assert status == 400
     assert attempt >= 210, "unexpected typing allowance"
-    for path in ("autocomplete?q=New", "search?q=New&autocomplete=true", "search?q=New&autocomplete=1"):
+    for path in ("autocomplete?q=New", "search?q=New&autocomplete=true", "search?q=New&autocomplete=1",
+                 "search?q=&autocomplete=true", "search?q=New&autocomplete=1&limit=11"):
         check("/v2/" + path, 429, "rate_limited")
+    check("/v2/search?q=New&autocomplete=1&autocomplete=false", 400, "invalid_request")
     # These still reach full search. No index is available in this test.
     for suffix in ("", "&autocomplete=0", "&autocomplete=false"):
         check("/v2/search?q=New" + suffix, 503, "index_unavailable")

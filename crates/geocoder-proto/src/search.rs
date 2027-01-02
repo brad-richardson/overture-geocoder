@@ -2519,20 +2519,6 @@ impl<S: Storage> Index<S> {
                 },
                 postcode: None,
             });
-            // The street tokenizer expands "AL" to "alameda". Keep
-            // the literal code in the locality of a numbered reading.
-            let mut locality = locality;
-            if written_suffix.eq_ignore_ascii_case("AL") {
-                if let Some(last) = locality
-                    .iter_mut()
-                    .rev()
-                    .find(|word| !word.chars().any(|c| c.is_ascii_digit()))
-                {
-                    if last == "alameda" {
-                        *last = "al".to_owned();
-                    }
-                }
-            }
             for (street, number, number_last) in addresses {
                 let mut name: Vec<String> = Vec::new();
                 for token in &street {
@@ -2778,6 +2764,20 @@ impl<S: Storage> Index<S> {
             for mut interpretation in interpretations {
                 interpretation.sequence = crate::text::in_one_form(&interpretation.sequence);
                 interpretation.locality = crate::text::in_one_form(&interpretation.locality);
+                // Restore Alabama only after the final street abbreviation
+                // pass. A ZIP may follow the code in a numbered address.
+                if interpretation.number.is_some() && written_suffix.eq_ignore_ascii_case("AL") {
+                    if let Some(last) = interpretation
+                        .locality
+                        .iter_mut()
+                        .rev()
+                        .find(|word| !word.chars().any(|c| c.is_ascii_digit()))
+                    {
+                        if last == "alameda" {
+                            *last = "al".to_owned();
+                        }
+                    }
+                }
                 let mut name: Vec<String> = Vec::new();
                 for token in &interpretation.sequence {
                     if !name.contains(token) {

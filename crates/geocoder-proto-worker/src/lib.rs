@@ -1284,13 +1284,11 @@ async fn serve(req: Request, env: Env, ctx: Context) -> Result<Response> {
         .ok()
         .flatten()
         .unwrap_or_else(|| "unknown".to_string());
-    // The legacy search flag and the dedicated suggestion route must use
-    // the same quota. A burst of typing must leave room for submission.
-    let params = parameters(wanted, url.query_pairs(), diagnostics);
-    let suggestions = params
-        .as_ref()
-        .map_or(wanted == Route::Autocomplete, |p| wanted.suggestions(p));
-    let binding = if suggestions {
+    // Classify even invalid keystrokes before validating the text. Repeated
+    // flags are ambiguous and will be rejected by parameters below.
+    let mut flags = url.query_pairs().filter(|(key, _)| key == "autocomplete");
+    let flag = flags.next().filter(|_| flags.next().is_none());
+    let binding = if wanted.suggestion_mode(flag.as_ref().map(|(_, v)| v.as_ref())) {
         "SUGGEST_RATE_LIMITER"
     } else {
         "RATE_LIMITER"
@@ -1305,7 +1303,7 @@ async fn serve(req: Request, env: Env, ctx: Context) -> Result<Response> {
     if limited? {
         return error(429, "rate_limited", "rate limit exceeded");
     }
-    let params = match params {
+    let params = match parameters(wanted, url.query_pairs(), diagnostics) {
         Ok(params) => params,
         Err(message) => return error(400, "invalid_request", message),
     };
@@ -1357,7 +1355,7 @@ async fn serve(req: Request, env: Env, ctx: Context) -> Result<Response> {
         return error(503, "index_unavailable", "cannot resolve active index");
     };
     let host = url.host_str().map(str::to_string);
-    if suggestions {
+    if wanted.suggestions(&params) {
         let storage = Rc::new(R2Storage::new(
             env.bucket("INDEX_BUCKET")?,
             prefix.clone(),
