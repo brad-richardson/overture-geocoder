@@ -1,0 +1,23 @@
+name: V2 endpoint monitor
+on:
+  schedule:
+    - cron: '37 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  monitor:
+    # Forks must opt in with their own endpoint.
+    if: github.repository == 'brad-richardson/overture-geocoder' || vars.V2_MONITOR_ORIGIN != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+      - name: Check V2 health, suggestions, submitted search and reverse
+        env:
+          ORIGIN: ${{ vars.V2_MONITOR_ORIGIN || 'https://geocoder-v2.bradr.dev' }}
+        run: python3 scripts/proto_monitor.py "$ORIGIN"

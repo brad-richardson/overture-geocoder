@@ -40,6 +40,8 @@ def main() -> int:
     parser.add_argument("--release", required=True)
     parser.add_argument("--local-root", type=Path, default=Path("/mnt/share/overture-local"))
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--bbox", type=float, nargs=4,
+                        help="regional build with division areas already clipped to this box")
     parser.add_argument("--memory-limit", default="8GB")
     parser.add_argument("--threads", type=int, default=8)
     args = parser.parse_args()
@@ -81,11 +83,29 @@ def main() -> int:
                              THEN list_concat([d.country],
                                               string_split(coalesce(alias.words, ''), ' '))
                              ELSE [] END), '|')""")
+    areas = str(source).replace("type=division/", "type=division_area/")
+    regional = ""
+    if args.bbox:
+        # Include point-only divisions, overlapping outlines and ancestors
+        # even if their centers are outside the region. Restrict the expensive
+        # name and context joins before materializing the nested columns.
+        west, south, east, north = args.bbox
+        connection.execute("""
+            CREATE TEMP TABLE wanted AS
+            WITH local AS (
+                SELECT id, hierarchies[1] AS ancestors FROM read_parquet(?)
+                WHERE (bbox.xmin BETWEEN ? AND ? AND bbox.ymin BETWEEN ? AND ?)
+                   OR id IN (SELECT division_id FROM read_parquet(?))
+            )
+            SELECT id FROM local
+            UNION SELECT unnest(ancestors).division_id AS id FROM local
+        """, [source, west, east, south, north, areas])
+        regional = "SEMI JOIN wanted USING (id)"
     connection.execute(f"""
         CREATE TEMP TABLE d AS
         SELECT id, names, subtype, class, country, region, population,
                hierarchies[1] AS ancestors, bbox, cartography.prominence AS carto
-        FROM read_parquet('{source}')
+        FROM read_parquet('{source}') {regional}
         WHERE names."primary" IS NOT NULL AND length(trim(names."primary")) > 0
           AND bbox.xmin IS NOT NULL
     """)
@@ -105,7 +125,6 @@ def main() -> int:
     """)
     # The bounding box of the division's land area, where it has one: the
     # query side reads a posting list inside it when the division is named.
-    areas = str(source).replace("type=division/", "type=division_area/")
     connection.execute(f"""
         CREATE TEMP TABLE extent AS
         SELECT division_id,

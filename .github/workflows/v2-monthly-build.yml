@@ -41,6 +41,9 @@ jobs:
           [[ "$ENDPOINT" =~ ^https://[a-zA-Z0-9]+\.r2\.cloudflarestorage\.com$ ]]
 
   build:
+    permissions:
+      contents: read
+      actions: read
     needs: preflight
     if: inputs.operation != 'rollback'
     uses: ./.github/workflows/v2-world-trial.yml

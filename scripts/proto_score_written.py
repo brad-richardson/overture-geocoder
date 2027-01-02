@@ -1,5 +1,8 @@
 """Scores a benchmark_v2_forward.py result of written-address-cases-v1.json.
 
+This historical label-based score is the `rank` column in forward-report.json.
+See proto_score_address.py for the separate structured `strict_rank` score.
+
 Right at rank 1: the top answer is the expected record, or (for an address) an address within 50 m whose
 name carries the same house number (a unit of the same building counts), or (UK) a street within 300 m.
 Usage: proto_score_written.py <result.json> [<result-before.json>] [--misses]

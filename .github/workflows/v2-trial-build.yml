@@ -1,4 +1,4 @@
-# PROTOTYPE (v2 index v9): builds the index of a small box (the Randstad)
+# PROTOTYPE (V2): builds the index of a small box (the Randstad)
 # from the public Overture release on a standard hosted runner and runs the
 # checks. It uploads nothing, keeps no artifact, uses no secret and no R2;
 # it has nothing to do with v1's release workflows.
@@ -47,10 +47,10 @@ jobs:
       - name: Build the index from the public release
         run: |
           THREADS=4 MEMORY=6GB scripts/proto_build_from_release.sh \
-            "$RELEASE" 4.2 51.8 5.4 52.6 "$RUNNER_TEMP/v9" 2>&1 | tee "$RUNNER_TEMP/build.log"
+            "$RELEASE" 4.2 51.8 5.4 52.6 "$RUNNER_TEMP/regional" 2>&1 | tee "$RUNNER_TEMP/build.log"
       - name: Checks
         run: |
-          crates/target/release/geocoder-local --index "$RUNNER_TEMP/v9/index" \
+          crates/target/release/geocoder-local --index "$RUNNER_TEMP/regional/index" \
             --listen 127.0.0.1:8790 > "$RUNNER_TEMP/serve.log" 2>&1 &
           for _ in $(seq 60); do
             curl -sf -o /dev/null "http://127.0.0.1:8790/v2/forward?q=amsterdam" && break
@@ -59,12 +59,13 @@ jobs:
           cat "$RUNNER_TEMP/serve.log"
           python scripts/proto_trial_checks.py http://127.0.0.1:8790
           # Every v2 route, with the index there.
-          python scripts/proto_route_smoke.py http://127.0.0.1:8790
+          python scripts/proto_route_smoke.py http://127.0.0.1:8790 --id-disabled
+          python scripts/proto_monitor.py http://127.0.0.1:8790
       - name: Summary
         if: always()
         run: |
           {
-            echo "### v9 trial build, release $RELEASE, box 4.2 51.8 5.4 52.6"
+            echo "### V2 regional build, release $RELEASE, box 4.2 51.8 5.4 52.6"
             echo '```'
             grep -E "STAGE|rows,|index:|done:" "$RUNNER_TEMP/build.log" || true
             df -h / | tail -1

@@ -61,8 +61,6 @@ from datetime import datetime, timezone
 from math import atan2, comb, cos, radians, sin, sqrt
 from pathlib import Path
 
-import requests
-
 DEFAULT_BASE_URL = "https://geocoder.bradr.dev"
 DEFAULT_NOMINATIM_URL = "https://nominatim.openstreetmap.org"
 DEFAULT_PHOTON_URL = "https://photon.komoot.io"
@@ -1135,6 +1133,8 @@ def definite_transient_exceptions():
     `requests` down to `Session`/`RequestException`, and an empty tuple in an
     `except` clause simply never matches, which is the correct degradation.
     """
+    import requests
+
     found = []
     for name in ("Timeout", "ConnectionError"):
         candidate = getattr(requests, name, None)
@@ -1156,6 +1156,9 @@ class Runner:
                  rate_limit_retries=1, provider="overture",
                  user_agent=USER_AGENT, semantic_scoring=None,
                  transient_retries=TRANSIENT_RETRIES, name_match="exact"):
+        # Offline scoring shares this module without the HTTP client dependency.
+        import requests
+
         if provider not in PROVIDERS:
             raise ValueError(f"unknown provider: {provider}")
         if name_match not in NAME_MATCH_MODES:
@@ -1204,6 +1207,8 @@ class Runner:
         self._last_request = self._monotonic()
 
     def execute(self, case):
+        import requests
+
         capability, capability_reason = case_capability(
             self.provider, case, self.semantic_scoring)
         if capability != "supported":

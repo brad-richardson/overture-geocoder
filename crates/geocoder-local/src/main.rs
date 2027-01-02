@@ -64,9 +64,8 @@ fn parse_args() -> Result<Args, String> {
         Some("0") => false,
         _ => return Err("--diagnostics must be 0 or 1".into()),
     };
-    let id_index = values
-        .remove("id-index")
-        .unwrap_or_else(|| "https://geocoder.bradr.dev/id/".into());
+    // A standalone index should work without making any upstream requests.
+    let id_index = values.remove("id-index").unwrap_or_default();
     // `--set ordinals=0&completions=2`: parameters each diagnostic forward query gets unless
     // it gives its own, to run a test set with a switch thrown.
     let defaults = values
@@ -311,7 +310,12 @@ fn main() {
                         )
                     }
                 }
-                Route::Health => (200, json!({"status": "ok", "engine": "proto"}), 0, 0),
+                Route::Health => (
+                    200,
+                    json!({"status": "ok", "engine": "proto", "index": data_version}),
+                    0,
+                    0,
+                ),
                 // The page, robots.txt, /diag and the pass to v1 are the
                 // Worker's own.
                 _ => (

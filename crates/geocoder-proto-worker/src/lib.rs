@@ -4,6 +4,9 @@
 //! Worker.
 
 mod release;
+mod telemetry;
+
+use telemetry::Metrics;
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
@@ -168,6 +171,7 @@ struct Sent {
 
 /// Counters and the connection gate, shared with requests in flight.
 struct Wire {
+    metrics: Rc<Metrics>,
     began: u64,
     gate: bool,
     free: Cell<usize>,
@@ -183,8 +187,9 @@ struct Wire {
 }
 
 impl Wire {
-    fn new(gate: bool) -> Rc<Self> {
+    fn new(gate: bool, metrics: &Rc<Metrics>) -> Rc<Self> {
         Rc::new(Self {
+            metrics: Rc::clone(metrics),
             began: Date::now().as_millis(),
             gate,
             free: Cell::new(CONNECTIONS),
@@ -407,6 +412,7 @@ impl R2Storage {
         host: Option<&str>,
         lookup: Option<Stub>,
         lookup_typos: Option<Stub>,
+        metrics: &Rc<Metrics>,
     ) -> Self {
         let number = |name: &str| params.get(name).and_then(|value| value.parse::<u64>().ok());
         let edge = host
@@ -417,7 +423,7 @@ impl R2Storage {
             net: Rc::new(Net {
                 bucket,
                 prefix,
-                wire: Wire::new(number("gate") == Some(1)),
+                wire: Wire::new(number("gate") == Some(1), metrics),
                 duplicate_after: number("hedge").unwrap_or(0).min(5000),
                 merge_gap: match number("merge") {
                     Some(0) => None,
@@ -497,6 +503,7 @@ async fn route(net: Rc<Net>, wants: Vec<Want>) -> Rc<Vec<Source>> {
         for (slot, found) in sources.iter_mut().zip(found) {
             add(
                 if found.is_some() {
+                    add(&net.wire.metrics.edge_hits, 1);
                     &net.edge_hits
                 } else {
                     &net.edge_misses
@@ -812,6 +819,9 @@ async fn send(
     length: u64,
     connection: Connection,
 ) -> std::result::Result<Vec<u8>, String> {
+    // Count each dispatched GET, including failed and duplicate attempts.
+    // One GET can satisfy several logical reads.
+    add(&connection.0.metrics.r2_ranges, 1);
     let _connection = connection;
     let object = bucket
         .get(key)
@@ -831,9 +841,11 @@ impl Storage for R2Storage {
         offset: u64,
         length: usize,
     ) -> std::result::Result<Vec<u8>, String> {
+        add(&self.net.wire.metrics.logical_ranges, 1);
         let key = (format!("{}{file}", self.net.prefix), offset, length);
         if self.use_cache {
             if let Some(block) = BLOCKS.with(|blocks| blocks.borrow_mut().get(&key)) {
+                add(&self.net.wire.metrics.memory_hits, 1);
                 self.cached.set(self.cached.get() + 1);
                 return Ok(block.to_vec());
             }
@@ -899,6 +911,7 @@ impl Storage for R2Storage {
                 LOAD_RETRIES.with(|count| count.set(count.get() + 1));
                 Delay::from(Duration::from_millis(LOAD_RETRY_WAIT_MS)).await;
             }
+            add(&self.net.wire.metrics.r2_metadata, 1);
             match self
                 .net
                 .bucket
@@ -915,6 +928,7 @@ impl Storage for R2Storage {
 
 impl R2Storage {
     async fn whole(&self, file: &str) -> std::result::Result<Vec<u8>, String> {
+        add(&self.net.wire.metrics.r2_metadata, 1);
         let object = self
             .net
             .bucket
@@ -978,6 +992,7 @@ async fn diag(storage: &R2Storage, params: &HashMap<String, String>) -> serde_js
         None,
         None,
         None,
+        &storage.net.wire.metrics,
     );
     let (storage, file) = match params.get("key") {
         Some(key) if key.starts_with("diag/") => (&test_objects, key.as_str()),
@@ -1202,10 +1217,13 @@ fn flush_edge(storage: &Net, ctx: &Context) {
 #[event(fetch)]
 async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
     console_error_panic_hook::set_once();
+    let started = Date::now().as_millis();
+    let dataset = env.analytics_engine("V2_METRICS").ok();
+    let metrics = Rc::new(Metrics::default());
     let head = req.method() == Method::Head;
     // Keep runtime failures in the same CORS and JSON envelope. Never
     // stringify a platform exception here, since it may include the URL.
-    let response = match serve(req, env, ctx).await {
+    let response = match serve(req, env, ctx, &metrics).await {
         Ok(response) => response,
         Err(_) => error(
             503,
@@ -1213,6 +1231,13 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
             "service temporarily unavailable",
         )?,
     };
+    if let Some(dataset) = dataset {
+        metrics.record(
+            &dataset,
+            response.status_code(),
+            Date::now().as_millis().saturating_sub(started),
+        );
+    }
     if head {
         Ok(response.into_parts().0.empty())
     } else {
@@ -1220,10 +1245,11 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
     }
 }
 
-async fn serve(req: Request, env: Env, ctx: Context) -> Result<Response> {
+async fn serve(req: Request, env: Env, ctx: Context, metrics: &Rc<Metrics>) -> Result<Response> {
     let started = Date::now().as_millis();
     let url = req.url()?;
     let wanted = path_route(url.path());
+    metrics.classify(wanted, false);
     let diagnostics = env
         .var("PROTOTYPE_DIAGNOSTICS")
         .is_ok_and(|v| v.to_string() == "1");
@@ -1238,7 +1264,7 @@ async fn serve(req: Request, env: Env, ctx: Context) -> Result<Response> {
 
     match url.path() {
         "/health" => {
-            let Ok(prefix) = release::resolve(&env, &ctx).await else {
+            let Ok(prefix) = release::resolve(&env, &ctx, metrics).await else {
                 return error(503, "index_unavailable", "cannot resolve active index");
             };
             if !diagnostics {
@@ -1288,7 +1314,9 @@ async fn serve(req: Request, env: Env, ctx: Context) -> Result<Response> {
     // flags are ambiguous and will be rejected by parameters below.
     let mut flags = url.query_pairs().filter(|(key, _)| key == "autocomplete");
     let flag = flags.next().filter(|_| flags.next().is_none());
-    let binding = if wanted.suggestion_mode(flag.as_ref().map(|(_, v)| v.as_ref())) {
+    let suggesting = wanted.suggestion_mode(flag.as_ref().map(|(_, v)| v.as_ref()));
+    metrics.classify(wanted, suggesting);
+    let binding = if suggesting {
         "SUGGEST_RATE_LIMITER"
     } else {
         "RATE_LIMITER"
@@ -1347,11 +1375,12 @@ async fn serve(req: Request, env: Env, ctx: Context) -> Result<Response> {
         return Ok(response);
     }
     if wanted == Route::Reverse && params.get("layer").is_some_and(|l| l == "division") {
+        metrics.division_reverse();
         let (status, body, _, _) =
             geocoder_proto::api::division_answer(&params, origin, v1_json).await;
         return json(status, &body);
     }
-    let Ok(prefix) = release::resolve(&env, &ctx).await else {
+    let Ok(prefix) = release::resolve(&env, &ctx, metrics).await else {
         return error(503, "index_unavailable", "cannot resolve active index");
     };
     let host = url.host_str().map(str::to_string);
@@ -1363,6 +1392,7 @@ async fn serve(req: Request, env: Env, ctx: Context) -> Result<Response> {
             host.as_deref(),
             None,
             None,
+            metrics,
         ));
         let (slot, cold) = Suggestions::acquire(&prefix, Date::now().as_millis());
         if cold {
@@ -1443,6 +1473,7 @@ async fn serve(req: Request, env: Env, ctx: Context) -> Result<Response> {
         host.as_deref(),
         lookup,
         lookup_typos,
+        metrics,
     );
     if ISOLATE.with(Cell::get) == 0 {
         ISOLATE.with(|first| first.set(started));
@@ -1615,6 +1646,7 @@ async fn serve(req: Request, env: Env, ctx: Context) -> Result<Response> {
                     host.as_deref(),
                     None,
                     None,
+                    metrics,
                 );
                 let name = prefix.clone();
                 ctx.wait_until(async move {

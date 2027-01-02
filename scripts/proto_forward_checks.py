@@ -7,11 +7,13 @@ import urllib.request
 from collections import Counter, defaultdict
 from pathlib import Path
 
+from scripts.proto_score_address import STRICT_VERSION, strict_rank
 
 SUITES = ("address-eval", "written-address", "numbered-street-address", "missing-house-number")
 
 
 def rank(suite, case, features):
+    """Historical score for comparison with previous forward reports."""
     from scripts.benchmark_v2_forward import retained_candidates, score_case
     from scripts.proto_score_numbered import same_address
     from scripts.proto_score_written import right
@@ -25,6 +27,18 @@ def rank(suite, case, features):
     return next((i for i, f in enumerate(features, 1)
                  if f["properties"]["feature_type"] == case["expected_feature_type"]
                  and score_case(case, [f], semantic_scoring=True)[0]), None)
+
+
+def legacy_features(features):
+    """Project the same search hits into the old /v2/forward scoring shape."""
+    projected = []
+    for feature in features:
+        hit = feature["properties"]["geocoding"]
+        projected.append({
+            "id": feature.get("id"), "geometry": feature["geometry"],
+            "properties": {"name": hit.get("name"), "feature_type": hit["layer"]},
+        })
+    return projected
 
 
 def cases_for(suite):
@@ -55,25 +69,32 @@ def run(url, matched=None, report=None):
         groups = defaultdict(Counter)
         expensive = Counter()
         ranks = []
+        strict_ranks = []
+        reasons = Counter()
         reads = []
         if report:
             # Only compare by row when the ordered case definitions match.
             digest = hashlib.sha256(json.dumps(cases, sort_keys=True).encode()).hexdigest()
-            details[suite] = {"cases_sha256": digest, "rows": []}
+            details[suite] = {"cases_sha256": digest, "strict_version": STRICT_VERSION, "rows": []}
         for case in cases:
-            params = dict(q=case["query"], limit=10, autocomplete="false")
+            # One local request supplies the public address components and diagnostic read counts.
+            params = dict(q=case["query"], limit=10, debug=1)
             if case.get("proximity"):
                 params["proximity"] = ",".join(map(str, case["proximity"]))
             params.update(case.get("request_params") or {})
-            with urllib.request.urlopen(url + "/v2/forward?" + urllib.parse.urlencode(params),
+            with urllib.request.urlopen(url + "/v2/search?" + urllib.parse.urlencode(params),
                                         timeout=60) as response:
                 data = json.load(response)
-            ranks.append(rank(suite, case, data["features"]))
-            storage = {key: value[0] for key, value in data["metadata"]["storage"].items()}
+            ranks.append(rank(suite, case, legacy_features(data["features"])))
+            strict, reason = strict_rank(suite, case, data["features"])
+            strict_ranks.append(strict)
+            reasons[reason] += 1
+            meta = data["debug"]
+            storage = {key: value[0] for key, value in meta["storage"].items()}
             reads.append(sum(storage.values()))
             if report:
-                meta = data["metadata"]
                 details[suite]["rows"].append({
+                    "strict_rank": strict, "strict_reason": reason,
                     "rank": ranks[-1], "reads": reads[-1], "rounds": meta["rounds"],
                     "pass_reads": meta["pass_reads"], "storage": meta["storage"],
                     "retained": target_id(case) in matched if matched is not None and target_id(case) else None,
@@ -88,13 +109,17 @@ def run(url, matched=None, report=None):
             if matched is not None and target_id(case):
                 labels.append("retained" if target_id(case) in matched else "unmatched")
             for label in labels:
-                groups[label].update(n=1, first=int(ranks[-1] == 1), high_reads=int(reads[-1] >= 100))
+                groups[label].update(n=1, first=int(ranks[-1] == 1), strict_first=int(strict == 1),
+                                     high_reads=int(reads[-1] >= 100))
         for label, values in sorted(groups.items()):
             print("GROUP", suite, label, json.dumps(dict(values)))
         print("READS_100_PLUS", suite, json.dumps(dict(expensive)))
+        print("STRICT_REASONS", suite, json.dumps(dict(reasons), sort_keys=True))
         reads.sort()
         print(f"CHECK {suite} n={len(ranks)} first={ranks.count(1)} in_ten={sum(map(bool, ranks))} "
-              f"reads_p50={reads[len(reads)//2]} reads_p95={reads[int(len(reads)*0.95)]}", flush=True)
+              f"reads_p50={reads[len(reads)//2]} reads_p95={reads[int(len(reads)*0.95)]} "
+              f"strict_version={STRICT_VERSION} strict_first={strict_ranks.count(1)} "
+              f"strict_in_ten={sum(map(bool, strict_ranks))}", flush=True)
     if report:
         report.write_text(json.dumps(details))
 

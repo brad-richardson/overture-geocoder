@@ -65,7 +65,7 @@ async fn read(bucket: Bucket, fallback: &str) -> Result<String> {
     Ok(prefix.to_owned())
 }
 
-pub async fn resolve(env: &Env, ctx: &Context) -> Result<String> {
+pub async fn resolve(env: &Env, ctx: &Context, metrics: &Rc<super::Metrics>) -> Result<String> {
     let fallback = env.var("INDEX_PREFIX")?.to_string();
     if !env
         .var("FOLLOW_V2_RELEASE")
@@ -73,12 +73,14 @@ pub async fn resolve(env: &Env, ctx: &Context) -> Result<String> {
     {
         return Ok(fallback);
     }
+    let metrics = Rc::clone(metrics);
     let state = ACTIVE_INDEX.with(Rc::clone);
     let bucket = env.bucket("INDEX_BUCKET")?;
     let (refresh, response) = async move {
         let mut slot = state.lock().await;
         let now = Date::now().as_millis();
         if now >= slot.retry {
+            super::add(&metrics.r2_metadata, 1);
             match read(bucket, &fallback).await {
                 Ok(prefix) => {
                     slot.prefix = Some(prefix);
