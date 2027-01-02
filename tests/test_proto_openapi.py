@@ -79,6 +79,8 @@ def test_reverse_and_error_examples():
     assert not validator("/v2/reverse").is_valid(body)
     for schema in SPEC["components"]["schemas"].values():
         Draft202012Validator.check_schema(schema)
-    for item in SPEC["components"]["responses"].values():
+    errors = list(SPEC["components"]["responses"].values())
+    errors.append(ROUTES[LOOKUP]["get"]["responses"]["404"])
+    for item in errors:
         error = item["content"]["application/json"]
         Draft202012Validator(SPEC["components"]["schemas"]["Error"]).validate(error["example"])

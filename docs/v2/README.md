@@ -62,8 +62,10 @@ The optional V1 calls for ID and division reverse have a five-second
 deadline including the response body. An unavailable upstream returns 502.
 
 The **V2 world release** workflow is manual. It defaults to building,
-staging and verifying a candidate in `geocoder-v2-proto`. Activation and
-rollback require the `v2-switch` environment reviewer. The Worker is pinned
+staging and verifying a candidate in `geocoder-v2-proto`. Use `inspect` to
+check a verified candidate without rebuilding. Activation, promotion of
+an existing candidate and rollback use the [`v2-switch` approval gate](release.md).
+The Worker is pinned
 to the verified `INDEX_PREFIX` while `FOLLOW_V2_RELEASE=0`. Changing the
 release pointer only affects Workers deployed with following enabled.
 
@@ -82,15 +84,11 @@ successive-build comparisons and address controls.
 Details, sample answers and limits are in
 [`docs/plans/2026-12-24-v2-what-works-today.md`](../plans/2026-12-24-v2-what-works-today.md).
 
-| Route | State |
-|---|---|
-| `/v2/forward?q=` | live on the prototype Worker, world index |
-| `/v2/search?q=` | live on the prototype Worker, same search in the contract's shape |
-| `/v2/reverse?lat=&lon=` | live on the prototype Worker |
-| `/v2/id/:id` | live on the prototype Worker, for ids v1 knows |
+The earlier `/v2/forward` route requires diagnostics today. Public clients
+should use [`/v2/search`](../api/README.md) for submitted queries.
 
-Share of test queries whose first answer is right, on the world index, run
-locally with the same search code as the Worker:
+Share of test queries whose first answer was right on the earlier V10
+world index, run locally with the search code from that deployment:
 
 | Set | First answer right |
 |---|---|
@@ -201,15 +199,15 @@ cargo test --manifest-path crates/Cargo.toml --locked -p geocoder-proto --test r
   Pointer activation and rollback still need world validation.
 - **Deploying needs your own Cloudflare account**, an R2 bucket and keys.
   Nothing in the repository holds keys.
-- **Slow queries.** A query that finds little takes seconds on the live
-  prototype (median 4.3 s, 95th percentile 8.3 s over 40 such queries).
-  Common queries are much faster.
+- **Slow queries.** Some [difficult searches](roadmap.md) still reach
+  the 20-second deadline. The [request guide](../api/README.md#errors-and-retries)
+  covers timeouts and bounded retries.
 - Joined street names have a fallback that can add work on misses.
 - **A street is one point**, so "nearest street" is nearest to that point,
   not to the road's line.
-- **Address ids** mostly answer 404 today, because the addresses and the id
-  index come from different Overture releases.
-- **Reverse and id are live but only spot-checked there**, not measured on a set.
+- **ID lookups** default to locators with null geometry. A shared Overture
+  release alone does not enable enrichment. The Worker needs a verified
+  `V1_ID_PIN` and a matching current record. Unknown IDs return 404.
 - **Data gaps are Overture's.** A place Overture does not have, v2 does not
   find.
 - The Worker is 32-bit (wasm32). Some faults show only there, not in local
@@ -223,7 +221,7 @@ answers.
 
 ## More
 
-- Contract draft: `docs/plans/2026-12-24-v2-contract-draft.md`
+- [Current API contract](../api/openapi.yaml)
 - What v2 carries over from v1: `docs/plans/2026-12-24-v2-carries-v1-forward.md`
 - Tie rules that make builds repeatable: `docs/plans/2026-12-24-v2-tie-rules.md`
 - Read counts and live cost: `docs/plans/2026-12-24-v2-reads-of-queries-that-find-little.md`
