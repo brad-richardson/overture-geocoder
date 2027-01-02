@@ -25,12 +25,11 @@ integrating Explore, adopting Durable Objects or changing DNS.
 
 ## Before widening access
 
-1. **Reduce expensive empty searches.** In a small Boston replay, eight
-   estimated numeric misses used 840 R2 range requests. Forty-six numeric
-   strict matches used 720. One miss took 18.2 seconds. Trace fallback
-   passes on the frozen fixtures, especially wrong localities and numbers.
-   Compare top-one and top-ten losses, reads and retries. Keep the valid
-   418-read address as a control before tightening limits.
+1. **Reduce the remaining search tail.** [Dictionary pruning](../plans/2027-01-02-v2-search-baseline.md)
+   cut two hosted misses from 455 to 385 R2 range attempts with unchanged
+   top tens. Both still took over ten seconds. Test cheaper typo lookup
+   and locality resolution against wrong numbers and contradictory places.
+   Keep the valid 341-read address as a control before tightening limits.
 2. **Check location accuracy.** [Building evidence](../plans/2027-01-02-v2-landmarks.md)
    fixes the two monitored landmark misses. Keep testing aliases across
    layers. English POI-only Eiffel Tower still misses. Investigate how
@@ -39,13 +38,11 @@ integrating Explore, adopting Durable Objects or changing DNS.
    Recheck Australian and Colombian misses and [Japanese and Taiwan
    formats](../plans/2027-01-02-v2-international-quality.md) against current
    sources. Distinguish changed records from reader regressions.
-3. **Measure service headroom.** Collect representative cold and warm
-   timings from multiple regions. Compare dashboard estimates with platform
-   errors, CPU, memory and bucket operations. Include concurrent cancellation,
-   429s, 503s and recovery. Revisit thresholds and a monthly cost budget
-   after real traffic. The initial 77 MiB live and 98 MiB preview Wasm
-   peaks exclude JS. The initial 565 ms first-batch and 24 ms repeat
-   autocomplete medians reflect eight requests each from one region.
+3. **Measure sustained load.** Repeat the [manual baseline](monitoring.md#measure-first-and-repeat-passes)
+   from different regions across releases. Local quota, timeout and
+   recovery checks passed. Compare platform errors, CPU and bucket totals
+   over longer windows. Wasm peaks exclude JS. Revisit thresholds and a
+   monthly cost budget after representative traffic.
 4. **Rehearse release and rollback.** Follow the [world runbook](../plans/2027-01-01-v2-world-release.md)
    on a new Overture release. Check V1 release alignment, runner disk and
    time margins, scores, strict baselines and read deltas. Verify the

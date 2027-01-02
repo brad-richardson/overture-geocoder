@@ -3,6 +3,11 @@ on:
   schedule:
     - cron: '37 */6 * * *'
   workflow_dispatch:
+    inputs:
+      baseline:
+        description: Measure first and repeat fixture passes on the V2 host
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -19,6 +24,12 @@ jobs:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
         with:
           persist-credentials: false
+      - name: Measure V2 service baseline
+        if: github.event_name == 'workflow_dispatch' && inputs.baseline
+        shell: bash
+        run: |
+          echo '### V2 service baseline' >> "$GITHUB_STEP_SUMMARY"
+          python3 -u -m scripts.proto_service_baseline "$ORIGIN" | sed 's/^/    /' | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Check V2 health, suggestions, submitted search and reverse
         shell: bash
         run: |
