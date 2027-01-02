@@ -64,7 +64,7 @@ curl -G "$V2/v2/search" --data-urlencode 'q=Main' -d 'layer=street,poi' \
 ```sh
 curl "$V2/v2/reverse?lat=42.292&lon=-71.036&layer=address,street&radius=0.5"
 curl "$V2/v2/reverse?lat=42.292&lon=-71.036&layer=division"
-curl "$V2/v2/id/f6477213-e399-495c-ba48-0268ca037582"
+curl "$V2/v2/id/62da5209-0a74-48da-a664-da979f5c8879"
 ```
 
 - Nearby search defaults to address, street and POI within 1 km. Roads use representative points. If dense results cut the search short, `geocoding.radius_searched` gives the covered distance in kilometers.
@@ -73,8 +73,111 @@ curl "$V2/v2/id/f6477213-e399-495c-ba48-0268ca037582"
 
 ## Reading a response
 
-Every successful GET returns a GeoJSON FeatureCollection. Search and reverse can return `features: []`. Read `features[i].properties.geocoding` for structured fields. Use `label` for display and `layer` to decide what matched. Keep postal codes and house numbers as strings. Missing fields are omitted. Synthetic streets and postcodes can lack an ID. Coordinates are longitude first and distances are in kilometers.
+Each successful API GET returns a GeoJSON FeatureCollection. An empty
+`features` array is a successful search with no matches. Keep the original
+parameters for replay. The `geocoding.query` summary can include a derived
+ranking center alongside a box and can omit default layers.
 
-`geocoding.data_version` and the `X-Data-Version` header identify the answering index build. ID lookups can also include `geocoding.id_index_version`. Keep `geocoding.attribution` and follow the [Overture data attribution guidance](https://docs.overturemaps.org/attribution/) linked by `geocoding.licence`.
+For each point, read `features[i].properties.geocoding`. Use `label` for
+display and `layer` to decide what matched. Coordinates are longitude first.
+Optional values are omitted. Keep house numbers, units and postal codes as
+strings. An address can lack a number. Synthetic streets and postcodes can
+lack an ID.
 
-Errors are JSON objects with `error` and `message`. Respect `Retry-After` on 429 and 503. Browser requests can use GET without credentials. HEAD omits the response body. OPTIONS preflight returns 204. Other methods return 405.
+| Forward `match` | What a client should expect |
+| --- | --- |
+| `prefix` | A suggestion can match an alias. Always allow full submission. |
+| `strict` | The first search pass succeeded. Normalization and alternate address readings still apply. Check the requested house and unit. |
+| `one_typo` | Approximate spelling contributed to retrieval. |
+| `ignored_locality` | The fallback relaxed place matching. Even an address result can be in a different town. Show the returned city and ask for confirmation when it matters. |
+
+Treat the strategy as an explanation of retrieval. There is no calibrated
+forward confidence score. `layer=address` excludes street fallbacks. Use
+`bbox` when the point must be within a known area. A reverse division's
+`distance` measures kilometers to its representative point even when the
+division contains the query. Its `confidence` is a V1 heuristic. The hierarchy
+can include the returned division itself, followed by its parents.
+
+### Versions and identity
+
+`geocoding.version` identifies the envelope format. The API major version
+is in the path. `X-Data-Version` matches `geocoding.data_version`.
+
+| Request | Meaning of `data_version` |
+| --- | --- |
+| Search, autocomplete, nearby reverse | Selected V2 index generation |
+| Administrative reverse | Answering V1 build, with `source=v1/reverse` |
+| ID | Selected V2 generation, even for a registry-only locator. Use `id_index_version` for the registry build and the feature's `last_seen_release` for its last Overture release when present. |
+
+An ID from search can resolve to a locator even if the registry reports
+`exists_in_current_release=true`. Check for null geometry. A returned bbox
+can describe a single point and must have positive area before reuse as a
+query box. Never assume a locator supplies a new point or a label.
+
+Preserve `geocoding.attribution` and follow the [Overture attribution
+guidance](https://docs.overturemaps.org/attribution/) linked by
+`geocoding.licence`. Allow new optional fields and matching strategies.
+Ranking, labels and result availability can change on a data or reader update.
+
+### Python and JavaScript
+
+The repository's Python and JavaScript packages target V1. Changing the
+base URL alone can produce an empty result or a rejected request. These
+examples read the V2 envelope directly on the experimental host.
+
+```python
+import json
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+
+params = urlencode({"q": "Keizersgracht 109 Amsterdam", "layer": "address"})
+request = Request("https://geocoder-v2.bradr.dev/v2/search?" + params,
+                  headers={"User-Agent": "GeocoderExample/1.0"})
+with urlopen(request, timeout=25) as response:
+    data = json.load(response)
+for feature in data["features"]:
+    address = feature["properties"]["geocoding"]
+    print(address["label"], address["match"], address.get("unit"))
+print(data["geocoding"]["attribution"])
+```
+
+```js
+const url = new URL("https://geocoder-v2.bradr.dev/v2/id/62da5209-0a74-48da-a664-da979f5c8879");
+const response = await fetch(url);
+if (!response.ok) throw new Error(`ID lookup failed (${response.status})`);
+const data = await response.json();
+const feature = data.features[0];
+if (feature.geometry === null) {
+  console.log("Locator", feature.id, feature.bbox);
+} else {
+  console.log(feature.properties.geocoding.label, feature.geometry.coordinates);
+}
+console.log(data.geocoding.attribution);
+```
+
+### Errors and retries
+
+API errors include a machine-readable `error` code and a human-readable
+`message`. Branch on HTTP status and code. Allow an unfamiliar code or an
+upstream failure without a JSON body. Never treat an error as an empty hit list.
+
+| Status | Handling |
+| --- | --- |
+| 400, 405 | Correct the parameters or method before resubmitting. |
+| 404 | Check the route or handle an unknown ID. |
+| 429 | Pause requests in that quota group for `Retry-After` seconds. |
+| 501 | The deployment lacks that capability. Disable it or offer full search if suggestions are unavailable. |
+| 502 | The upstream service failed or returned an invalid record. |
+| 503 | Storage or capacity can be unavailable. `search_busy` and `search_timeout` also return this status. Wait at least `Retry-After` seconds and bound retries. |
+
+Browser clients can read `X-Data-Version` and `Retry-After` cross-origin
+without credentials. HEAD omits the body. OPTIONS preflight returns 204.
+Other methods return 405.
+
+## Check the contract locally
+
+With the [CI Python dependencies](../../.github/workflows/ci.yml) installed
+(including `jsonschema==4.25.1`), run `pytest tests/test_proto_openapi.py`
+from the repository root to check examples and invalid responses offline.
+Run `cargo test -p geocoder-proto --test contract` in `crates/` to check
+the implementation with local fixtures.

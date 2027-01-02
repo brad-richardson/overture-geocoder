@@ -947,6 +947,12 @@ fn division_feature(result: &Value) -> Option<(Value, f64, f64)> {
     let lat = result["lat"].as_f64()?;
     let lon = result["lon"].as_f64()?;
     let distance = result["distance_km"].as_f64()?;
+    let hierarchy = result["hierarchy"].as_array()?;
+    for entry in hierarchy {
+        for key in ["gers_id", "subtype", "name"] {
+            entry[key].as_str()?;
+        }
+    }
     let bounds = result["boundingbox"].as_array()?;
     let [w, s, e, n] = bounds.as_slice() else {
         return None;
@@ -981,7 +987,7 @@ fn division_feature(result: &Value) -> Option<(Value, f64, f64)> {
     let geo = &mut item["properties"]["geocoding"];
     geo["distance"] = json!(distance);
     geo["confidence"] = json!(result["confidence"].as_str()?);
-    geo["hierarchy"] = json!(result["hierarchy"].as_array()?);
+    geo["hierarchy"] = json!(hierarchy);
     Some((item, lon, lat))
 }
 
@@ -1067,6 +1073,23 @@ pub async fn id_answer<S: Storage>(
         || !(south..=90.0).contains(&north)
     {
         return error(502, "id_index_unreadable", "unexpected id or invalid bbox");
+    }
+    // Missing registry metadata is allowed. Reject a malformed record before
+    // enrichment so a successful response always has the advertised types.
+    for key in [
+        "feature_type",
+        "theme",
+        "last_seen_release",
+        "overture_path",
+        "data_version",
+    ] {
+        if !v1[key].is_null() && !v1[key].is_string() {
+            return error(502, "id_index_unreadable", "invalid ID metadata");
+        }
+    }
+    let current = &v1["exists_in_current_release"];
+    if !current.is_null() && !current.is_boolean() {
+        return error(502, "id_index_unreadable", "invalid ID metadata");
     }
     if let Some(tables) = tables.filter(|_| aligned) {
         match reverse::by_id(
@@ -1171,6 +1194,10 @@ mod tests {
             let headers = response_headers(status, &Value::Null);
             assert!(headers.contains(&("Access-Control-Allow-Origin", "*")));
             assert!(headers.contains(&("Retry-After", wait)));
+            assert!(headers.contains(&(
+                "Access-Control-Expose-Headers",
+                "X-Data-Version, Retry-After"
+            )));
         }
         let body = collection(vec![], Value::Null, "build-1");
         assert!(response_headers(200, &body).contains(&("X-Data-Version", "build-1")));

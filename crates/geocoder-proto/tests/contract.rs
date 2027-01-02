@@ -158,6 +158,22 @@ fn independent_build_steps_contract_and_pinning() {
     assert_eq!(matched["features"][0]["id"], id);
     assert_eq!(matched["geocoding"]["id_result"], "feature");
     assert_eq!(matched["geocoding"]["id_index_version"], "build1");
+    for (key, bad) in [
+        ("exists_in_current_release", json!("false")),
+        ("last_seen_release", json!(2026)),
+        ("theme", json!([])),
+        ("overture_path", json!(true)),
+        ("feature_type", json!({})),
+        ("data_version", json!(123)),
+    ] {
+        let mut invalid = v1.clone();
+        invalid[key] = bad;
+        for pin in [None, Some("build1")] {
+            let (status, body, reads, _) = lookup(&invalid, pin);
+            assert_eq!((status, reads), (502, 0), "{key}");
+            assert_eq!(body["error"], "id_index_unreadable");
+        }
+    }
     for pin in [None, Some("other")] {
         let (status, unpaired, reads, _) = lookup(&v1, pin);
         assert_eq!((status, reads), (200, 0));
@@ -234,6 +250,18 @@ fn division_reverse_uses_the_requested_point_and_upstream_generation() {
     assert_eq!(geo["type"], "city");
     assert_eq!(geo["distance"], 5.23);
     assert_eq!(geo["hierarchy"], upstream["hierarchy"]);
+    for invalid in [
+        json!(null),
+        json!({"gers_id":"county-1","subtype":"county"}),
+        json!({"gers_id":42,"name":"Norfolk","subtype":"county"}),
+        json!({"gers_id":"county-1","name":"Norfolk","subtype":false}),
+    ] {
+        let mut broken = upstream.clone();
+        broken["hierarchy"][0] = invalid;
+        let (status, body, _, _) = ask(&args, 200, broken);
+        assert_eq!(status, 502);
+        assert_eq!(body["error"], "division_unreadable");
+    }
     assert_eq!(ask(&args, 200, json!({"data_version":"broken"})).0, 502);
     assert_eq!(ask(&args, 503, json!(null)).0, 502);
     assert_eq!(ask(&args, 429, json!(null)).0, 429);

@@ -78,7 +78,7 @@ jobs:
           # pytest-xdist is REQUIRED, not optional: pytest.ini sets `-n auto`,
           # so CI cannot collect without it. Versions pinned per the
           # cold-start policy in tests/test_workflow_dependency_pinning.py.
-          pip install pytest==9.2.0 pytest-xdist==3.8.0 pyyaml==6.0.4 h3==4.5.1 shapely==2.2.0
+          pip install pytest==9.2.0 pytest-xdist==3.8.0 pyyaml==6.0.4 jsonschema==4.25.1 h3==4.5.1 shapely==2.2.0
       - name: Run pipeline tests
         # No -m filter: CI always runs the ENTIRE suite. Parallelism comes from
         # pytest.ini's `-n auto --dist worksteal`, never from running less.

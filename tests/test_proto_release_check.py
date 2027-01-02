@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import importlib.util
+import subprocess
 from pathlib import Path
+
+import yaml
 
 ROOT = Path(__file__).parents[1]
 _spec = importlib.util.spec_from_file_location(
@@ -64,3 +67,39 @@ def test_the_workflow_runs_the_check_before_any_fetch_and_only_by_hand():
     # No delete of any kind, and nothing of v1's.
     for word in (" rm ", "s3 rb", "delete", "geocoder-shards", "wrangler"):
         assert word not in text
+
+
+def test_reusing_a_candidate_skips_the_build_and_still_needs_approval():
+    workflow = yaml.safe_load((ROOT / ".github/workflows/v2-monthly-build.yml").read_text())
+    jobs = workflow["jobs"]
+    assert jobs["build"]["if"] == "inputs.operation == 'verify' || inputs.operation == 'activate'"
+    assert jobs["verify"]["needs"] == "build"
+    inspect = jobs["inspect"]
+    assert inspect["needs"] == "preflight"
+    assert inspect["if"] == "inputs.operation == 'inspect' || inputs.operation == 'promote'"
+    assert "proto_publish inspect" in inspect["steps"][-1]["run"]
+    switch = jobs["switch"]
+    assert switch["environment"] == "v2-switch" and "inspect" in switch["needs"]
+    assert "(.reviewers | length) > 0" in switch["steps"][0]["run"]
+    assert "inputs.operation == 'inspect'" not in switch["if"]
+    assert "inputs.operation == 'promote' && needs.inspect.result == 'success'" in switch["if"]
+    assert "needs.inspect.outputs.snapshot != ''" in switch["if"]
+    step = switch["steps"][-1]
+    assert step["env"]["SNAPSHOT"] == "${{ needs.inspect.outputs.snapshot }}"
+    assert 'promote --prefix "$CANDIDATE" --snapshot "$SNAPSHOT"' in step["run"]
+
+    # In particular, a forgotten operation must not turn a prefix into a fresh build.
+    preflight = jobs["preflight"]["steps"][0]["run"]
+    prefix = "candidates/2026-12-16.0.123.1/"
+    for operation, candidate, rollback, release, ok in [
+        ("verify", "", "", NOW, True), ("activate", "", "", "", True),
+        ("inspect", prefix, "", "", True), ("promote", prefix, "", "", True),
+        ("rollback", "", prefix, "", True), ("promote", "", "", "", False),
+        ("verify", prefix, "", "", False), ("activate", prefix, "", "", False),
+        ("promote", prefix, prefix, "", False), ("promote", prefix, "", NOW, False),
+        ("other", "", "", "", False),
+    ]:
+        env = dict(OPERATION=operation, RELEASE=release, CANDIDATE=candidate, ROLLBACK_FROM=rollback,
+                   KEY_ID="id", KEY="key", ENDPOINT="https://fixture.r2.cloudflarestorage.com")
+        result = subprocess.run(["bash", "-e", "-c", preflight], env=env)
+        assert (result.returncode == 0) == ok, (operation, candidate, rollback, release)
