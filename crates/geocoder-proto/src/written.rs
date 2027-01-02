@@ -152,9 +152,8 @@ pub fn japanese_small_to_large(text: &str) -> Option<String> {
     let mut plain = String::with_capacity(text.len());
     for ch in text.chars() {
         match ch {
-            '０'..='９' => plain.push(char::from(b'0' + (ch as u32 - '０' as u32) as u8)),
             '－' | 'ー' | '‐' | '−' | '―' | '—' | '–' => plain.push('-'),
-            other => plain.push(other),
+            other => plain.push(fold_digit(other)),
         }
     }
     let chars: Vec<char> = plain.chars().collect();
@@ -347,10 +346,24 @@ pub fn long_form_variants(sequence: &[String], saints_only: bool) -> Vec<Vec<Str
 }
 
 /// Whether a token is what is written after a house number as part of it:
-/// one letter, or "bis", "ter", "quater".
+/// one letter, "bis", "ter", "quater", or Taiwan's 號 marker.
 pub fn is_number_suffix(token: &str) -> bool {
-    matches!(token, "bis" | "ter" | "quater")
+    matches!(token, "bis" | "ter" | "quater" | "號")
         || (token.len() == 1 && token.chars().all(|ch| ch.is_ascii_alphabetic()))
+}
+
+/// The query tokenizer already folds digit width. Compare old and new TW
+/// blocks in place, keeping the original number for display and reverse.
+/// A bare number and one ending in 號 can identify different addresses.
+pub(crate) fn taiwan_number_matches(stored: &str, query: &str) -> bool {
+    stored.chars().map(fold_digit).eq(query.chars())
+}
+
+fn fold_digit(ch: char) -> char {
+    match ch {
+        '０'..='９' => char::from(b'0' + (ch as u32 - '０' as u32) as u8),
+        _ => ch,
+    }
 }
 
 /// The other ways one house number is written: "5b" for "5bis", "5bis" for
@@ -375,6 +388,9 @@ pub fn number_forms(number: &str) -> Vec<String> {
 
 /// "12b" as house number 12, unit "b": `(number, unit)`.
 pub fn number_and_unit(number: &str) -> Option<(&str, &str)> {
+    if number.ends_with('號') {
+        return None;
+    }
     let digits = number.chars().take_while(char::is_ascii_digit).count();
     (digits > 0 && digits < number.len()).then(|| number.split_at(digits))
 }

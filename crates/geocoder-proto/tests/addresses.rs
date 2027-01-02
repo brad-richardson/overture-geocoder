@@ -63,6 +63,22 @@ fn house_matches_the_requested_postcode_and_number_components() {
         "",
         &[("1234", "", ""), ("1 234", "", ""), ("12 34", "", "")],
     );
+    add(
+        "TW",
+        "三民里",
+        "三民路",
+        "",
+        &[
+            ("１２", "之１號", ""),
+            ("１２號", "３樓", ""),
+            ("１３", "之２號", ""),
+            ("１４號", "", ""),
+            ("15號", "", ""),
+            ("16", "號", ""),
+        ],
+    );
+    // A lane off the requested road has 13號, but the road has only 13.
+    add("TW", "三民里", "三民路７巷", "", &[("１３號", "", "")]);
     fs::write(dir.join("rows"), rows).unwrap();
     fs::write(dir.join("numbers.bin"), numbers).unwrap();
     let status = Command::new(env!("CARGO_BIN_EXE_proto-build"))
@@ -90,6 +106,15 @@ fn house_matches_the_requested_postcode_and_number_components() {
     };
     for explicit in [false, true] {
         for q in [
+            "三民路13號, 三民里, TW",
+            "三民路 13 號, 三民里, TW",
+            "三民路 13 號",
+            "13號 三民路",
+            "三民路13號",
+            "三民路 １３號, 三民里",
+            "三民路 14, 三民里, TW",
+            "三民路15h, 三民里, TW",
+            "三民路16號, 三民里, TW",
             "12 Main Street 01234",
             "10 Main Street 01235",
             "01234 12",
@@ -112,6 +137,27 @@ fn house_matches_the_requested_postcode_and_number_components() {
         assert_eq!(hit["postcode"], "01235");
         assert_eq!(hit["housenumber"], "14");
         assert_eq!(hit["unit"], "B");
+        // Both rows can be present on one street. Preserve the spelling
+        // and unit from the selected source row, including digit width.
+        for (q, house, unit) in [
+            ("三民路12號, 三民里, TW", "１２號", "３樓"),
+            ("三民路 １２號, 三民里, TW", "１２號", "３樓"),
+            ("12號 三民路, 三民里, TW", "１２號", "３樓"),
+            ("三民路 12, 三民里, TW", "１２", "之１號"),
+            ("三民路１５號", "15號", ""),
+            ("三民路7巷13號, 三民里, TW", "１３號", ""),
+        ] {
+            let results = search(q, explicit);
+            let hit = &results[0];
+            assert_eq!(hit["housenumber"], house, "{q}: {results:?}");
+            assert_eq!(hit["unit"].as_str().unwrap_or(""), unit, "{q}");
+            assert!(
+                results
+                    .iter()
+                    .all(|r| r["layer"] != "address" || r["housenumber"] == house),
+                "{q}: {results:?}"
+            );
+        }
         for (q, n) in [
             ("12 Main Street 01235", "12"),
             ("01235 12", "12"),
