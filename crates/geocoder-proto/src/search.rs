@@ -21,6 +21,8 @@
 //! Every storage access is counted, because reads and bytes per query are what
 //! a Worker would pay for.
 
+mod landmark;
+
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::future::Future;
@@ -201,6 +203,8 @@ pub struct Hit {
     pub prominence: f64,
     /// The query's trailing words were matched as this record's place.
     pub locality_matched: bool,
+    /// The interpretation that matched a full multiword name or alias.
+    pub(crate) exact_reading: Option<usize>,
     /// The record's last field: a division's extent, or the short ids of
     /// the divisions containing anything else.
     pub extra: String,
@@ -3960,11 +3964,11 @@ impl<S: Storage> Index<S> {
                 }
             }
         }
-        if !query.autocomplete
+        let global_name = !query.autocomplete
             && query.proximity.is_none()
             && mode == Mode::Strict
-            && hits.iter().all(|h| h.numbered == Numbered::No)
-        {
+            && hits.iter().all(|h| h.numbered == Numbered::No);
+        if global_name {
             corroborate(&mut hits, query.text);
         }
         // "1600 Pennsylvania Avenue, Washington DC": the address is on
@@ -3990,6 +3994,10 @@ impl<S: Storage> Index<S> {
                 .total_cmp(&left.score)
                 .then(left.id.cmp(&right.id))
         });
+        if global_name {
+            self.prefer_landmark(&mut hits, &candidates, interpretations, query, scope)
+                .await;
+        }
         hits.truncate(query.limit);
         hits
     }
@@ -4422,7 +4430,10 @@ impl<S: Storage> Index<S> {
                 // Already a hit under another reading of the query: keep the
                 // better-scoring one.
                 match hits.iter_mut().find(|hit| hit.id == id) {
-                    Some(existing) if existing.score < score => existing.score = score,
+                    Some(existing) if existing.score < score => {
+                        existing.score = score;
+                        existing.exact_reading = whole_name.then_some(candidate.interpretation);
+                    }
                     _ => {}
                 }
                 continue;
@@ -4466,6 +4477,7 @@ impl<S: Storage> Index<S> {
                 kind: kind.to_string(),
                 prominence,
                 locality_matched,
+                exact_reading: whole_name.then_some(candidate.interpretation),
                 extra: fields[FIELD_EXTRA].to_string(),
                 postcode: found
                     .as_ref()

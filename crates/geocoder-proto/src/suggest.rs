@@ -164,6 +164,7 @@ pub(crate) fn rank(page: &[u8], prefix: &str, query: &Query<'_>) -> Result<Vec<H
             kind: kind.into(),
             prominence: f[7].parse().map_err(|_| err)?,
             locality_matched: false,
+            exact_reading: None,
             extra: f[FIELD_EXTRA].into(),
             postcode: String::new(),
             numbered: Numbered::No,

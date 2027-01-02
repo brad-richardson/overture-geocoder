@@ -42,7 +42,7 @@ Analytics Engine read access, use `python3 -m scripts.proto_dashboard`.
 
 ## Check the live API
 
-The public job makes four availability probes followed by eleven requests
+The public job makes four availability probes followed by thirteen requests
 for [world regressions](../../scripts/proto_regressions.py). It needs no
 cloud credentials, index download, build or deployment. Forks opt in by
 setting the repository variable `V2_MONITOR_ORIGIN` to their own HTTPS
@@ -68,14 +68,15 @@ redirects and a 128 KiB response limit. The combined job has a nine-minute limit
 It reports client elapsed milliseconds, status and logical reads and exits
 nonzero on failures. It omits URLs, response text and exception details.
 
-World verification replays the same ten cases on the downloaded candidate
-before writing its verification receipt. Eight checks require the expected
+World verification replays the same twelve cases on the downloaded candidate
+before writing its verification receipt. Eleven checks require the expected
 first result or empty collection. They cover an accented prefix, Japanese
 text, a locality, a street, US and Taiwan numbers, a bounded POI and a
 hard exclusion. Positive cases check location as well as layer and text.
-Unbounded Opera House and Eiffel Tower searches currently rank namesakes
-first. Their relevance is advisory, marked `known_miss`. HTTP and contract
-failures still fail the run. Promote those cases to required after a fix.
+The [landmark checks](../plans/2027-01-02-v2-landmarks.md) require the
+Opera House and Tour Eiffel POIs at their sites and the unfiltered English
+tower query to find the building. English POI-only relevance remains
+advisory, marked `known_miss`. HTTP and contract failures still fail the run.
 These examples supplement the [1,690-case build comparison](../plans/2027-01-02-v2-quality.md).
 
 Check failed runs in Actions. A `generation_mismatch` during an index change
