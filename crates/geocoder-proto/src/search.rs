@@ -310,7 +310,8 @@ struct Scope<'a> {
     removed_postcode: Option<&'a str>,
     /// Exact house components and associated reading, so a wider pass
     /// can't turn 1/234 into a match to an unrelated 12/34.
-    multipart: Option<(usize, crate::written::Multipart<'a>)>,
+    local: Option<&'a crate::written::LocalAddress<'a>>,
+    multipart: Option<usize>,
 }
 
 impl Scope<'_> {
@@ -703,12 +704,12 @@ struct Interpretation {
 impl Interpretation {
     /// Add at most one strict reading after all spelling variants. Keep the
     /// existing order of locality lookups and the usual bound on town length.
-    fn add_multipart<'a>(
+    fn add_multipart(
         readings: &mut Vec<Self>,
-        text: &'a str,
-    ) -> Option<(usize, crate::written::Multipart<'a>)> {
-        let parts = crate::written::multipart(text)?;
-        let locality = tokenize_query(parts.locality);
+        local: &crate::written::LocalAddress<'_>,
+    ) -> Option<usize> {
+        let parts = local.parts.as_ref()?;
+        let locality = tokenize_query(local.text.split_once(',')?.1);
         let at = readings.iter().position(|r| r.locality == locality)?;
         let sequence = tokenize_query(parts.street);
         if sequence.is_empty() {
@@ -727,7 +728,7 @@ impl Interpretation {
                 sequence,
                 locality,
                 prefix_last: false,
-                number: Some(normalize_number(parts.number)),
+                number: Some(normalize_number(&parts.number)),
                 number_last: true,
                 respelled: false,
                 joined: false,
@@ -735,7 +736,7 @@ impl Interpretation {
                 postcode: None,
             },
         );
-        Some((at, parts))
+        Some(at)
     }
 
     /// A trailing numeric postcode may be part of a locality
@@ -2156,7 +2157,10 @@ impl<S: Storage> Index<S> {
         // A postcode on a street block does not describe every number in it.
         // Filter *before* choosing between units, spellings or completions.
         let eligible = |row: &&NumberRow| {
-            bbox.is_none_or(|b| b.contains(row.lon, row.lat))
+            (written_number.is_some()
+                || row.written.is_empty()
+                || !crate::written::separated(&row.written, country))
+                && bbox.is_none_or(|b| b.contains(row.lon, row.lat))
                 && postcode.is_none_or(|code| {
                     crate::numbers::postcode_key(&row.postcode).eq_ignore_ascii_case(code)
                 })
@@ -2166,7 +2170,14 @@ impl<S: Storage> Index<S> {
             // original separators and component boundaries as well.
             return rows
                 .iter()
-                .filter(|row| row.number == number && row.written.eq_ignore_ascii_case(given))
+                .filter(|row| {
+                    let source = if row.written.is_empty() {
+                        &row.number
+                    } else {
+                        &row.written
+                    };
+                    row.number == number && source.eq_ignore_ascii_case(given)
+                })
                 .filter(eligible)
                 .min_by_key(|row| row.unit.len())
                 .cloned();
@@ -2428,19 +2439,32 @@ impl<S: Storage> Index<S> {
             });
             *self.typed_codes.borrow_mut() = codes;
         }
-        let mut removed_postcode = None;
-        let rewritten = if self.written_on.get() {
-            crate::written::japanese_small_to_large(query.text).or_else(|| {
-                let (rewritten, code) =
-                    crate::written::split_postcode(query.text, self.tables.numbers_newer)?;
-                removed_postcode = Some(code);
-                Some(rewritten)
-            })
+        let written = self.written_on.get();
+        let japanese = if written {
+            crate::written::japanese_small_to_large(query.text)
+        } else {
+            None
+        };
+        let local = if written && self.tables.numbers_newer && !query.autocomplete {
+            match japanese.as_deref() {
+                Some(text) => crate::written::native_japanese(text),
+                None => crate::written::local_address(query.text),
+            }
+        } else {
+            None
+        };
+        let split = if written && japanese.is_none() && local.is_none() {
+            crate::written::split_postcode(query.text, self.tables.numbers_newer)
         } else {
             None
         };
         let query = &Query {
-            text: rewritten.as_deref().unwrap_or(query.text),
+            text: local
+                .as_ref()
+                .map(|l| l.text.as_str())
+                .or(japanese.as_deref())
+                .or_else(|| split.as_ref().map(|(text, _)| text.as_str()))
+                .unwrap_or(query.text),
             ..*query
         };
         let words: Vec<&str> = query.text.split_whitespace().collect();
@@ -2841,11 +2865,9 @@ impl<S: Storage> Index<S> {
             interpretations = kept;
         }
 
-        let multipart = if self.written_on.get() && self.tables.numbers_newer {
-            Interpretation::add_multipart(&mut interpretations, query.text)
-        } else {
-            None
-        };
+        let multipart = local
+            .as_ref()
+            .and_then(|address| Interpretation::add_multipart(&mut interpretations, address));
 
         // Which divisions the trailing words of each interpretation name.
         // Interpretations run from the shortest locality to the longest. Once
@@ -2944,6 +2966,7 @@ impl<S: Storage> Index<S> {
                         us_state: None,
                         removed_postcode: None,
                         multipart: None,
+                        local: None,
                     },
                     &mut hits,
                     &mut seen,
@@ -3055,8 +3078,9 @@ impl<S: Storage> Index<S> {
         let scope = Scope {
             areas: &areas,
             us_state: us_state_code(written_suffix),
-            removed_postcode: removed_postcode.as_deref(),
+            removed_postcode: split.as_ref().map(|(_, code)| code.as_str()),
             multipart,
+            local: local.as_ref(),
         };
         for mode in [
             Mode::Strict,
@@ -3225,7 +3249,7 @@ impl<S: Storage> Index<S> {
         scope: &Scope<'_>,
     ) -> HashMap<(u32, usize), Candidate> {
         let mut pool: HashMap<(u32, usize), Candidate> = HashMap::new();
-        if mode != Mode::Strict && scope.multipart.as_ref().is_some_and(|(at, _)| index == *at) {
+        if mode != Mode::Strict && scope.multipart == Some(index) {
             return pool;
         }
         if !query
@@ -4027,23 +4051,30 @@ impl<S: Storage> Index<S> {
                 continue;
             };
             let interpretation = &interpretations[candidate.interpretation];
+            let unqualified;
             let mut given = None;
-            if let Some((at, parts)) = &scope.multipart {
-                if candidate.interpretation == *at {
-                    if fields[FIELD_KIND] != "address"
-                        || fields[6] != parts.country
-                        || tokenize_query(fields[1]) != interpretation.sequence
-                    {
+            if fields[FIELD_KIND] == "address" && interpretation.number.is_some() {
+                if let Some(local) = scope.local {
+                    if fields[6] != local.country {
                         continue;
                     }
-                    given = Some(parts.number);
-                } else if fields[6] == parts.country
-                    && fields[FIELD_KIND] == "address"
-                    && interpretation.number.is_some()
+                    if let Some(parts) = &local.parts {
+                        // Never let a secondary reading lose a number component,
+                        // even when the town exceeded the locality word budget.
+                        if scope.multipart != Some(candidate.interpretation)
+                            || tokenize_query(fields[1]) != interpretation.sequence
+                        {
+                            continue;
+                        }
+                        given = Some(parts.number.as_str());
+                    }
+                } else if self.written_on.get() && self.tables.numbers_newer && !query.autocomplete
                 {
-                    // A joined or partial fallback would lose the boundary.
-                    continue;
+                    unqualified = crate::written::unqualified_number(query.text, fields[6]);
+                    given = unqualified.as_deref();
                 }
+            } else if scope.multipart == Some(candidate.interpretation) {
+                continue;
             }
             let division = is_division(&fields);
             let brand_tokens = tokenize(fields[2]);
@@ -4158,7 +4189,11 @@ impl<S: Storage> Index<S> {
                                     .split(' ')
                                     .any(|short| short == area.short_id)
                             } else {
-                                area.covers(lat, lon)
+                                // A nearby town can repeat the exact same street grid.
+                                // For a multipart reading require a matching city,
+                                // postal alias or actual containment above.
+                                scope.multipart != Some(candidate.interpretation)
+                                    && area.covers(lat, lon)
                             }
                         })
                 };
@@ -4240,7 +4275,11 @@ impl<S: Storage> Index<S> {
                         } else {
                             None
                         };
-                        let code = interpretation.postcode.as_deref().or(context_code);
+                        let code = scope
+                            .local
+                            .and_then(|local| local.postcode.as_deref())
+                            .or(interpretation.postcode.as_deref())
+                            .or(context_code);
                         found = self
                             .house_number(
                                 fields[0],
@@ -4254,8 +4293,12 @@ impl<S: Storage> Index<S> {
                             )
                             .await;
                         // A postcode with only a number must yield that exact
-                        // address. Don't stand in for a multipart guess either.
-                        if found.is_none() && (interpretation.name.is_empty() || given.is_some()) {
+                        // address. Keep street fallback for Japanese addresses
+                        // whose final number component is missing in newer data.
+                        if found.is_none()
+                            && (interpretation.name.is_empty()
+                                || (given.is_some() && fields[6] != "JP"))
+                        {
                             continue;
                         }
                         if found.is_some() {

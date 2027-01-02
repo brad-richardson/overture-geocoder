@@ -79,6 +79,99 @@ fn house_matches_the_requested_postcode_and_number_components() {
     );
     // A lane off the requested road has 13號, but the road has only 13.
     add("TW", "三民里", "三民路７巷", "", &[("１３號", "", "")]);
+    add(
+        "SK",
+        "Mesto",
+        "Lesná",
+        "",
+        &[("1234B", "", ""), ("12/34B", "", "")],
+    );
+    add(
+        "LT",
+        "Vilnius",
+        "Saulės g.",
+        "LT01234",
+        &[("5", "", "LT-01234"), ("15", "", "LT-01234")],
+    );
+    add(
+        "CA",
+        "Ottawa",
+        "Maple Street",
+        "K1A0B1 K1A0B2",
+        &[("10", "A", "K1A0B1"), ("10", "B", "K1A0B2"), ("11", "", "")],
+    );
+    add(
+        "BR",
+        "Recife",
+        "Rua Verde",
+        "50000010",
+        &[("10", "", "50000-010")],
+    );
+    add(
+        "CH",
+        "Bern",
+        "Seestrasse",
+        "3000 3001",
+        &[
+            ("1.234", "", "3000"),
+            ("12.34", "", "3000"),
+            ("12.34", "X", "3001"),
+            ("1234", "", "3000"),
+            ("45.67", "", "3000"),
+        ],
+    );
+    add(
+        "EE",
+        "Tartu",
+        "Pikk",
+        "",
+        &[("1234", "", ""), ("12/34", "", "")],
+    );
+    add(
+        "NL",
+        "Delft",
+        "Kade",
+        "1234AB",
+        &[("12G3", "", "1234AB"), ("12-G3", "", "1234AB")],
+    );
+    add(
+        "AU",
+        "Sydney",
+        "Park Road",
+        "",
+        &[("1214", "", ""), ("12-14", "", ""), ("12", "", "")],
+    );
+    add(
+        "JP",
+        "板橋区",
+        "加賀二丁目",
+        "",
+        &[
+            ("65", "", ""),
+            ("67", "", ""),
+            ("6-7", "", ""),
+            ("12-34", "", ""),
+            ("12", "", ""),
+            ("34", "", ""),
+        ],
+    );
+    add(
+        "CO",
+        "Bogotá",
+        "CL 77",
+        "",
+        &[("12", "", ""), ("3 4", "", "")],
+    );
+    // A nearby locality point has a search radius but no polygon.
+    // Repeating street grids can put the same address in both towns.
+    add(
+        "CO",
+        "Soacha",
+        "CL 77",
+        "",
+        &[("5 6", "", ""), ("3 4", "", "")],
+    );
+    rows.push_str("abcdefff-0000-4000-8000-000000000000\tBogotá\t\tlocality\t\t\tCO\t200\t42\t-71\t0\t\tdivision\t\n");
     fs::write(dir.join("rows"), rows).unwrap();
     fs::write(dir.join("numbers.bin"), numbers).unwrap();
     let status = Command::new(env!("CARGO_BIN_EXE_proto-build"))
@@ -121,6 +214,30 @@ fn house_matches_the_requested_postcode_and_number_components() {
             "12 Main Street 99999",
             "12 Main Street, 01234 Testville MA",
             "Hlavná 123/4, Mesto, SK",
+            "Lesná 1/234B, Mesto, Slovensko",
+            "CL 7 123 4, Bogotá, Colombia",
+            "CL 7 # 123-4, Bogotá, Colombia",
+            "加賀二丁目6-5 板橋区 東京都",
+            "加賀二丁目 6-5 板橋区",
+            "CL 77 #1-2, Bogotá, CO",
+            "CL 77 #5-6, Bogotá, Colombia",
+            "Seestrasse 123.4, Bern, CH",
+            "Pikk 1/234, Tartu, EE",
+            "Kade 12G-3, Delft, NL",
+            "1-214 Park Road, Sydney, AU",
+            "Park Road 12-16, Sydney, AU",
+            "加賀二丁目 6-5, 板橋区, JP",
+            "板橋区加賀二丁目６番地５",
+            "加賀二丁目 ６－５, 板橋区, JP",
+            "加賀二丁目6-5, 板橋区, JP",
+            "板橋区加賀二丁目1234",
+            "Seestrasse 4567, Bern, CH",
+            "Seestrasse 12.34, 3002 Bern, CH",
+            "Kade 12-G3, 1234 CD Delft, NL",
+            "Saulės g. 5, LT-99999 Vilnius, LT",
+            "10 Maple Street, Ottawa K1A 0B9, CA",
+            "11 Maple Street, Ottawa K1A 0B1, Canada",
+            "Rua Verde 10, Recife 50000-011, BR",
             "CL 7 123 4, Bogotá, CO",
             "12 Main Street Testville 01234",
             "12 Main Street, 01234 Testville",
@@ -165,12 +282,63 @@ fn house_matches_the_requested_postcode_and_number_components() {
             ("12 Main Street, 01235 Testville", "12"),
             ("12 Main Street Testville 01235", "12"),
             ("Hlavná 12/34, Mesto, SK", "12/34"),
+            ("Lesná 12/34b, Mesto, Slovakia", "12/34B"),
+            ("Lesná 12/34B, Mesto, Slovensko", "12/34B"),
+            ("CL 7 12 34, Bogotá, Colombia", "12 34"),
+            ("CL 7 # 12-34, Bogotá, Colombia", "12 34"),
+            ("CL 77 #3-4, Bogotá, Colombia", "3 4"),
+            ("加賀二丁目 6-7 板橋区", "6-7"),
+            ("加賀二丁目6-7 板橋区", "6-7"),
+            ("Saulės g. 5, Vilnius, LT", "5"),
+            ("Saulės g. 5, LT-01234 Vilnius, Lithuania", "5"),
+            ("Seestrasse 12.34, Bern, CH", "12.34"),
+            ("Seestrasse 1.234, Bern, Switzerland", "1.234"),
+            ("Pikk 12/34, Tartu, EE", "12/34"),
+            ("Kade 12-G3, Delft, NL", "12-G3"),
+            ("12-14 Park Road, Sydney, AU", "12-14"),
+            ("Park Road 12-14, Sydney, Australia", "12-14"),
+            ("加賀二丁目 6-7, 板橋区, JP", "6-7"),
+            ("板橋区加賀二丁目６番地７", "6-7"),
+            ("加賀二丁目６－７, 板橋区, 日本", "6-7"),
+            ("板橋区加賀二丁目12番地34", "12-34"),
+            ("加賀二丁目12-34, 板橋区, Japan", "12-34"),
+            ("Seestrasse 1234, Bern, CH", "1234"),
+            ("Kade 12-G3, 1234 AB Delft, NL", "12-G3"),
+            ("Rua Verde 10, Recife 50000-010, Brasil", "10"),
+            ("Rua Verde 10, 50000010 Recife, BR", "10"),
             ("Hlavná 1/234, Mesto, SK", "1/234"),
             ("CL 7 12 34, Bogotá, CO", "12 34"),
             ("CL 7 1 234, Bogotá, CO", "1 234"),
         ] {
             let results = search(q, explicit);
-            assert_eq!(results[0]["housenumber"], n, "{q}: {results:?}");
+            assert_eq!(
+                results.first().map(|r| &r["housenumber"]),
+                Some(&json!(n)),
+                "{q}: {results:?}"
+            );
+        }
+        let hits = search("CL 77 #3-4, Bogotá, Colombia", explicit);
+        assert!(
+            hits.iter()
+                .all(|r| r["layer"] != "address" || r["city"] == "Bogotá"),
+            "{hits:?}"
+        );
+        let hits = search("Seestrasse 12.34, 3001 Bern, CH", explicit);
+        assert_eq!(hits[0]["unit"], "X");
+        assert_eq!(hits[0]["postcode"], "3001");
+        for q in [
+            "10 Maple Street, Ottawa K1A 0B2, Canada",
+            "10 Maple Street, K1A0B2 Ottawa, CA",
+        ] {
+            let results = search(q, explicit);
+            assert!(!results.is_empty(), "{q}");
+            assert_eq!(results[0]["unit"], "B", "{q}");
+            assert!(
+                results
+                    .iter()
+                    .all(|r| r["layer"] != "address" || r["postcode"] == "K1A0B2"),
+                "{q}: {results:?}"
+            );
         }
     }
     // A street block's point and the unit without a suffix are both
