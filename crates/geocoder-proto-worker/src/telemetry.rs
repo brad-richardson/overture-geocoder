@@ -14,6 +14,15 @@ pub(super) struct Metrics {
     pub r2_metadata: Cell<u64>,
     pub memory_hits: Cell<u64>,
     pub edge_hits: Cell<u64>,
+    pub active_searches: Cell<u32>,
+    pub table_wait_ms: Cell<u64>,
+    pub busy: Cell<bool>,
+    pub timed_out: Cell<bool>,
+    pub workers_dev: Cell<bool>,
+    shape: Cell<&'static str>,
+    outcome: Cell<&'static str>,
+    layer: Cell<&'static str>,
+    count: Cell<Option<usize>>,
 }
 
 impl Metrics {
@@ -33,7 +42,62 @@ impl Metrics {
         self.endpoint.set("division_reverse");
     }
 
-    fn doubles(&self, status: u16, elapsed_ms: u64, wasm_mib: usize) -> [f64; 8] {
+    pub fn query_shape(&self, text: &str, spatial: bool) {
+        self.shape
+            .set(match (text.chars().any(char::is_numeric), spatial) {
+                (true, true) => "number_spatial",
+                (true, false) => "number",
+                (false, true) => "text_spatial",
+                (false, false) => "text",
+            });
+    }
+
+    // Never copy text from the response, even for fields normally controlled
+    // by our reader. Some results come from an upstream service.
+    pub fn results(&self, body: &serde_json::Value) {
+        let Some(features) = body["features"].as_array() else {
+            return;
+        };
+        self.count.set(Some(features.len()));
+        let Some(first) = features.first() else {
+            self.outcome.set("empty");
+            return;
+        };
+        let props = &first["properties"]["geocoding"];
+        self.layer.set(match props["layer"].as_str() {
+            Some("address") => "address",
+            Some("street") => "street",
+            Some("division") => "division",
+            Some("poi") => "poi",
+            Some("building") => "building",
+            Some("postcode") => "postcode",
+            _ => "other",
+        });
+        self.outcome.set(match props["match"].as_str() {
+            Some("strict") => "strict",
+            Some("one_typo") => "one_typo",
+            Some("ignored_locality") => "ignored_locality",
+            _ => "hit",
+        });
+    }
+
+    fn outcome(&self, status: u16) -> &'static str {
+        if self.timed_out.get() {
+            return "timeout";
+        }
+        if self.busy.get() {
+            return "busy";
+        }
+        match status {
+            429 => "limited",
+            499 => "cancelled",
+            400..=599 => "error",
+            _ if self.outcome.get().is_empty() => "other",
+            _ => self.outcome.get(),
+        }
+    }
+
+    fn doubles(&self, status: u16, elapsed_ms: u64, wasm_mib: usize) -> [f64; 11] {
         [
             f64::from(status),
             elapsed_ms as f64,
@@ -43,6 +107,9 @@ impl Metrics {
             self.r2_metadata.get() as f64,
             self.memory_hits.get() as f64,
             self.edge_hits.get() as f64,
+            self.count.get().map_or(-1., |n| n as f64),
+            self.active_searches.get() as f64,
+            self.table_wait_ms.get() as f64,
         ]
     }
 
@@ -52,6 +119,14 @@ impl Metrics {
         let point = AnalyticsEngineDataPointBuilder::new()
             .indexes([label])
             .add_blob(label)
+            .add_blob(self.outcome(status))
+            .add_blob(self.layer.get())
+            .add_blob(self.shape.get())
+            .add_blob(if self.workers_dev.get() {
+                "workers_dev"
+            } else {
+                "custom"
+            })
             .doubles(self.doubles(status, elapsed_ms, super::memory_mb()))
             .build();
         // Metrics are never required to serve a response.
@@ -92,11 +167,36 @@ mod tests {
         metrics.r2_metadata.set(2);
         assert_eq!(
             metrics.doubles(200, 123, 88),
-            [200., 123., 88., 10., 1., 2., 3., 4.]
+            [200., 123., 88., 10., 1., 2., 3., 4., -1., 0., 0.]
         );
         assert_eq!(
             Metrics::default().doubles(429, 1, 4),
-            [429., 1., 4., 0., 0., 0., 0., 0.]
+            [429., 1., 4., 0., 0., 0., 0., 0., -1., 0., 0.]
         );
+    }
+
+    #[test]
+    fn outcomes_use_only_known_labels_and_distinguish_failure_from_no_match() {
+        let m = Metrics::default();
+        m.query_shape("123 private-pearl", true);
+        assert_eq!(m.shape.get(), "number_spatial");
+        m.results(
+            &serde_json::json!({"features": [{"properties":{"geocoding":{
+                "match":"sensitive", "layer":"sensitive", "label":"private-pearl"
+            }}}]}),
+        );
+        assert_eq!(m.outcome(200), "hit");
+        assert_eq!(m.layer.get(), "other");
+        assert_eq!(m.count.get(), Some(1));
+        let empty = Metrics::default();
+        empty.results(&serde_json::json!({"features":[]}));
+        assert_eq!(empty.outcome(200), "empty");
+        assert_eq!(empty.doubles(200, 2, 1)[8], 0.);
+        assert_eq!(empty.outcome(429), "limited");
+        assert_eq!(empty.outcome(503), "error");
+        empty.busy.set(true);
+        assert_eq!(empty.outcome(503), "busy");
+        empty.timed_out.set(true);
+        assert_eq!(empty.outcome(503), "timeout");
     }
 }

@@ -44,10 +44,10 @@ namespace_id = "2002"
 # Both ways to request suggestions share this separate per-IP allowance.
 simple = { limit = 240, period = 60 }
 
-# Optional request counters. Follow docs/v2/monitoring.md to enable them.
-# [[analytics_engine_datasets]]
-# binding = "V2_METRICS"
-# dataset = "geocoder_v2"
+# Fixed labels and counters only. See docs/v2/monitoring.md.
+[[analytics_engine_datasets]]
+binding = "V2_METRICS"
+dataset = "geocoder_v2"
 
 [vars]
 # For local comparisons only, pass --var PROTOTYPE_DIAGNOSTICS:1 to wrangler dev.
@@ -59,4 +59,4 @@ V1_ORIGIN = "https://geocoder.bradr.dev"
 # Resolve candidates/active-v1.json once per minute per isolate. Missing or
 # explicitly rolled back to null uses INDEX_PREFIX. Set to 0 to pin manually.
 FOLLOW_V2_RELEASE = "0"
-INDEX_PREFIX = "candidates/2026-12-16.0.53124746993.1/"
+INDEX_PREFIX = "candidates/2026-12-16.0.53206439294.1/"

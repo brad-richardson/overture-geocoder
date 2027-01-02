@@ -3,6 +3,7 @@
 //! reads and CPU for that layout; it shares nothing with the production
 //! Worker.
 
+mod budget;
 mod release;
 mod telemetry;
 
@@ -402,6 +403,7 @@ struct R2Storage {
     /// a query costs with nothing remembered).
     use_cache: bool,
     asked: RefCell<Vec<Asked>>,
+    slot: Option<budget::Slot>,
 }
 
 impl R2Storage {
@@ -448,6 +450,7 @@ impl R2Storage {
             cached: Cell::new(0),
             use_cache: number("cache") != Some(0) && number("mem") != Some(0),
             asked: RefCell::new(Vec::new()),
+            slot: None,
         }
     }
 
@@ -841,7 +844,14 @@ impl Storage for R2Storage {
         offset: u64,
         length: usize,
     ) -> std::result::Result<Vec<u8>, String> {
-        add(&self.net.wire.metrics.logical_ranges, 1);
+        let metrics = &self.net.wire.metrics;
+        if let Some(slot) = &self.slot {
+            if metrics.busy.get() || !slot.allow_read(metrics.logical_ranges.get()) {
+                metrics.busy.set(true);
+                return Err("search capacity exhausted".into());
+            }
+        }
+        add(&metrics.logical_ranges, 1);
         let key = (format!("{}{file}", self.net.prefix), offset, length);
         if self.use_cache {
             if let Some(block) = BLOCKS.with(|blocks| blocks.borrow_mut().get(&key)) {
@@ -1248,6 +1258,10 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
 async fn serve(req: Request, env: Env, ctx: Context, metrics: &Rc<Metrics>) -> Result<Response> {
     let started = Date::now().as_millis();
     let url = req.url()?;
+    metrics
+        .workers_dev
+        .set(url.host_str().is_some_and(|h| h.ends_with(".workers.dev")));
+    metrics.active_searches.set(budget::Slot::active());
     let wanted = path_route(url.path());
     metrics.classify(wanted, false);
     let diagnostics = env
@@ -1335,6 +1349,14 @@ async fn serve(req: Request, env: Env, ctx: Context, metrics: &Rc<Metrics>) -> R
         Ok(params) => params,
         Err(message) => return error(400, "invalid_request", message),
     };
+    if let Some(q) = params.get("q") {
+        metrics.query_shape(
+            q,
+            ["bbox", "viewbox", "proximity"]
+                .iter()
+                .any(|key| params.contains_key(*key)),
+        );
+    }
     if matches!(wanted, Route::Id(id) if !plausible_id(id)) {
         return json(
             400,
@@ -1378,6 +1400,7 @@ async fn serve(req: Request, env: Env, ctx: Context, metrics: &Rc<Metrics>) -> R
         metrics.division_reverse();
         let (status, body, _, _) =
             geocoder_proto::api::division_answer(&params, origin, v1_json).await;
+        metrics.results(&body);
         return json(status, &body);
     }
     let Ok(prefix) = release::resolve(&env, &ctx, metrics).await else {
@@ -1433,6 +1456,7 @@ async fn serve(req: Request, env: Env, ctx: Context, metrics: &Rc<Metrics>) -> R
             return error(503, "storage_unavailable", "cannot load suggestions");
         };
         flush_edge(&storage.net, &ctx);
+        metrics.results(&body);
         let mut response = json(status, &body)?;
         let headers = response.headers_mut();
         headers.set("X-Storage-Reads", &reads.to_string())?;
@@ -1570,6 +1594,7 @@ async fn serve(req: Request, env: Env, ctx: Context, metrics: &Rc<Metrics>) -> R
                 }
             }
         };
+        metrics.results(&body);
         let mut response = json(status, &body)?;
         let headers = response.headers_mut();
         headers.set("X-Storage-Reads", &reads.to_string())?;
@@ -1629,6 +1654,11 @@ async fn serve(req: Request, env: Env, ctx: Context, metrics: &Rc<Metrics>) -> R
         while held.is_none() {
             let since = LOADING.with(Cell::get);
             let now = Date::now().as_millis();
+            if budget::remaining_ms(started, now) == 0 {
+                metrics.table_wait_ms.set(now.saturating_sub(started));
+                metrics.timed_out.set(true);
+                return error(503, "search_timeout", "search deadline exceeded");
+            }
             // No load under way, or one that has not finished in this time
             // and is taken for lost: begin one (once per request).
             if since == 0 || now.saturating_sub(since) > LOAD_WAIT_MS {
@@ -1666,6 +1696,7 @@ async fn serve(req: Request, env: Env, ctx: Context, metrics: &Rc<Metrics>) -> R
         }
         waited = Date::now().as_millis().saturating_sub(started);
     }
+    metrics.table_wait_ms.set(waited);
     let tables = match held {
         Some(tables) => tables,
         None => {
@@ -1688,12 +1719,22 @@ async fn serve(req: Request, env: Env, ctx: Context, metrics: &Rc<Metrics>) -> R
         }
     };
     let loaded = Date::now().as_millis();
+    // Acquire only after the shared load. A cancelled waiter may never be
+    // polled again. Transfer the slot to the waitUntil task without yielding.
+    let Some(slot) = budget::Slot::acquire() else {
+        metrics.busy.set(true);
+        return error(503, "search_busy", "search capacity exhausted");
+    };
+    metrics.active_searches.set(budget::Slot::active());
+    let mut storage = storage;
+    storage.slot = Some(slot);
     let index = Index::new(storage, tables);
     // When the client goes away (a newer keystroke aborted this request)
     // the search starts nothing more: no storage read, no pass, no scoring.
     // `cancel=0` leaves it running to its end, to measure the difference.
     if params.get("cancel").map(String::as_str) != Some("0") {
         let signal = req.inner().signal();
+        let counters = Rc::clone(metrics);
         let rid = rid.clone();
         index.set_stop(move || {
             let gone = signal.aborted();
@@ -1707,7 +1748,7 @@ async fn serve(req: Request, env: Env, ctx: Context, metrics: &Rc<Metrics>) -> R
                     }
                 });
             }
-            gone
+            gone || counters.busy.get()
         });
     } else if let Some(rid) = rid.clone() {
         index.set_stop(move || {
@@ -1743,7 +1784,21 @@ async fn serve(req: Request, env: Env, ctx: Context, metrics: &Rc<Metrics>) -> R
     };
     let (search, answer) = search.remote_handle();
     ctx.wait_until(search);
-    let ((status, body, reads, bytes), index) = answer.await;
+    // Dropping a pending RemoteHandle cancels the remote future under
+    // waitUntil, releasing its storage and slot. Never report a partial
+    // result or an artificial empty collection as a successful search.
+    let remaining = budget::remaining_ms(started, Date::now().as_millis());
+    let timer = Delay::from(Duration::from_millis(remaining));
+    let ((status, body, reads, bytes), index) = match select(answer, Box::pin(timer)).await {
+        Either::Left((answer, _)) if !metrics.busy.get() => answer,
+        Either::Left(_) => return error(503, "search_busy", "search capacity exhausted"),
+        Either::Right(((), pending)) => {
+            drop(pending);
+            metrics.timed_out.set(true);
+            return error(503, "search_timeout", "search deadline exceeded");
+        }
+    };
+    metrics.results(&body);
     let finished = Date::now().as_millis();
     let storage = &index.storage().net;
     flush_edge(storage, &ctx);

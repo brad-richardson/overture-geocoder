@@ -34,23 +34,28 @@ changing the expectation. Compare recurring HTTP errors with the Worker
 error counts. A 429 means the request hit the rate limit. These fixed
 examples can warm caches and cannot establish global latency percentiles.
 
-## Optional Worker counters
+## Worker counters
 
-By default the prototype writes no Analytics Engine points. To opt in,
-uncomment the three `analytics_engine_datasets` lines in the
-[V2 Worker configuration](../../crates/geocoder-proto-worker/wrangler.toml)
-for binding `V2_METRICS` and dataset `geocoder_v2`, then deploy the V2
-Worker through the usual separate process. Leave observability and
-`PROTOTYPE_DIAGNOSTICS` disabled. Removing the binding and redeploying stops
-writes. The scheduled checks work either way.
+The experimental Worker binds `V2_METRICS` to the `geocoder_v2` Analytics
+Engine dataset. Keep observability and `PROTOTYPE_DIAGNOSTICS` disabled.
+Remove the binding and redeploy to stop writes. The availability monitor
+works independently.
 
-The Worker attempts one point per response including errors. The only text
-is a fixed endpoint label. No query, URL, ID, coordinates, IP, client
-headers or exception details enter the dataset.
+The Worker attempts one timestamped point per response. Only fixed labels
+and numeric counters enter the dataset. No query text or hashes, request
+URLs, client headers, IDs, IPs, coordinates or exception details are sent.
+The rate limiters still use the client IP separately. These counters
+can identify slow classes of requests and capacity problems. They cannot
+tell you which exact search failed or whether a result was correct.
+Use public fixtures or a volunteered example for reproductions.
 
 | Column | Meaning |
 | --- | --- |
 | `index1`, `blob1` | `health`, `autocomplete` (includes legacy suggestions), `search`, `reverse`, `division_reverse` (delegated), `id` or `other` |
+| `blob2` | Outcome (`strict`, `one_typo`, `ignored_locality`, `hit`, `empty`, `busy`, `timeout`, `cancelled`, `limited`, `error`, `other`) |
+| `blob3` | First layer (address, street, division, poi, building, postcode, other) or blank |
+| `blob4` | Search text class (`text` or `number` if any numeric character occurs, with `_spatial` for bbox, proximity or viewbox) or blank |
+| `blob5` | `custom` for the V2 hostname or `workers_dev` for workers.dev including version previews |
 | `double1` | HTTP status, including throttling and errors |
 | `double2` | Worker elapsed milliseconds through response preparation |
 | `double3` | Isolate Wasm linear memory in whole MiB, a high-water mark excluding JS memory |
@@ -59,24 +64,37 @@ headers or exception details enter the dataset.
 | `double6` | Other R2 operations including table GETs, HEADs, retries and release pointer reads |
 | `double7` | In-memory range hits |
 | `double8` | Edge-cache range hits |
+| `double9` | Feature count, zero for an empty collection and −1 without a collection |
+| `double10` | Active submitted searches on this isolate at admission, including this search, or at arrival for other requests |
+| `double11` | Milliseconds waiting for full search tables including failed waits, zero for warm or unrelated requests |
 
 Use the [Analytics Engine SQL API](../../crates/geocoder-worker/README.md#telemetry)
 with the V2 dataset. Group by status to separate 429s and 5xx errors from
 successful requests. Weight by the sample interval when estimating totals.
 
 ```sql
-SELECT blob1 AS endpoint, double1 AS status,
+SELECT blob1 AS endpoint, double1 AS status, blob2 AS outcome,
        SUM(_sample_interval) AS requests,
        SUM(_sample_interval * double2) / SUM(_sample_interval) AS mean_ms,
-       MAX(double3) AS observed_peak_mib,
+       quantileExactWeighted(0.95)(double2, _sample_interval) AS p95_ms,
+       MAX(double10) AS active, MAX(double3) AS observed_peak_mib,
        SUM(_sample_interval * double4) AS logical_reads,
        SUM(_sample_interval * double5) AS r2_ranges,
-       SUM(_sample_interval * double6) AS r2_other
+       SUM(_sample_interval * double6) AS r2_other,
+       SUM(_sample_interval * double8) AS edge_hits
 FROM geocoder_v2
-WHERE timestamp > NOW() - INTERVAL '1' DAY
-GROUP BY endpoint, status
+WHERE timestamp > NOW() - INTERVAL '1' DAY AND blob5 = 'custom'
+GROUP BY endpoint, status, outcome
 ORDER BY requests DESC
 ```
+
+For slow searches, group by `blob4` and compare `double11` with elapsed
+time. Inspect R2 reads alongside cache hits. For rising empty rates or
+unexpected streets in numeric searches, group by `blob3` and replay the
+address fixtures. Check `busy` against concurrent search counts and
+`timeout` against R2 latency before adjusting limits. Low traffic can
+make a single request dominate p95. Allow for ingestion delay. This query
+is for investigation and does not page anyone.
 
 Use these counters for trends. A cold table load counts against the request
 that starts it. Shared waiters can see latency without corresponding reads.
