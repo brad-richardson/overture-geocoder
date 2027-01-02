@@ -82,6 +82,17 @@ jobs:
           echo "Verified $PREFIX" >> "$GITHUB_STEP_SUMMARY"
           df -h /
 
+      # One-off native read model. No credentials or index writes in this step.
+      - name: Compare packed word signatures after postal aliases
+        if: inputs.operation == 'verify'
+        timeout-minutes: 15
+        continue-on-error: true
+        shell: bash
+        run: |
+          git apply scripts/filter.patch
+          cargo build --locked --release --manifest-path crates/Cargo.toml -p geocoder-local
+          python -u -m scripts.measure_filter "$RUNNER_TEMP/index" | tee -a "$GITHUB_STEP_SUMMARY"
+
   switch:
     needs: [preflight, build, verify]
     if: >-

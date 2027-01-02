@@ -1,0 +1,49 @@
+--- a/crates/geocoder-proto/src/search.rs
++++ b/crates/geocoder-proto/src/search.rs
+@@ -1643,6 +1643,7 @@
+         token: &str,
+         own: Option<TermLayout>,
+         layers: u8,
++        required: u64,
+     ) -> Vec<TermLayout> {
+         let neighbours = self.neighbours(token).await;
+         let mut near: Vec<_> = neighbours
+@@ -1707,6 +1708,29 @@
+                     signatures.get(&block).map_or(&[], Vec::as_slice),
+                 )
+         });
++        // Native measurement only. Model the bits as if stored on each
++        // deletion row. Leave the built and verified files untouched.
++        if let Some(path) = std::env::var_os("TRIAL_POSTINGS") {
++            use std::os::unix::fs::FileExt;
++            let postings = std::fs::File::open(path).unwrap();
++            let mask = required & ((1 << 46) - 1);
++            let mut possible: HashMap<usize, Vec<u64>> = HashMap::new();
++            for n in neighbours.iter().filter(|n| n.df <= inline_df && n.layers & layers != 0) {
++                let (Some(block), Some(bits)) = (n.block, n.signature) else { continue; };
++                if !blocks.contains(&block) { continue; }
++                let mut buf = vec![0; n.df * ENTRY_BYTES];
++                let layout = TermLayout { df: n.df, offset: n.offset };
++                postings.read_exact_at(&mut buf, layout.entries_offset()).unwrap();
++                let summary = buf.chunks_exact(ENTRY_BYTES).map(Entry::decode)
++                    .fold(0, |a, e| a | e.name_sig);
++                if summary & mask == mask {
++                    possible.entry(block).or_default().push(bits);
++                }
++            }
++            blocks.retain(|&block| block + 1 >= dict.len() || may_have_neighbour(
++                token, dict.term(block), dict.term(block + 1),
++                possible.get(&block).map_or(&[], Vec::as_slice)));
++        }
+         for terms in join_all(blocks.into_iter().map(|block| self.block_terms(block))).await {
+             for (term, layout, inline) in terms.iter() {
+                 let Some(entries) = inline else {
+@@ -3570,6 +3594,8 @@
+                             token,
+                             own,
+                             query.filters.posting_mask(interpretation.number.is_some()),
++                            known.iter().filter(|(word, _)| *word != token)
++                                .fold(0, |sig, (word, _)| sig | signature_bits(word)),
+                         )
+                         .await
+                     {
