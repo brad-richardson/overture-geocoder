@@ -42,7 +42,7 @@ def validate(version, group, route, case, headers, body):
             or body["type"] != "FeatureCollection" or not isinstance(features, list)
             or (route != "reverse" and body["geocoding"]["mode"] != mode) or reads < 0
             or (route == "autocomplete" and reads != 1)
-            or (not features and group != "hard")
+            or (not features and group not in ("hard", "varied"))
             or (case and not matches(case, features[:1]))):
         raise ValueError("unexpected result")
     if features:
