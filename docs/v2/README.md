@@ -50,6 +50,14 @@ current ID, expect a locator with null geometry. Leave the mixed V10 unpaired.
 
 ## Releases
 
+The checked-in Worker configuration serves the public API with diagnostics
+off. For the research UI, comparison proxy and tuning routes, run
+`wrangler dev --local --var PROTOTYPE_DIAGNOSTICS:1` from
+`crates/geocoder-proto-worker` with a local index. The public Worker needs
+both rate limiter bindings. See the [request limits](../api/README.md#request-limits).
+The optional V1 calls for ID and division reverse have a five-second
+deadline including the response body. An unavailable upstream returns 502.
+
 The **V2 world release** workflow is manual. It defaults to building,
 staging and verifying a candidate in `geocoder-v2-proto`. Activation and
 rollback require the `v2-switch` environment reviewer. The Worker is pinned

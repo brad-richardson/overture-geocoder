@@ -3,7 +3,7 @@
 # every v2 route, so that a route which exists in the code cannot be a 404
 # at the Worker's door. With no index the routes that read one answer 503;
 # what is decided before the index (unknown paths, parameters, methods)
-# answers as always. It asks v1's public id route once, read only.
+# answers as always. A loopback fixture stands in for V1.
 name: v2 Worker routes (local, no deploy)
 
 on:
@@ -12,8 +12,10 @@ on:
     paths:
       - .github/workflows/v2-worker-routes.yml
       - scripts/proto_route_smoke.py
+      - scripts/proto_worker_smoke.py
       - crates/geocoder-proto-worker/**
       - crates/geocoder-proto/src/api.rs
+      - crates/geocoder-proto/src/suggest.rs
 
 permissions:
   contents: read
@@ -53,10 +55,11 @@ jobs:
           # from the account. The build installs worker-build at the
           # version wrangler.toml names.
           npx wrangler dev --local --ip 127.0.0.1 --port 8815 \
+            --var V1_ORIGIN:http://127.0.0.1:8816 \
             --persist-to "$RUNNER_TEMP/wrangler-state" > "$RUNNER_TEMP/wrangler.log" 2>&1 &
           for _ in $(seq 150); do
             curl -sf -m 3 -o /dev/null http://127.0.0.1:8815/health && break
             sleep 6
           done
           tail -5 "$RUNNER_TEMP/wrangler.log"
-          python3 ../../scripts/proto_route_smoke.py http://127.0.0.1:8815 --no-index
+          python3 ../../scripts/proto_worker_smoke.py

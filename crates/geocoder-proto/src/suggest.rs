@@ -14,6 +14,14 @@ pub(crate) use crate::text::prefix_key as key;
 pub struct Cache(Mutex<Option<Option<Rc<Directory>>>>);
 
 impl Cache {
+    /// Build a private cache before sharing it across Worker requests. A
+    /// directory can be absent on an older generation (cached as None).
+    pub async fn open<S: Storage>(storage: &S) -> Result<Self, String> {
+        let cache = Self::default();
+        cache.load(storage).await?;
+        Ok(cache)
+    }
+
     pub(crate) async fn load<S: Storage>(
         &self,
         storage: &S,
