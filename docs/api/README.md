@@ -34,6 +34,17 @@ These [Cloudflare limits](https://developers.cloudflare.com/workers/runtime-apis
 
 Start with a 250 ms debounce. On HTTP 429, pause requests in the affected group for the number of seconds in `Retry-After`. If suggestions are limited, keep the submit button enabled and send a normal `/v2/search` on Enter. Avoid issuing full searches on each keystroke.
 
+The experimental Worker allows eight submitted searches per isolate.
+Four can continue past 100 logical reads at a time. A submitted search
+has a 20-second processing budget including table wait. The Worker
+returns HTTP 503 with `search_busy` or `search_timeout` and `Retry-After: 1`
+when these limits prevent a complete answer. Respect the delay and
+limit retries. Autocomplete and reverse do not consume these slots.
+
+The Worker records [operational counters](../v2/monitoring.md) including
+latency, result counts and coarse request categories. It excludes query
+text, coordinates, IDs, IP addresses and query hashes from those counters.
+
 ## Location and filters
 
 ```sh
