@@ -66,7 +66,7 @@ Use public fixtures or a volunteered example for reproductions.
 | `double8` | Edge-cache range hits |
 | `double9` | Feature count, zero for an empty collection and −1 without a collection |
 | `double10` | Active submitted searches on this isolate at admission, including this search, or at arrival for other requests |
-| `double11` | Milliseconds waiting for full search tables on successful loads, zero for warm or unrelated requests |
+| `double11` | Milliseconds waiting for full search tables including failed waits, zero for warm or unrelated requests |
 
 Use the [Analytics Engine SQL API](../../crates/geocoder-worker/README.md#telemetry)
 with the V2 dataset. Group by status to separate 429s and 5xx errors from

@@ -1609,12 +1609,6 @@ async fn serve(req: Request, env: Env, ctx: Context, metrics: &Rc<Metrics>) -> R
         flush_edge(&storage.net, &ctx);
         return Ok(response);
     }
-    // Only submitted searches need the large tables and candidate sets.
-    let Some(slot) = budget::Slot::acquire() else {
-        metrics.busy.set(true);
-        return error(503, "search_busy", "search capacity exhausted");
-    };
-    metrics.active_searches.set(budget::Slot::active());
     // The client's own name for this request (letters, digits, "-"), kept
     // only to say afterwards what became of it.
     let rid = params
@@ -1660,6 +1654,11 @@ async fn serve(req: Request, env: Env, ctx: Context, metrics: &Rc<Metrics>) -> R
         while held.is_none() {
             let since = LOADING.with(Cell::get);
             let now = Date::now().as_millis();
+            if budget::remaining_ms(started, now) == 0 {
+                metrics.table_wait_ms.set(now.saturating_sub(started));
+                metrics.timed_out.set(true);
+                return error(503, "search_timeout", "search deadline exceeded");
+            }
             // No load under way, or one that has not finished in this time
             // and is taken for lost: begin one (once per request).
             if since == 0 || now.saturating_sub(since) > LOAD_WAIT_MS {
@@ -1697,6 +1696,7 @@ async fn serve(req: Request, env: Env, ctx: Context, metrics: &Rc<Metrics>) -> R
         }
         waited = Date::now().as_millis().saturating_sub(started);
     }
+    metrics.table_wait_ms.set(waited);
     let tables = match held {
         Some(tables) => tables,
         None => {
@@ -1719,7 +1719,13 @@ async fn serve(req: Request, env: Env, ctx: Context, metrics: &Rc<Metrics>) -> R
         }
     };
     let loaded = Date::now().as_millis();
-    metrics.table_wait_ms.set(waited);
+    // Acquire only after the shared load. A cancelled waiter may never be
+    // polled again. Transfer the slot to the waitUntil task without yielding.
+    let Some(slot) = budget::Slot::acquire() else {
+        metrics.busy.set(true);
+        return error(503, "search_busy", "search capacity exhausted");
+    };
+    metrics.active_searches.set(budget::Slot::active());
     let mut storage = storage;
     storage.slot = Some(slot);
     let index = Index::new(storage, tables);
