@@ -22,14 +22,23 @@ integrating Explore, adopting Durable Objects or changing DNS.
 - [Monitoring](monitoring.md) covers live probes, sampled traffic trends,
   alerts and world fixtures. The [quality comparison](../plans/2027-01-02-v2-quality.md)
   tracks ranks and reads by fixture across builds.
+- [Reader changes in #316](https://github.com/brad-richardson/overture-geocoder/pull/316)
+  recovered the intended houses in Serbia, Uruguay and Brazil on the
+  hosted December index. Logical reads fell from 251 to 25, 278 to 29
+  and 341 to 34 respectively. Westerville remained empty at 304 reads.
+- [The API reference](../api/README.md) covers match strategies, ID
+  locators, versions, filter semantics and retry handling. The contract
+  review checked 11 hosted responses, Python and JavaScript examples
+  and a generated TypeScript consumer. The packaged SDKs still target V1.
 
 ## Before widening access
 
-1. **Reduce the remaining search tail.** [Dictionary pruning](../plans/2027-01-02-v2-search-baseline.md)
-   cut two hosted misses from 455 to 385 R2 range attempts with unchanged
-   top tens. Both still took over ten seconds. Test cheaper typo lookup
-   and locality resolution against wrong numbers and contradictory places.
-   Keep the valid 341-read address as a control before tightening limits.
+1. **Evaluate the [postal alias trial](https://github.com/brad-richardson/overture-geocoder/actions/runs/53309948014).**
+   Compare Westerville, wrong cities and missing numbers against the pin.
+   Check ordered results, latency, memory and build headroom. The optional
+   [packed word summary](../plans/2027-01-02-v2-prototype-comparison.md)
+   step models reads on the candidate. It leaves the index format unchanged.
+   Inspect its output separately since that step can fail on a green run.
 2. **Check location accuracy.** [Building evidence](../plans/2027-01-02-v2-landmarks.md)
    fixes the two monitored landmark misses. Keep testing aliases across
    layers. English POI-only Eiffel Tower still misses. Investigate how
@@ -41,23 +50,26 @@ integrating Explore, adopting Durable Objects or changing DNS.
 3. **Measure sustained load.** Repeat the [manual baseline](monitoring.md#measure-first-and-repeat-passes)
    from different regions across releases. Local quota, timeout and
    recovery checks passed. Compare platform errors, CPU and bucket totals
-   over longer windows. Wasm peaks exclude JS. Revisit thresholds and a
-   monthly cost budget after representative traffic.
-4. **Rehearse release and rollback.** Follow the [world runbook](../plans/2027-01-01-v2-world-release.md)
+   over longer windows. Wasm peaks exclude JS. Compare actual CPU and R2
+   charges with the [operating budget](costs.md). A Boston preview test
+   paired ten searches twice without the custom domain cache. Virginia
+   was faster than Seattle in all 20 pairs (medians 2.36 vs 3.74 seconds,
+   including two Seattle timeouts). All 18 successful pairs agreed.
+   Repeat from other regions before routing searches by location.
+4. **Rehearse release and rollback.** Follow the [manual release guide](release.md)
    on a new Overture release. Check V1 release alignment, runner disk and
    time margins, scores, strict baselines and read deltas. Verify the
    matched reader and files on an isolated preview, rehearse rollback and
-   check V1 before and after. Confirm environment approval protections.
+   check V1 before and after. The approval gate allows self-review.
    Keep the current pin until a hosted switch proves memory headroom.
    Decide how long to retain the previous generation and failed candidates
    before enabling unattended builds. Protect every serving or rollback
    generation. No local machine should be required.
-5. **Review the public contract.** Confirm examples, error and retry
-   behavior, attribution, privacy, limits and the [data license review](DATA-LICENSES.md).
-   Test downstream clients against the result object, especially missing
-   fields, unit versus number, bbox ordering, score semantics and ID
-   responses when versions diverge. Decide how to announce changes and
-   collect voluntary, reproducible quality reports.
+5. **Set public beta expectations.** Finish the [data license review](DATA-LICENSES.md)
+   and confirm attribution, privacy and limits. Exercise an enriched ID
+   on a hosted aligned build. The three live ID samples were all locators,
+   so only fixtures covered the point response. Decide how to announce
+   API changes and collect voluntary, reproducible quality reports.
 
 ## Separate decisions
 

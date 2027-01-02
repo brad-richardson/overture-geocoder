@@ -2,7 +2,8 @@
 
 V2 lives on `main` alongside V1. Its [experimental API](../api/README.md)
 runs on a separate Worker at `https://geocoder-v2.bradr.dev`. The prototype
-deployment may lag this checkout. See the [release roadmap](roadmap.md)
+deployment may lag this checkout. See the [release roadmap](roadmap.md),
+[manual release and rollback](release.md), [operating budget](costs.md)
 and [dashboard and alerts](monitoring.md).
 See [division lookup and hard filters](../plans/2027-01-01-v2-division-filters.md) and the [costs and coexistence plan](../plans/2027-01-01-v2-coexistence.md).
 
