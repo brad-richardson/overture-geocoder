@@ -8,6 +8,52 @@ from scripts import proto_address_audit as audit
 from scripts import proto_integrated as integrated
 
 
+def test_us_state_only_addresses_use_postal_city():
+    duckdb = pytest.importorskip("duckdb")
+    from scripts.proto_export_addresses import locality_columns
+
+    region, city = locality_columns()
+    with duckdb.connect() as db:
+        rows = db.execute(f"""
+            SELECT {region}, {city}
+            FROM (VALUES
+                (1, 'US', [{{'value': ' AZ '}}], ' Parker '),
+                (2, 'US', [{{'value': 'OH'}}, {{'value': 'BLENDON TWP'}}], 'WESTERVILLE'),
+                (3, 'US', [{{'value': 'NY'}}], NULL),
+                (4, 'US', [{{'value': 'OH'}}], '   '),
+                (5, 'US', [{{'value': 'Parker'}}], 'Other'),
+                (6, 'CA', [{{'value': 'ON'}}], 'Other'),
+                (7, 'US', [], 'Parker'),
+                (8, 'US', NULL, NULL)
+            ) t(i, country, address_levels, postal_city)
+            ORDER BY i
+        """).fetchall()
+    assert rows == [
+        ("AZ", "Parker"), ("OH", "BLENDON TWP"), ("", "NY"), ("", "OH"),
+        ("", "Parker"), ("", "ON"), ("", "Parker"), ("", ""),
+    ]
+
+
+def test_postal_aliases_are_limited_to_us_townships():
+    duckdb = pytest.importorskip("duckdb")
+    from scripts.proto_export_addresses import postal_alias_column
+
+    with duckdb.connect() as db:
+        rows = db.execute(f"""
+            SELECT {postal_alias_column()}
+            FROM (VALUES
+                (1, 'US', [{{'value':'OH'}}, {{'value':'BLENDON TWP'}}], ' Westerville '),
+                (2, 'US', [{{'value':'NJ'}}, {{'value':'Mercer, Hamilton Township'}}], 'Hamilton'),
+                (3, 'US', [{{'value':'OH'}}, {{'value':'Green'}}], 'Other'),
+                (4, 'CA', [{{'value':'ON'}}, {{'value':'Green Township'}}], 'Other'),
+                (5, 'US', [{{'value':'OH'}}, {{'value':'Blank TWP'}}], NULL),
+                (6, 'US', [{{'value':'OH'}}, {{'value':'Same TWP'}}], 'Same Twp')
+            ) t(i, country, address_levels, postal_city)
+            ORDER BY i
+        """).fetchall()
+    assert [row[0] for row in rows] == ["westerville", "hamilton", "", "", "", ""]
+
+
 def test_partial_points(tmp_path, monkeypatch, capsys):
     duckdb = pytest.importorskip("duckdb")
     monkeypatch.setattr(audit, "BUCKETS", 1)

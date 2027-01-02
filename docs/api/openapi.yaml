@@ -9,6 +9,10 @@ info:
     Distances are in kilometers and coordinates in WGS 84 degrees.
     GET responses support cross-origin reads without credentials. HEAD omits the body.
     OPTIONS preflight returns 204. Other methods return 405 with a JSON error.
+    The default Worker allows roughly 240 suggestions and 60 other API requests
+    per minute per IP at each serving location. Both autocomplete URL forms
+    share the suggestion allowance. A 429 on suggestions still permits submission
+    within the separate search, reverse and ID allowance.
 servers:
   - url: /
     description: Origin of a V2 deployment

@@ -304,11 +304,43 @@ enum Spot {
 struct Scope<'a> {
     /// Per interpretation, the divisions its locality words resolved to.
     areas: &'a [Vec<Area>],
+    // Explicit state code as typed, before street abbreviations are folded.
+    us_state: Option<&'a str>,
     // A postcode written before the town, removed from the locality words.
     removed_postcode: Option<&'a str>,
     /// Exact house components and associated reading, so a wider pass
     /// can't turn 1/234 into a match to an unrelated 12/34.
     multipart: Option<(usize, crate::written::Multipart<'a>)>,
+}
+
+impl Scope<'_> {
+    /// An explicit wrong state can prevent a town from resolving at all.
+    /// Also check shorter readings. Moving "Street" from the name into
+    /// "Street Selma" must not let a house outside Selma pass the filter.
+    /// An isolated two-letter token is ambiguous unless it is a state code.
+    fn contradicts(&self, readings: &[Interpretation], locality: &[String], region: &str) -> bool {
+        if let (Some(code), Some(state)) = (self.us_state, region.strip_prefix("US-")) {
+            if !code.eq_ignore_ascii_case(state) {
+                return true;
+            }
+        }
+        readings.iter().zip(self.areas).any(|(reading, areas)| {
+            let suffix = &reading.locality;
+            !areas.is_empty()
+                && (suffix.len() > 1 || suffix.first().is_some_and(|word| word.len() > 2))
+                && locality.ends_with(suffix)
+        })
+    }
+}
+
+fn us_state_code(word: &str) -> Option<&str> {
+    const CODES: &str = "AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT \
+                         NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC AS GU MP PR VI";
+    (word.len() == 2
+        && CODES
+            .split_whitespace()
+            .any(|code| code.eq_ignore_ascii_case(word)))
+    .then_some(word)
 }
 
 /// Where the index files are read from: local files, or an object store
@@ -380,6 +412,7 @@ pub struct Tables {
     /// signature.
     fuzzy_row_bytes: usize,
     split_search: bool,
+    postal_aliases: bool,
     address_grid: Vec<u8>,
     /// Whether a prefix list's entries say how their word goes on
     /// (`continuation_bits`) where other entries have their prefix bits.
@@ -768,6 +801,11 @@ impl Tables {
             .map_err(|error| format!("meta.json: {error}"))?;
         let packed_records = crate::records::compressed(&meta)?;
         let split_search = meta["schema"] == SPLIT_SCHEMA;
+        let postal_aliases = match meta.get("postal_aliases") {
+            None => false,
+            Some(v) if split_search && v == POSTAL_ALIASES => true,
+            Some(_) => return Err("unsupported postal alias encoding".into()),
+        };
         if split_search
             && (meta["suggestions"] != crate::suggest::VERSION
                 || meta["fuzzy_row_bytes"] != FUZZY_WIDE_ROW_BYTES
@@ -931,6 +969,7 @@ impl Tables {
             dict_index,
             packed_records,
             split_search,
+            postal_aliases,
             address_grid,
             dict_len: size(0)?,
             cell_codes,
@@ -1671,8 +1710,10 @@ impl<S: Storage> Index<S> {
             }
         };
         let side = 1i64 << CELL_BITS;
-        // Rings of cells (x, y) to read, in order.
-        let mut rings: Vec<Vec<(i64, i64)>> = Vec::new();
+        // Describe each ring by its bounds. Materializing all 16,641
+        // cells per window across concurrent typo candidates kept large
+        // buffers alive even when the first ring was enough.
+        let mut bounds = Vec::new();
         let spot = match spot {
             Spot::Within([xmin, ymin, xmax, ymax]) => {
                 let (x0, y0) = cell_xy(ymin, xmin);
@@ -1680,11 +1721,7 @@ impl<S: Storage> Index<S> {
                 let (x0, y0, x1, y1) = (i64::from(x0), i64::from(y0), i64::from(x1), i64::from(y1));
                 let x1 = if xmin > xmax { x1 + side } else { x1 };
                 if x1 - x0 < BOX_MAX_CELLS && y1 - y0 < BOX_MAX_CELLS && x1 >= x0 {
-                    rings.push(
-                        (y0..=y1)
-                            .flat_map(|y| (x0..=x1).map(move |x| (x.rem_euclid(side), y)))
-                            .collect(),
-                    );
+                    bounds.push((x0, x1, y0, y1, None));
                     spot
                 } else {
                     Spot::Near((xmin + xmax) / 2.0, (ymin + ymax) / 2.0)
@@ -1694,39 +1731,31 @@ impl<S: Storage> Index<S> {
         };
         if let Spot::Near(lon, lat) = spot {
             let (cx, cy) = cell_xy(lat, lon);
-            let mut previous = -1i64;
-            for radius in WINDOW_RADII
-                .into_iter()
-                .filter(|radius| *radius <= max_radius)
-            {
-                let mut ring = Vec::new();
-                for dy in -radius..=radius {
-                    let y = i64::from(cy) + dy;
-                    if !(0..side).contains(&y) {
-                        continue;
-                    }
-                    for dx in -radius..=radius {
-                        if dx.abs() <= previous && dy.abs() <= previous {
-                            continue;
-                        }
-                        ring.push(((i64::from(cx) + dx).rem_euclid(side), y));
-                    }
-                }
-                previous = radius;
-                rings.push(ring);
+            let (cx, cy) = (i64::from(cx), i64::from(cy));
+            let mut previous = None;
+            for radius in WINDOW_RADII.into_iter().filter(|r| *r <= max_radius) {
+                bounds.push((cx - radius, cx + radius, cy - radius, cy + radius, previous));
+                previous = Some((cx, cy, radius));
             }
         }
-        let widen = matches!(spot, Spot::Near(..));
-        let mut loaded: HashMap<usize, Vec<Entry>> = HashMap::new();
-        for ring in rings {
+        let mut loaded = HashSet::new();
+        let mut entries = Vec::new();
+        let mut passing = 0;
+        for (x0, x1, y0, y1, inner) in bounds {
             let mut wanted: Vec<usize> = Vec::new();
-            for (x, y) in ring {
-                let Some((first, end)) = self.cell_range(cell_code(x as u32, y as u32)) else {
-                    continue;
-                };
-                let low = skip.partition_point(|doc| *doc <= first).saturating_sub(1);
-                let high = skip.partition_point(|doc| *doc < end).saturating_sub(1);
-                wanted.extend((low..=high).filter(|chunk| !loaded.contains_key(chunk)));
+            for y in y0.max(0)..=y1.min(side - 1) {
+                for x in x0..=x1 {
+                    if inner.is_some_and(|(cx, cy, r)| (x - cx).abs() <= r && (y - cy).abs() <= r) {
+                        continue;
+                    }
+                    let code = cell_code(x.rem_euclid(side) as u32, y as u32);
+                    let Some((first, end)) = self.cell_range(code) else {
+                        continue;
+                    };
+                    let low = skip.partition_point(|doc| *doc <= first).saturating_sub(1);
+                    let high = skip.partition_point(|doc| *doc < end).saturating_sub(1);
+                    wanted.extend((low..=high).filter(|chunk| !loaded.contains(chunk)));
+                }
             }
             wanted.sort_unstable();
             wanted.dedup();
@@ -1757,24 +1786,27 @@ impl<S: Storage> Index<S> {
                 )
             }))
             .await;
-            for (&(at, _), entries) in runs.iter().zip(reads) {
-                for (index, chunk) in entries.chunks(CHUNK_ENTRIES).enumerate() {
-                    loaded.insert(wanted[at] + index, chunk.to_vec());
-                }
+            // Keep a single copy of each run. The caller caches the
+            // complete window for readings that have a different filter.
+            let old_len = entries.len();
+            let additional = reads.iter().map(Vec::len).sum();
+            entries.reserve_exact(additional);
+            for (&(at, end), run) in runs.iter().zip(reads) {
+                loaded.extend(wanted[at..end].iter().copied());
+                entries.extend(run);
             }
-            if !widen || loaded.len() >= WINDOW_MAX_CHUNKS {
+            if !matches!(spot, Spot::Near(..)) || loaded.len() >= WINDOW_MAX_CHUNKS {
                 break;
             }
-            let passing = loaded
-                .values()
-                .flatten()
+            passing += entries[old_len..]
+                .iter()
                 .filter(|entry| accept(entry))
                 .count();
             if passing >= WINDOW_WANT {
                 break;
             }
         }
-        loaded.into_values().flatten().collect()
+        entries
     }
 
     /// The driver list's entries for this query: whole for short lists; for
@@ -2021,7 +2053,24 @@ impl<S: Storage> Index<S> {
     /// but where that city is: the record's region or country, by code or
     /// by name, and perhaps a postcode ("hermiston or 97838").
     async fn city_text_matches(&self, fields: &[&str; ROW_FIELDS], locality: &[String]) -> bool {
-        let city = tokenize_query(fields[4]);
+        if self.city_with_qualifiers(fields, fields[4], locality).await {
+            return true;
+        }
+        if self.tables.postal_aliases {
+            if let Some(alias) = postal_city(fields) {
+                return self.city_with_qualifiers(fields, alias, locality).await;
+            }
+        }
+        false
+    }
+
+    async fn city_with_qualifiers(
+        &self,
+        fields: &[&str; ROW_FIELDS],
+        name: &str,
+        locality: &[String],
+    ) -> bool {
+        let city = tokenize_query(name);
         if city.is_empty() || !locality.starts_with(&city) {
             return false;
         }
@@ -2395,6 +2444,11 @@ impl<S: Storage> Index<S> {
             return Vec::new();
         }
         let prefix_last = query.autocomplete && ends_mid_word(query.text);
+        let written_suffix = query
+            .text
+            .rsplit(|c: char| !c.is_alphanumeric())
+            .find(|word| !word.is_empty() && !word.chars().any(|c| c.is_ascii_digit()))
+            .unwrap_or_default();
         let mut interpretations = Vec::new();
         for locality_words in 0..=MAX_LOCALITY_WORDS.min(words.len() - 1) {
             let split = words.len() - locality_words;
@@ -2710,6 +2764,20 @@ impl<S: Storage> Index<S> {
             for mut interpretation in interpretations {
                 interpretation.sequence = crate::text::in_one_form(&interpretation.sequence);
                 interpretation.locality = crate::text::in_one_form(&interpretation.locality);
+                // Restore Alabama only after the final street abbreviation
+                // pass. A ZIP may follow the code in a numbered address.
+                if interpretation.number.is_some() && written_suffix.eq_ignore_ascii_case("AL") {
+                    if let Some(last) = interpretation
+                        .locality
+                        .iter_mut()
+                        .rev()
+                        .find(|word| !word.chars().any(|c| c.is_ascii_digit()))
+                    {
+                        if last == "alameda" {
+                            *last = "al".to_owned();
+                        }
+                    }
+                }
                 let mut name: Vec<String> = Vec::new();
                 for token in &interpretation.sequence {
                     if !name.contains(token) {
@@ -2864,6 +2932,7 @@ impl<S: Storage> Index<S> {
                     Mode::Strict,
                     &Scope {
                         areas: &none,
+                        us_state: None,
                         removed_postcode: None,
                         multipart: None,
                     },
@@ -2976,6 +3045,7 @@ impl<S: Storage> Index<S> {
         // Strict first; widen only when strict finds nothing.
         let scope = Scope {
             areas: &areas,
+            us_state: us_state_code(written_suffix),
             removed_postcode: removed_postcode.as_deref(),
             multipart,
         };
@@ -3542,6 +3612,12 @@ impl<S: Storage> Index<S> {
                         // division's context is checked on its record.
                         if locality != 0
                             && !city_hashes.contains(&entry.locality)
+                            && !(self.tables.postal_aliases
+                                && entry.flags & FLAG_ADDRESS != 0
+                                && entry.country != 0
+                                && city_hashes
+                                    .iter()
+                                    .any(|&hash| postal_tag(hash) == entry.country))
                             && !is_division
                             && !areas
                                 .iter()
@@ -4065,11 +4141,15 @@ impl<S: Storage> Index<S> {
                             }
                         })
                 };
-            if !interpretation.locality.is_empty()
-                && !locality_matched
-                && mode != Mode::IgnoreLocality
-            {
-                continue;
+            if !interpretation.locality.is_empty() && !locality_matched {
+                if mode != Mode::IgnoreLocality {
+                    continue;
+                }
+                if interpretation.number.is_some()
+                    && scope.contradicts(interpretations, &interpretation.locality, fields[5])
+                {
+                    continue;
+                }
             }
             if locality_matched {
                 score += 0.10;

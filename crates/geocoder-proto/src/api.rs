@@ -70,11 +70,12 @@ impl Route<'_> {
     /// Keep the explicit old switch as an alias. Route it before opening
     /// the large search tables, just like a direct autocomplete request.
     pub fn suggestions(self, params: &HashMap<String, String>) -> bool {
-        self == Self::Autocomplete
-            || (self == Self::Search
-                && params
-                    .get("autocomplete")
-                    .is_some_and(|v| matches!(v.as_str(), "true" | "1")))
+        self.suggestion_mode(params.get("autocomplete").map(String::as_str))
+    }
+
+    /// The Worker also needs this decision before validating the query.
+    pub fn suggestion_mode(self, flag: Option<&str>) -> bool {
+        self == Self::Autocomplete || (self == Self::Search && matches!(flag, Some("true" | "1")))
     }
 
     /// The browser comparison and V1 proxy belong to the trial deployment.

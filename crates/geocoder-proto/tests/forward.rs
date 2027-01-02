@@ -63,3 +63,46 @@ fn viewport_and_global_ranking() {
     assert_eq!(block_on(search_answer(&index, &query, "fixture")).0, 400);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn long_list_windows_wrap_at_the_dateline_and_stop_at_the_pole() {
+    let dir = std::env::temp_dir().join(format!("proto-window-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let rows = dir.join("input.tsv");
+    let mut text = String::new();
+    // Fill the global top list with more prominent, distant results.
+    // The local entries land at opposite ends of the Morton-ordered list.
+    for i in 0..5000 {
+        let (lon, lat, rank) = match i {
+            0 => (-179.97, 89.99, 120),
+            1 => (179.85, 89.99, 120),
+            _ => (0.0, 0.0, 180),
+        };
+        text.push_str(&format!("{i:08x}-0000-4000-8000-000000000000\tBeacon\t\tmuseum\t\t\t\t{rank}\t{lat}\t{lon}\t0\t\tpoi\n"));
+    }
+    std::fs::write(&rows, text).unwrap();
+    build::build(&rows, &dir, &mut |_| {}).unwrap();
+    let storage = FsStorage::new(&dir);
+    let tables = block_on(Tables::load(&storage)).unwrap();
+    let index = Index::new(storage, Rc::new(tables));
+    for (key, value) in [
+        ("proximity", "179.99,89.99"),
+        ("bbox", "179.8,89.9,-179.9,90"),
+    ] {
+        let params = HashMap::from([
+            ("q".into(), "Beacon".into()),
+            ("autocomplete".into(), "false".into()),
+            (key.into(), value.into()),
+        ]);
+        let (status, body, _, _) = block_on(forward(&index, &params));
+        assert_eq!(status, 200, "{body}");
+        let hits = body["features"].as_array().unwrap();
+        assert!(
+            hits.iter()
+                .any(|f| f["geometry"]["coordinates"][0] == -179.97),
+            "{key}: {body}"
+        );
+        assert_eq!(body["metadata"]["storage"]["chunk"][0], 2);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

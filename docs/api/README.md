@@ -21,6 +21,19 @@ Clients using the earlier experimental default for typing should change paths. O
 
 Send `q` as nonblank text with at most 200 Unicode characters and 24 normalized search terms. Unspaced scripts may produce several overlapping terms per word. Send each parameter once. Use comma-separated lists for layers and division subtypes. Unsupported parameters such as `lang` and `countrycode` return HTTP 400.
 
+## Request limits
+
+The V2 Worker configuration in this checkout gives typing and submission separate allowances. A running deployment can use different settings.
+
+| Requests | Default allowance per IP per minute |
+|---|---:|
+| `/v2/autocomplete` and the `/v2/search?autocomplete=true` or `1` aliases, combined | 240 |
+| Submitted search, reverse and ID lookup, combined | 60 |
+
+These [Cloudflare limits](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/) are approximate and local to each serving location. People on a shared connection can share an allowance. Requests that reach the Worker can count even if the browser cancels them.
+
+Start with a 250 ms debounce. On HTTP 429, pause requests in the affected group for the number of seconds in `Retry-After`. If suggestions are limited, keep the submit button enabled and send a normal `/v2/search` on Enter. Avoid issuing full searches on each keystroke.
+
 ## Location and filters
 
 ```sh

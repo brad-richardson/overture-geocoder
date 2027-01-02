@@ -5,7 +5,7 @@
 
 mod release;
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
@@ -22,6 +22,7 @@ use geocoder_proto::api::{
 };
 use geocoder_proto::reverse::ReverseTables;
 use geocoder_proto::search::{Index, Storage, Tables};
+use geocoder_proto::suggest::Cache as SuggestCache;
 use worker::wasm_bindgen::JsValue;
 use worker::wasm_bindgen_futures::spawn_local;
 use worker::{
@@ -34,14 +35,15 @@ thread_local! {
     /// the first request an isolate serves.
     static TABLES: RefCell<Option<(String, Rc<Tables>)>> = const { RefCell::new(None) };
     /// Opening autocomplete never loads the full search tables.
-    static SUGGESTIONS: RefCell<Option<(String, Rc<geocoder_proto::suggest::Cache>)>> = const { RefCell::new(None) };
+    static SUGGESTIONS: RefCell<Option<Rc<Suggestions>>> = const { RefCell::new(None) };
     /// The sparse indexes of the reverse files of the index named; `None`
     /// inside: that index has no reverse files.
     static REVERSE: RefCell<Option<(String, Option<Rc<ReverseTables>>)>> = const { RefCell::new(None) };
+    static REVERSE_LOADING: Cell<u64> = const { Cell::new(0) };
 }
 
 /// Most bytes of index blocks an isolate keeps for later queries.
-const BLOCK_CACHE_BYTES: usize = 16 << 20;
+const BLOCK_CACHE_BYTES: usize = 8 << 20;
 /// How long a request waits for another's load of the tables.
 const LOAD_WAIT_MS: u64 = 8_000;
 /// Wait before the one retry of a table file that did not read.
@@ -1066,22 +1068,110 @@ fn error(status: u16, code: &str, message: &str) -> Result<Response> {
     json(status, &serde_json::json!({"error":code,"message":message}))
 }
 
+/// Bound both the initial fetch and the response body for the two public
+/// routes backed by V1. A stalled dependency must not hold a request open.
+async fn v1_json(target: String) -> std::result::Result<(u16, serde_json::Value), String> {
+    let controller = worker::AbortController::default();
+    let signal = controller.signal();
+    let fetch = async move {
+        let url = worker::Url::parse(&target).map_err(|e| e.to_string())?;
+        let mut response = worker::Fetch::Url(url)
+            .send_with_signal(&signal)
+            .await
+            .map_err(|e| e.to_string())?;
+        let status = response.status_code();
+        // The adapters validate the body and return 502 for unreadable data.
+        // Division reverse also needs the version from a no-match response.
+        let body = if matches!(status, 200 | 404) {
+            response.json().await.unwrap_or(serde_json::Value::Null)
+        } else {
+            serde_json::Value::Null
+        };
+        Ok((status, body))
+    };
+    let timer = Delay::from(Duration::from_secs(5));
+    match select(Box::pin(fetch), Box::pin(timer)).await {
+        Either::Left((result, _)) => result,
+        Either::Right((_, pending)) => {
+            drop(pending);
+            controller.abort();
+            Err("V1 request timed out".into())
+        }
+    }
+}
+
+/// Each request must wake on its own I/O in workerd. Never wait for the
+/// directory on another request's async mutex. Publish a fully loaded cache
+/// and let a late task finish into its own slot after a timeout or switch.
+struct Suggestions {
+    prefix: String,
+    started: u64,
+    result: OnceCell<std::result::Result<SuggestCache, String>>,
+}
+
+impl Suggestions {
+    fn waiting(&self, now: u64) -> bool {
+        self.result.get().is_none() && now.saturating_sub(self.started) < LOAD_WAIT_MS
+    }
+
+    fn reusable(&self, prefix: &str, now: u64) -> bool {
+        self.prefix == prefix && (self.waiting(now) || matches!(self.result.get(), Some(Ok(_))))
+    }
+
+    fn acquire(prefix: &str, now: u64) -> (Rc<Self>, bool) {
+        SUGGESTIONS.with(|slot| {
+            let mut slot = slot.borrow_mut();
+            if let Some(current) = slot.as_ref().filter(|s| s.reusable(prefix, now)) {
+                return (Rc::clone(current), false);
+            }
+            let next = Rc::new(Self {
+                prefix: prefix.to_owned(),
+                started: now,
+                result: OnceCell::new(),
+            });
+            *slot = Some(Rc::clone(&next));
+            (next, true)
+        })
+    }
+}
+
 /// Only load reverse files for reverse requests or a verified V1 pair.
 async fn reverse_tables(
     storage: &R2Storage,
     prefix: &str,
 ) -> std::result::Result<Option<Rc<ReverseTables>>, String> {
-    if let Some(tables) = REVERSE.with(|slot| {
-        slot.borrow()
-            .as_ref()
-            .filter(|(loaded, _)| loaded == prefix)
-            .map(|(_, tables)| tables.clone())
-    }) {
-        return Ok(tables);
+    // Requests in the same isolate may share data, but must wake on
+    // their own I/O. Waiting on another request's async mutex can fail
+    // in workerd. Follow the forward loader and poll with a local timer.
+    let started = loop {
+        if let Some(tables) = REVERSE.with(|slot| {
+            slot.borrow()
+                .as_ref()
+                .filter(|(loaded, _)| loaded == prefix)
+                .map(|(_, tables)| tables.clone())
+        }) {
+            return Ok(tables);
+        }
+        let since = REVERSE_LOADING.with(Cell::get);
+        let now = Date::now().as_millis();
+        if since == 0 || now.saturating_sub(since) > LOAD_WAIT_MS {
+            REVERSE_LOADING.with(|slot| slot.set(now));
+            break now;
+        }
+        Delay::from(Duration::from_millis(20)).await;
+    };
+    let result = ReverseTables::load(storage)
+        .await
+        .map(|tables| tables.map(Rc::new));
+    // A cancelled request can leave the marker behind. A replacement
+    // owns the slot once the wait expires, even if this load finishes.
+    if REVERSE_LOADING.with(Cell::get) == started {
+        REVERSE_LOADING.with(|slot| slot.set(0));
+        if let Ok(tables) = &result {
+            REVERSE.with(|slot| *slot.borrow_mut() = Some((prefix.to_owned(), tables.clone())));
+        }
     }
-    let tables = ReverseTables::load(storage).await?.map(Rc::new);
-    REVERSE.with(|slot| *slot.borrow_mut() = Some((prefix.to_owned(), tables.clone())));
-    Ok(tables)
+    result
 }
 
 fn cache_headers(headers: &worker::Headers, source: &R2Storage) -> Result<()> {
@@ -1194,9 +1284,18 @@ async fn serve(req: Request, env: Env, ctx: Context) -> Result<Response> {
         .ok()
         .flatten()
         .unwrap_or_else(|| "unknown".to_string());
+    // Classify even invalid keystrokes before validating the text. Repeated
+    // flags are ambiguous and will be rejected by parameters below.
+    let mut flags = url.query_pairs().filter(|(key, _)| key == "autocomplete");
+    let flag = flags.next().filter(|_| flags.next().is_none());
+    let binding = if wanted.suggestion_mode(flag.as_ref().map(|(_, v)| v.as_ref())) {
+        "SUGGEST_RATE_LIMITER"
+    } else {
+        "RATE_LIMITER"
+    };
     // Fail closed on the public Worker if its configured rate limiter is
     // unavailable. Local diagnostic deployments can run without a binding.
-    let limited = match env.rate_limiter("RATE_LIMITER") {
+    let limited = match env.rate_limiter(binding) {
         Ok(limiter) => limiter.limit(ip).await.map(|outcome| !outcome.success),
         Err(_) if diagnostics => Ok(false),
         Err(e) => Err(e),
@@ -1249,21 +1348,7 @@ async fn serve(req: Request, env: Env, ctx: Context) -> Result<Response> {
     }
     if wanted == Route::Reverse && params.get("layer").is_some_and(|l| l == "division") {
         let (status, body, _, _) =
-            geocoder_proto::api::division_answer(&params, origin, |target| async move {
-                let url = worker::Url::parse(&target).map_err(|e| e.to_string())?;
-                let mut upstream = worker::Fetch::Url(url)
-                    .send()
-                    .await
-                    .map_err(|e| e.to_string())?;
-                let status = upstream.status_code();
-                let value = if matches!(status, 200 | 404) {
-                    upstream.json().await.map_err(|e| e.to_string())?
-                } else {
-                    serde_json::Value::Null
-                };
-                Ok((status, value))
-            })
-            .await;
+            geocoder_proto::api::division_answer(&params, origin, v1_json).await;
         return json(status, &body);
     }
     let Ok(prefix) = release::resolve(&env, &ctx).await else {
@@ -1271,33 +1356,52 @@ async fn serve(req: Request, env: Env, ctx: Context) -> Result<Response> {
     };
     let host = url.host_str().map(str::to_string);
     if wanted.suggestions(&params) {
-        let storage = R2Storage::new(
+        let storage = Rc::new(R2Storage::new(
             env.bucket("INDEX_BUCKET")?,
             prefix.clone(),
             &params,
             host.as_deref(),
             None,
             None,
-        );
-        let (cache, cold) = SUGGESTIONS.with(|slot| {
-            let mut slot = slot.borrow_mut();
-            if let Some((_, cache)) = slot.as_ref().filter(|(version, _)| version == &prefix) {
-                return (Rc::clone(cache), false);
-            }
-            let cache = Rc::new(geocoder_proto::suggest::Cache::default());
-            *slot = Some((prefix.clone(), Rc::clone(&cache)));
-            (cache, true)
-        });
-        // Keep the shared directory load alive if the next keystroke cancels
-        // the request that started it. Each request can issue at most one page read.
+        ));
+        let (slot, cold) = Suggestions::acquire(&prefix, Date::now().as_millis());
+        if cold {
+            let loader = Rc::clone(&storage);
+            let pending = Rc::clone(&slot);
+            // The first keystroke can be cancelled before the directory arrives.
+            ctx.wait_until(async move {
+                let _ = pending
+                    .result
+                    .set(SuggestCache::open(loader.as_ref()).await);
+            });
+        }
+        // As for full search, let an in-flight page read release its memory
+        // when the client disconnects. Avoid starting it for stale text.
+        let signal = req.inner().signal();
+        let reader = Rc::clone(&storage);
         let (task, answer) = async move {
-            let result =
-                autocomplete_answer(&storage, &cache, &params, prefix.trim_end_matches('/')).await;
-            (result, storage)
+            while slot.waiting(Date::now().as_millis()) && !signal.aborted() {
+                Delay::from(Duration::from_millis(20)).await;
+            }
+            if signal.aborted() {
+                return Some((499, serde_json::Value::Null, 0, 0));
+            }
+            let cache = slot.result.get()?.as_ref().ok()?;
+            Some(
+                autocomplete_answer(
+                    reader.as_ref(),
+                    cache,
+                    &params,
+                    prefix.trim_end_matches('/'),
+                )
+                .await,
+            )
         }
         .remote_handle();
         ctx.wait_until(task);
-        let ((status, body, reads, bytes), storage) = answer.await;
+        let Some((status, body, reads, bytes)) = answer.await else {
+            return error(503, "storage_unavailable", "cannot load suggestions");
+        };
         flush_edge(&storage.net, &ctx);
         let mut response = json(status, &body)?;
         let headers = response.headers_mut();
@@ -1388,49 +1492,36 @@ async fn serve(req: Request, env: Env, ctx: Context) -> Result<Response> {
             },
             // v1's id index, asked through v1's public route; v1 is only read.
             Some(id) => {
-                let Ok(mut upstream) =
-                    worker::Fetch::Url(worker::Url::parse(&format!("{origin}/id/{id}"))?)
-                        .send()
-                        .await
-                else {
+                let Ok((status, v1)) = v1_json(format!("{origin}/id/{id}")).await else {
                     return error(502, "id_index_unavailable", "ID index unavailable");
                 };
-                match upstream.status_code() {
-                    200 => match upstream.json::<serde_json::Value>().await {
-                        Ok(v1) => {
-                            // Bind this pin to the active immutable prefix. A rollback
-                            // or prefix-only switch invalidates it automatically.
-                            let pin = env
-                                .var("V1_ID_PIN")
-                                .map(|v| v.to_string())
-                                .unwrap_or_default();
-                            let expected = pin
-                                .split_once('@')
-                                .filter(|(name, _)| *name == version)
-                                .map(|(_, build)| build);
-                            let tables = if geocoder_proto::api::can_enrich_id(&v1, expected) {
-                                match reverse_tables(&storage, &prefix).await {
-                                    Ok(tables) => tables,
-                                    Err(message) => {
-                                        return json(
-                                            503,
-                                            &serde_json::json!({"error":"storage_unavailable","message":message}),
-                                        )
-                                    }
+                match status {
+                    200 => {
+                        // Bind this pin to the active immutable prefix. A rollback
+                        // or prefix-only switch invalidates it automatically.
+                        let pin = env
+                            .var("V1_ID_PIN")
+                            .map(|v| v.to_string())
+                            .unwrap_or_default();
+                        let expected = pin
+                            .split_once('@')
+                            .filter(|(name, _)| *name == version)
+                            .map(|(_, build)| build);
+                        let tables = if geocoder_proto::api::can_enrich_id(&v1, expected) {
+                            match reverse_tables(&storage, &prefix).await {
+                                Ok(tables) => tables,
+                                Err(message) => {
+                                    return json(
+                                        503,
+                                        &serde_json::json!({"error":"storage_unavailable","message":message}),
+                                    )
                                 }
-                            } else {
-                                None
-                            };
-                            id_answer(&storage, tables.as_deref(), &id, &v1, version, expected)
-                                .await
-                        }
-                        Err(_) => (
-                            502,
-                            serde_json::json!({"error": "id_index_unreadable", "message": "invalid ID index response"}),
-                            0,
-                            0,
-                        ),
-                    },
+                            }
+                        } else {
+                            None
+                        };
+                        id_answer(&storage, tables.as_deref(), &id, &v1, version, expected).await
+                    }
                     404 => (
                         404,
                         serde_json::json!({"error": "not_found", "message": "no such id"}),
@@ -1706,7 +1797,28 @@ async fn serve(req: Request, env: Env, ctx: Context) -> Result<Response> {
 
 #[cfg(test)]
 mod tests {
-    use super::EdgeWrites;
+    use super::{EdgeWrites, Rc, SuggestCache, Suggestions, LOAD_WAIT_MS};
+
+    #[test]
+    fn cold_suggestions_share_only_the_current_load() {
+        let (first, cold) = Suggestions::acquire("a/", 10);
+        assert!(cold);
+        let (waiting, cold) = Suggestions::acquire("a/", 11);
+        assert!(!cold && Rc::ptr_eq(&first, &waiting));
+        let deadline = 10 + LOAD_WAIT_MS;
+        assert!(!waiting.waiting(deadline));
+        let (retry, cold) = Suggestions::acquire("a/", deadline);
+        assert!(cold && !Rc::ptr_eq(&first, &retry));
+        // A late completion can't replace the retry.
+        assert!(first.result.set(Ok(SuggestCache::default())).is_ok());
+        assert!(Rc::ptr_eq(&retry, &Suggestions::acquire("a/", deadline).0));
+        assert!(retry.result.set(Err("read failed".into())).is_ok());
+        let (ready, cold) = Suggestions::acquire("a/", deadline + 1);
+        assert!(cold);
+        assert!(ready.result.set(Ok(SuggestCache::default())).is_ok());
+        assert!(!Suggestions::acquire("a/", deadline * 3).1);
+        assert!(Suggestions::acquire("b/", deadline * 3).1);
+    }
 
     #[test]
     fn edge_queue_skips_over_budget_blocks_before_copying() {

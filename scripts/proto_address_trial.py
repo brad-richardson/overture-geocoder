@@ -138,6 +138,8 @@ def numbers(work, expected, all_points=False, extents=False):
                "--run-rows", "20000000"]
     if all_points:
         command.append("--all-points")
+    if extents:
+        command.append("--postal-aliases")
     with subprocess.Popen(command, stdout=subprocess.PIPE) as producer:
         try:
             subprocess.run([BIN / "proto-numbers", *(["--block-extents"] if extents else []),
