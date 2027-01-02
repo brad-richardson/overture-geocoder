@@ -41,11 +41,15 @@ CASES = (
          "poi", "AU", "Sydney Opera House", (-33.8568, 151.2153, 0.4)),
     Case("excluded_bbox", dict(q="Cambridge", types="locality", bbox="0,0,0.1,0.1"),
          "empty", "", "", (0, 0, 0)),
-    # Existing top-one misses. Track improvements without blessing a wrong point.
     Case("opera_house", dict(q="Sydney Opera House", layer="poi"),
-         "poi", "AU", "Sydney Opera House", (-33.8568, 151.2153, 0.4), advisory=True),
+         "poi", "AU", "Sydney Opera House", (-33.8568, 151.2153, 0.4)),
     Case("eiffel", dict(q="Tour Eiffel Paris", layer="poi"),
-         "poi", "FR", "Tour Eiffel", (48.8584, 2.2945, 0.4), advisory=True),
+         "poi", "FR", "Tour Eiffel", (48.8584, 2.2945, 0.4)),
+    Case("eiffel_building", dict(q="Eiffel Tower"),
+         "building", "FR", "Tour Eiffel", (48.8584, 2.2945, 0.4)),
+    # The English alias belongs to the building. Track the POI-only gap.
+    Case("eiffel_english_poi", dict(q="Eiffel Tower", layer="poi"),
+         "poi", "FR", "Eiffel Tower", (48.8584, 2.2945, 0.4), advisory=True),
 )
 
 

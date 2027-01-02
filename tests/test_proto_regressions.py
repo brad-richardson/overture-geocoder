@@ -44,6 +44,9 @@ def test_all_cases_and_sanitized_output(capsys):
     ("number_first", lambda h, b, f: f["properties"]["geocoding"].update(country_code="CA")),
     ("street", lambda h, b, f: f["geometry"].update(coordinates=[1, 2])),
     ("poi_bbox", lambda h, b, f: f["geometry"].update(coordinates=[float("nan"), 2])),
+    ("opera_house", lambda h, b, f: f["geometry"].update(coordinates=[151.22986, -33.91770])),
+    ("eiffel", lambda h, b, f: f["geometry"].update(coordinates=[2.32526, 48.82154])),
+    ("eiffel", lambda h, b, f: f["properties"]["geocoding"].update(layer="building")),
     ("eiffel", lambda h, b, f: h.update({"X-Data-Version": "new"})),
     ("locality", lambda h, b, f: b.update(features=[])),
 ])

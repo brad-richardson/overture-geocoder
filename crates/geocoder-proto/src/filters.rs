@@ -99,6 +99,17 @@ impl Filters {
         self.layers & (DIVISION | STREET | POI) != 0
     }
 
+    pub(crate) fn with_buildings(self) -> Self {
+        Self {
+            layers: self.layers | BUILDING,
+            ..self
+        }
+    }
+
+    pub(crate) fn buildings(self) -> bool {
+        self.layers & BUILDING != 0
+    }
+
     pub(crate) fn divisions(self) -> bool {
         self.layers & DIVISION != 0
     }

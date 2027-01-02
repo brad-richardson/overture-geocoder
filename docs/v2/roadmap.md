@@ -31,10 +31,11 @@ integrating Explore, adopting Durable Objects or changing DNS.
    passes on the frozen fixtures, especially wrong localities and numbers.
    Compare top-one and top-ten losses, reads and retries. Keep the valid
    418-read address as a control before tightening limits.
-2. **Check location accuracy.** Investigate duplicate POI names and wrong
-   coordinates for Sydney Opera House and Tour Eiffel Paris. Compare
-   unbounded and bounded results and require both landmark checks once
-   reliable. Test Dutch house numbers split into number and unit in December.
+2. **Check location accuracy.** [Building evidence](../plans/2027-01-02-v2-landmarks.md)
+   fixes the two monitored landmark misses. Keep testing aliases across
+   layers. English POI-only Eiffel Tower still misses. Investigate how
+   to link translated venue names and how to disambiguate landmarks
+   from divisions without weakening locality search. Test Dutch house numbers split into number and unit in December.
    Recheck Australian and Colombian misses and [Japanese and Taiwan
    formats](../plans/2027-01-02-v2-international-quality.md) against current
    sources. Distinguish changed records from reader regressions.
