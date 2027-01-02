@@ -44,6 +44,11 @@ namespace_id = "2002"
 # Both ways to request suggestions share this separate per-IP allowance.
 simple = { limit = 240, period = 60 }
 
+# Optional request counters. Follow docs/v2/monitoring.md to enable them.
+# [[analytics_engine_datasets]]
+# binding = "V2_METRICS"
+# dataset = "geocoder_v2"
+
 [vars]
 # For local comparisons only, pass --var PROTOTYPE_DIAGNOSTICS:1 to wrangler dev.
 PROTOTYPE_DIAGNOSTICS = "0"
