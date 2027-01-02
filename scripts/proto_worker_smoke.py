@@ -56,13 +56,21 @@ def main():
             assert 4 < time.monotonic() - started < 9, "expected a five-second upstream timeout"
         server.shutdown()
 
-    # Missing text consumes the typing allowance without reading R2. The
-    # smoke run already spent a few requests in each bucket.
+    # Miniflare resets both buckets at the wall-clock minute. Leave time
+    # for the entire burst, including the requests after the first 429.
+    remaining = 60 - time.time() % 60
+    if remaining < 15:
+        time.sleep(remaining + 0.1)
+
+    # Missing text consumes the typing allowance without reading R2.
+    # Earlier smoke requests may have used part of this minute's quota.
     for attempt in range(241):
         status, _, _ = ask(WORKER + "/v2/autocomplete")
         if status == 429:
             break
         assert status == 400
+    else:
+        raise AssertionError("typing quota never reached")
     assert attempt >= 210, "unexpected typing allowance"
     for path in ("autocomplete?q=New", "search?q=New&autocomplete=true", "search?q=New&autocomplete=1",
                  "search?q=&autocomplete=true", "search?q=New&autocomplete=1&limit=11"):
@@ -76,6 +84,8 @@ def main():
         if status == 429:
             break
         assert status == 400
+    else:
+        raise AssertionError("search quota never reached")
     for path in ("search?q=New", "reverse?lat=0&lon=0", "id/missing"):
         check("/v2/" + path, 429, "rate_limited")
     print("Public Worker cold loads, timeouts and separate quotas passed")
