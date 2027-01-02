@@ -111,6 +111,40 @@ before tightening budgets. Failed requests are reported separately,
 fail the job and never improve the reported latency. A 429 stops the run.
 Use the dashboard for R2 attempts, memory and traffic percentiles.
 
+## Measure mixed traffic
+
+Run either profile manually against your V2 deployment. Keep the time
+windows separate from each other and from other probes. Use the same
+Worker revision and index for comparisons and record the three-letter
+edge sites and UTC times. List the current pins separately because the
+probe deliberately omits raw response values.
+
+```sh
+python3 -m scripts.proto_sustained https://geocoder-v2.bradr.dev
+python3 -m scripts.proto_sustained https://geocoder-v2.bradr.dev --varied
+```
+
+Both profiles send a health check then up to two requests per second,
+with 75% autocomplete, 15% submitted search and 10% address reverse.
+Each request opens a fresh connection. The client allows four in flight
+and slows down when full. It stops scheduling after observing a 429 or
+three failures and drains outstanding requests. It never retries.
+
+- Default cycles through the baseline fixtures for 600 calls in about
+  five minutes. It validates the same control results.
+- `--varied` makes 240 distinct calls in about two minutes using seed
+  317 and the repository's public address, division and POI fixtures.
+  It samples 180 prefixes, 12 each of address, division and place queries,
+  and 24 other address points. It checks the envelope and counts empty
+  responses. This is a timing test. Use the world comparison for relevance.
+
+Times use nearest-rank percentiles over successful validated calls only.
+Failures are reported separately and set a nonzero exit status. A failed
+status 200 means a validation failure. The pending count includes network
+time and differs from simultaneous submitted searches on an isolate.
+Use the [January measurements](../plans/2027-01-02-v2-traffic.md) and
+Worker counters below to compare warmth, storage operations and memory.
+
 ## Worker counters
 
 The experimental Worker binds `V2_METRICS` to the `geocoder_v2` Analytics

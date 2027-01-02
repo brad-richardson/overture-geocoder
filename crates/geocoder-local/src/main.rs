@@ -12,7 +12,7 @@
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
@@ -144,6 +144,39 @@ unsafe impl GlobalAlloc for Counting {
 #[global_allocator]
 static ALLOCATOR: Counting = Counting;
 
+// Use one header-safe label for health, the response body and X-Data-Version.
+// Only expose the final component, even for --index . or a parent directory.
+fn index_version(path: &Path) -> String {
+    let Some(name) = path.file_name() else {
+        return "local".to_owned();
+    };
+    let mut version = String::new();
+    for &byte in name.as_encoded_bytes() {
+        if byte.is_ascii_graphic() && byte != b'%' {
+            version.push(char::from(byte));
+        } else {
+            version.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    version
+}
+
+#[test]
+fn local_index_labels_survive_http_headers() {
+    for (path, expected) in [
+        (".", "local"),
+        ("private/index-123/", "index-123"),
+        ("private/São Paulo", "S%C3%A3o%20Paulo"),
+        ("private/%20", "%2520"),
+        ("private/a\nb", "a%0Ab"),
+    ] {
+        let version = index_version(Path::new(path));
+        assert_eq!(version, expected);
+        let body = json!({"geocoding": {"data_version": version}});
+        assert!(response_headers(200, &body).contains(&("X-Data-Version", expected)));
+    }
+}
+
 fn main() {
     let args = match parse_args() {
         Ok(args) => args,
@@ -187,11 +220,7 @@ fn main() {
         ),
         None => eprintln!("no reverse files in this index (run proto-reverse)"),
     }
-    let data_version = args
-        .index
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let data_version = index_version(&args.index);
     let server = match Server::http(&args.listen) {
         Ok(server) => server,
         Err(error) => {

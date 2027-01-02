@@ -47,8 +47,8 @@ integrating Explore, adopting Durable Objects or changing DNS.
    Recheck Australian and Colombian misses and [Japanese and Taiwan
    formats](../plans/2027-01-02-v2-international-quality.md) against current
    sources. Distinguish changed records from reader regressions.
-3. **Measure sustained load.** Repeat the [manual baseline](monitoring.md#measure-first-and-repeat-passes)
-   from different regions across releases. Local quota, timeout and
+3. **Compare traffic across releases.** Repeat the [mixed traffic and regional checks](../plans/2027-01-02-v2-traffic.md)
+   on new candidates. Include fresh inputs and warm repeats. Local quota, timeout and
    recovery checks passed. Compare platform errors, CPU and bucket totals
    over longer windows. Wasm peaks exclude JS. Compare actual CPU and R2
    charges with the [operating budget](costs.md). A Boston preview test
@@ -65,8 +65,11 @@ integrating Explore, adopting Durable Objects or changing DNS.
    Decide how long to retain the previous generation and failed candidates
    before enabling unattended builds. Protect every serving or rollback
    generation. No local machine should be required.
-5. **Set public beta expectations.** Finish the [data license review](DATA-LICENSES.md)
-   and confirm attribution, privacy and limits. Exercise an enriched ID
+5. **Set public beta expectations.** The [source review](DATA-LICENSES.md)
+   found both mixed-license POIs and address sources with specific terms.
+   Resolve ODbL public-use and access obligations, Michigan county conditions,
+   and required notices before widening distribution. Confirm privacy and
+   limits. Exercise an enriched ID
    on a hosted aligned build. The three live ID samples were all locators,
    so only fixtures covered the point response. Decide how to announce
    API changes and collect voluntary, reproducible quality reports.

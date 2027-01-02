@@ -4,6 +4,24 @@
 
 Set `V2` to the origin of a V2 server. These routes run separately from production V1. Features depend on the loaded index and enabled upstream services. The [regional quickstart](../v2/README.md#run-it) runs standalone. For V1-backed features, explicitly pass `--id-index https://geocoder.bradr.dev/id/` or `--division-origin https://geocoder.bradr.dev` to `geocoder-local`.
 
+## Data credits and reuse
+
+Keep a visible credit with results, including suggestions. Start with
+© [OpenStreetMap contributors](https://www.openstreetmap.org/copyright),
+[Overture Maps Foundation](https://docs.overturemaps.org/attribution/).
+See the [source credits and reuse checklist](../v2/DATA-LICENSES.md)
+for additional notices and country-specific conditions. A geocoding
+match does not establish postal deliverability. For Australian G-NAF
+addresses, [verify delivery independently before use for mailing](https://data.gov.au/data/dataset/19432f89-dc3a-4ef3-b943-5326ef1dbecc/resource/9a8f6baa-f790-49a0-84b1-3cb39a6a1b88/download/fact-sheet-open-g-naf-use-restriction.pdf).
+
+**[Foursquare OS Places notice](https://opensource.foursquare.com/places-notice-txt/)** ·
+[Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0.txt) ·
+[CDLA Permissive 2.0](https://cdla.dev/permissive-2-0/).
+V2 transforms place data by selecting fields, normalizing names, rounding
+positions and adding locality and ranking information. Include the
+[applicable notice and license copies](../v2/DATA-LICENSES.md#places-and-redistribution)
+when distributing data or publishing your own API documentation.
+
 ## While typing and on submit
 
 ```sh
@@ -102,6 +120,9 @@ can include the returned division itself, followed by its parents.
 
 `geocoding.version` identifies the envelope format. The API major version
 is in the path. `X-Data-Version` matches `geocoding.data_version`.
+The local server uses the index directory name, percent-encodes spaces,
+non-ASCII bytes, controls and literal percent signs, and uses `local` if
+there is no final component. Use distinct directory names for comparisons.
 
 | Request | Meaning of `data_version` |
 | --- | --- |
