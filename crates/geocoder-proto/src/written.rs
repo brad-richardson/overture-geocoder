@@ -70,66 +70,291 @@ pub(crate) fn split_postcode(text: &str, kept_at_end: bool) -> Option<(String, S
     None
 }
 
-/// A bounded extra reading for numbered streets in Colombia and dual house
-/// numbers in Slovakia. Require the explicit country and comma boundaries
-/// so two numbers in an arbitrary street name never get glued together.
-pub(crate) struct Multipart<'a> {
-    pub street: &'a str,
-    pub number: &'a str,
-    pub locality: &'a str,
+/// Restrict these readings to an explicit country and a comma-delimited
+/// locality. "CA" and "CO" alone could equally well be US states.
+pub(crate) struct LocalAddress<'a> {
+    pub text: String,
     pub country: &'static str,
+    pub postcode: Option<String>,
+    pub parts: Option<Multipart<'a>>,
 }
 
-pub(crate) fn multipart(text: &str) -> Option<Multipart<'_>> {
-    let (address, locality) = text.split_once(',')?;
-    let (town, country) = locality.rsplit_once(',')?;
-    if town.trim().is_empty() {
-        return None;
-    }
-    let digits = |part: &str| !part.is_empty() && part.bytes().all(|c| c.is_ascii_digit());
-    let numbered = |part: &str| {
-        let stem = part
-            .strip_suffix(|c: char| c.is_ascii_alphabetic())
-            .unwrap_or(part);
-        digits(stem) && stem.len() <= 3
+pub(crate) struct Multipart<'a> {
+    pub street: &'a str,
+    pub number: String,
+}
+
+fn digits(part: &str) -> bool {
+    !part.is_empty() && part.bytes().all(|c| c.is_ascii_digit())
+}
+
+/// Canonicalize the country only when we recognize an address form that
+/// needs it. Leave ordinary place names and street searches alone.
+pub(crate) fn local_address(text: &str) -> Option<LocalAddress<'_>> {
+    let (address, rest) = text.split_once(',')?;
+    let (town, suffix) = rest.rsplit_once(',')?;
+    let country = match suffix.trim().to_ascii_uppercase().as_str() {
+        "CO" | "COLOMBIA" => "CO",
+        "SK" | "SLOVAKIA" | "SLOVENSKO" => "SK",
+        "CA" | "CANADA" => "CA",
+        "BR" | "BRAZIL" | "BRASIL" => "BR",
+        "LT" | "LITHUANIA" | "LIETUVA" => "LT",
+        "EE" | "ESTONIA" | "EESTI" => "EE",
+        "CH" | "SWITZERLAND" | "SCHWEIZ" | "SUISSE" | "SVIZZERA" => "CH",
+        "NL" | "NETHERLANDS" | "NEDERLAND" => "NL",
+        "AU" | "AUSTRALIA" => "AU",
+        "JP" | "JAPAN" | "日本" => "JP",
+        _ => return None,
     };
     let address = address.trim();
-    let (before, last) = address.rsplit_once(char::is_whitespace)?;
-    let (country, street, number) = if country.trim().eq_ignore_ascii_case("SK") {
-        let (first, second) = last.split_once('/')?;
-        if !digits(first) || first.len() > 6 || !digits(second) || second.len() > 5 {
-            return None;
+    let town = town.trim();
+    if town.is_empty() || !address.chars().any(|c| fold_digit(c).is_ascii_digit()) {
+        return None;
+    }
+    let parts = multipart(address, country);
+    let code = local_postcode(town, country);
+    if parts.is_none() && code.is_none() {
+        return None;
+    }
+    // Run the existing numeric and Dutch postcode parser on the canonical
+    // spelling too. Preserve the street, even when it contains numbers.
+    let (text, postcode) = if let Some((place, code)) = code {
+        (format!("{address}, {place}, {country}"), Some(code))
+    } else {
+        let canonical = format!("{address}, {town}, {country}");
+        match split_postcode(&canonical, true) {
+            Some((text, code))
+                if text
+                    .strip_prefix(address)
+                    .is_some_and(|suffix| suffix.starts_with(',')) =>
+            {
+                (text, Some(code))
+            }
+            _ => (canonical, None),
         }
-        ("SK", before.trim_end(), last)
-    } else if country.trim().eq_ignore_ascii_case("CO") {
-        let (street, first) = before.trim_end().rsplit_once(char::is_whitespace)?;
+    };
+    Some(LocalAddress {
+        text,
+        country,
+        postcode,
+        parts,
+    })
+}
+
+/// A postcode immediately before or after the town, with an explicit
+/// country following it. Keep the code for validation on the actual row.
+fn local_postcode(town: &str, country: &str) -> Option<(String, String)> {
+    if !matches!(country, "CA" | "BR" | "LT") {
+        return None;
+    }
+    let words: Vec<_> = town.split_whitespace().collect();
+    for count in 1..=2 {
+        if words.len() <= count {
+            break;
+        }
+        for start in [0, words.len() - count] {
+            let parts = &words[start..start + count];
+            let raw = parts.concat();
+            let word = raw.trim_end_matches(',');
+            let valid = match country {
+                "CA" => {
+                    (count == 1 || parts[0].len() == 3)
+                        && word.len() == 6
+                        && word.bytes().enumerate().all(|(i, b)| {
+                            if i % 2 == 0 {
+                                b.is_ascii_alphabetic()
+                            } else {
+                                b.is_ascii_digit()
+                            }
+                        })
+                }
+                "BR" if count == 1 => {
+                    (word.len() == 8 && digits(word))
+                        || word.split_once('-').is_some_and(|(a, b)| {
+                            a.len() == 5 && b.len() == 3 && digits(a) && digits(b)
+                        })
+                }
+                "LT" if count == 1 => word.split_once('-').is_some_and(|(a, b)| {
+                    a.eq_ignore_ascii_case("LT") && b.len() == 5 && digits(b)
+                }),
+                _ => false,
+            };
+            if valid {
+                let rest = if start == 0 {
+                    &words[count..]
+                } else {
+                    &words[..start]
+                };
+                let place = rest.join(" ");
+                let place = place.trim_matches(',').trim();
+                if !place.is_empty() {
+                    return Some((place.to_string(), crate::numbers::postcode_key(word)));
+                }
+            }
+        }
+    }
+    None
+}
+
+fn numbered(part: &str, max: usize) -> bool {
+    let stem = part
+        .strip_suffix(|c: char| c.is_ascii_alphabetic())
+        .unwrap_or(part);
+    digits(stem) && stem.len() <= max
+}
+
+fn multipart<'a>(address: &'a str, country: &str) -> Option<Multipart<'a>> {
+    if country == "JP" {
+        return japanese_parts(address);
+    }
+    let (before, last) = address.rsplit_once(char::is_whitespace)?;
+    let before = before.trim_end();
+    if country == "CO" {
+        // Overture separates the two house components with a space.
+        // Accept a hash and dash only with the same numbered street grammar.
+        let (street, first, second) = if let Some((street, house)) = address.rsplit_once('#') {
+            let (first, second) = house.trim().split_once('-')?;
+            (street.trim_end(), first, second)
+        } else {
+            let (street, first) = before.rsplit_once(char::is_whitespace)?;
+            (street, first, last)
+        };
         let mut tokens = street.split_whitespace();
         let kind = tokens.next()?.to_ascii_uppercase();
         if !matches!(kind.as_str(), "CL" | "KR" | "DG" | "AV" | "TV")
-            || !numbered(tokens.next()?)
+            || !numbered(tokens.next()?, 3)
             || tokens
                 .next()
                 .is_some_and(|d| !matches!(d.to_ascii_uppercase().as_str(), "S" | "N" | "E" | "O"))
             || tokens.next().is_some()
-            || !numbered(first)
-            || !digits(last)
-            || last.len() > 3
+            || !numbered(first, 3)
+            || !digits(second)
+            || second.len() > 3
         {
             return None;
         }
-        (
-            "CO",
-            street.trim_end(),
-            address[street.len()..].trim_start(),
-        )
-    } else {
+        return Some(Multipart {
+            street: street.trim_end(),
+            number: format!("{first} {second}"),
+        });
+    }
+    // The tokenizer joins runs of initials. In "Saulės g. 5" the g and
+    // the single digit belong to different fields.
+    if country == "LT" {
+        let suffix = before.split_whitespace().last()?;
+        return (matches!(suffix.to_ascii_lowercase().as_str(), "g." | "a.")
+            && last.len() == 1
+            && digits(last))
+        .then_some(Multipart {
+            street: before,
+            number: last.to_string(),
+        });
+    }
+    if country == "AU" {
+        let (first, street) = address.split_once(char::is_whitespace)?;
+        if separated(first, country) {
+            return Some(Multipart {
+                street: street.trim_start(),
+                number: first.to_string(),
+            });
+        }
+    }
+    separated(last, country).then(|| Multipart {
+        street: before,
+        number: last.to_string(),
+    })
+}
+
+/// Without an explicit country we do not add a reading. If the usual
+/// tokenization already found a candidate, retain the punctuation for
+/// verification. The street can touch the number in Japanese.
+pub(crate) fn unqualified_number(text: &str, country: &str) -> Option<String> {
+    if !matches!(country, "CO" | "SK" | "EE" | "AU" | "NL" | "CH" | "JP") {
         return None;
+    }
+    let head = text.split(',').next()?.trim();
+    if let Some(parts) = multipart(head, country) {
+        return Some(parts.number);
+    }
+    // The locality may follow without a comma. Preserve a separated
+    // number even when the tokenizer has already joined its components.
+    for word in head.split_whitespace() {
+        if separated(word, country) {
+            return Some(word.to_string());
+        }
+        if country == "JP" {
+            let number = japanese_suffix(word);
+            if separated(&number, country) {
+                return Some(number);
+            }
+        }
+    }
+    None
+}
+
+/// A compact query must not select a source row
+/// with two distinct numeric components just because its key is the same.
+pub(crate) fn separated(number: &str, country: &str) -> bool {
+    let separator = match country {
+        "SK" | "EE" => '/',
+        "CH" => '.',
+        "NL" | "JP" | "AU" => '-',
+        "CO" => ' ',
+        _ => return false,
     };
-    Some(Multipart {
-        street,
-        number,
-        locality,
-        country,
+    let Some((left, right)) = number.split_once(separator) else {
+        return false;
+    };
+    match country {
+        "CO" => numbered(left, 3) && digits(right) && right.len() <= 3,
+        "SK" => digits(left) && left.len() <= 6 && numbered(right, 5),
+        "JP" => digits(left) && digits(right) && left.len() <= 6 && right.len() <= 6,
+        "NL" => {
+            numbered(left, 6)
+                && right.len() <= 6
+                && right.bytes().all(|b| b.is_ascii_alphanumeric())
+                && right.bytes().any(|b| b.is_ascii_digit())
+        }
+        _ => numbered(left, 6) && numbered(right, 6),
+    }
+}
+
+fn japanese_char(ch: char) -> char {
+    match ch {
+        '－' | 'ー' | '‐' | '−' | '―' | '—' | '–' => '-',
+        other => fold_digit(other),
+    }
+}
+
+/// In both query orders the number can touch the street. Split before
+/// tokenization, which otherwise turns the two single digits in 6-5 into 65.
+fn japanese_street(address: &str) -> &str {
+    address.trim_end_matches(|ch: char| {
+        let ch = japanese_char(ch);
+        ch.is_ascii_digit() || ch == '-'
+    })
+}
+
+fn japanese_suffix(address: &str) -> String {
+    address[japanese_street(address).len()..]
+        .chars()
+        .map(japanese_char)
+        .collect()
+}
+
+fn japanese_parts(address: &str) -> Option<Multipart<'_>> {
+    let street = japanese_street(address).trim_end();
+    let number = japanese_suffix(address);
+    (!street.is_empty() && separated(&number, "JP")).then_some(Multipart { street, number })
+}
+
+pub(crate) fn native_japanese(rewritten: &str) -> Option<LocalAddress<'_>> {
+    let (address, town) = rewritten.split_once(' ')?;
+    Some(LocalAddress {
+        text: format!("{address}, {town}"),
+        country: "JP",
+        postcode: None,
+        parts: Some(japanese_parts(address)?),
     })
 }
 
@@ -149,14 +374,7 @@ pub fn japanese_small_to_large(text: &str) -> Option<String> {
         return None;
     }
     // Full-width digits and the dashes used between block and house number.
-    let mut plain = String::with_capacity(text.len());
-    for ch in text.chars() {
-        match ch {
-            '－' | 'ー' | '‐' | '−' | '―' | '—' | '–' => plain.push('-'),
-            other => plain.push(fold_digit(other)),
-        }
-    }
-    let chars: Vec<char> = plain.chars().collect();
+    let chars: Vec<char> = text.chars().map(japanese_char).collect();
     if !chars
         .first()
         .is_some_and(|ch| matches!(*ch as u32, 0x3040..=0x30FF | 0x4E00..=0x9FFF))
@@ -401,9 +619,10 @@ mod tests {
 
     #[test]
     fn multipart_requires_a_known_shape_and_explicit_country() {
-        let parts = multipart("KR 9B S 12A 3, Bogotá, co").unwrap();
+        let local = local_address("KR 9B S 12A 3, Bogotá, co").unwrap();
+        let parts = local.parts.unwrap();
         assert_eq!(
-            (parts.street, parts.number, parts.country),
+            (parts.street, parts.number.as_str(), local.country),
             ("KR 9B S", "12A 3", "CO")
         );
         for other in [
@@ -416,9 +635,35 @@ mod tests {
             "Hlavná 12/34, Mesto, CZ",
             "Hlavná 12/34/56, Mesto, SK",
             "Hlavná 12/34, , SK",
+            "Lesná 12/34AB, Mesto, Slovensko",
+            "Main Street #1-2, Boulder, CO",
+            "CL 77 #12-34-5, Bogotá, CO",
+            "Park Road 12-14, Sydney, CA",
+            "Pikk 12/34, Tallinn, LT",
+            "Seestrasse 12.3.4, Bern, CH",
+            "Kade 12--34, Delft, NL",
+            "Saulės g. 5, Vilnius, LV",
         ] {
-            assert!(multipart(other).is_none(), "{other}");
+            assert!(local_address(other).is_none(), "{other}");
         }
+    }
+
+    #[test]
+    fn regional_postcodes_require_a_country_and_a_town() {
+        for text in [
+            "10 Maple Street, K1A 0B1, Canada",
+            "10 Maple Street, Ottawa K1A 0B",
+            "10 Maple Street, Ottawa K1A 0B, CA",
+            "10 Maple Street, Ottawa K1A 0B1, US",
+            "10 Main Street, Los Angeles 90001, CA",
+            "Rua Verde 10, 5000-0010 Recife, BR",
+            "Rua Verde 10, 50000-010 Recife",
+        ] {
+            assert!(local_address(text).is_none(), "{text}");
+        }
+        let ca = local_address("10 Maple Street, Ottawa, k1a 0b1, Canada").unwrap();
+        assert_eq!(ca.postcode.as_deref(), Some("K1A0B1"));
+        assert_eq!(ca.text, "10 Maple Street, Ottawa, CA");
     }
 
     #[test]
@@ -532,6 +777,7 @@ mod tests {
             for end in 0..=chars.len() {
                 for start in 0..=end {
                     let text: String = chars[start..end].iter().collect();
+                    let _ = local_address(&text);
                     let _ = without_postcode(&text, false);
                     let _ = japanese_small_to_large(&text);
                     let tokens: Vec<String> = crate::text::tokenize_query(&text);
