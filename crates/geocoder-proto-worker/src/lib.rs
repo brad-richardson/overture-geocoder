@@ -1753,6 +1753,9 @@ async fn serve(req: Request, env: Env, ctx: Context, metrics: &Rc<Metrics>) -> R
     // and what the search held stays allocated in the isolate. Under
     // `waitUntil` it is told (the signal above), starts nothing more, ends
     // and gives its memory back.
+    // Timeout can still populate the edge cache with complete immutable ranges.
+    // Do not hold the request's search slot in the background cache task.
+    let cache_on_timeout = Rc::clone(&index.storage().net);
     let contract_shape = wanted == Route::Search;
     let version = prefix.clone();
     let search = {
@@ -1785,6 +1788,7 @@ async fn serve(req: Request, env: Env, ctx: Context, metrics: &Rc<Metrics>) -> R
         Either::Left(_) => return error(503, "search_busy", "search capacity exhausted"),
         Either::Right(((), pending)) => {
             drop(pending);
+            flush_edge(&cache_on_timeout, &ctx);
             metrics.timed_out.set(true);
             return error(503, "search_timeout", "search deadline exceeded");
         }
