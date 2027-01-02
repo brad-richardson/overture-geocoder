@@ -32,7 +32,11 @@ async fn read(bucket: Bucket, fallback: &str) -> Result<String> {
         return Err(invalid());
     }
     let bytes = object.body().ok_or_else(invalid)?.bytes().await?;
-    let value: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
+    parse(&bytes, fallback)
+}
+
+fn parse(bytes: &[u8], fallback: &str) -> Result<String> {
+    let value: serde_json::Value = serde_json::from_slice(bytes).map_err(|_| invalid())?;
     if value["version"] != 1 {
         return Err(invalid());
     }
@@ -63,6 +67,25 @@ async fn read(bucket: Bucket, fallback: &str) -> Result<String> {
         return Err(invalid());
     }
     Ok(prefix.to_owned())
+}
+
+#[cfg(test)]
+#[test]
+fn promotion_evidence_does_not_change_the_serving_prefix() {
+    let first = "candidates/2026-12-16.0.123.1/";
+    let second = "candidates/2026-12-16.0.456.1/";
+    let mut pointer = serde_json::json!({
+        "version": 1, "prefix": second, "previous": first, "change": "a".repeat(32),
+        "snapshot": "b".repeat(64), "previous_snapshot": "c".repeat(64)
+    });
+    assert_eq!(
+        parse(pointer.to_string().as_bytes(), first).unwrap(),
+        second
+    );
+    pointer["prefix"] = serde_json::Value::Null;
+    assert_eq!(parse(pointer.to_string().as_bytes(), first).unwrap(), first);
+    pointer["prefix"] = serde_json::json!("candidates/invalid/");
+    assert!(parse(pointer.to_string().as_bytes(), first).is_err());
 }
 
 pub async fn resolve(env: &Env, ctx: &Context, metrics: &Rc<super::Metrics>) -> Result<String> {
