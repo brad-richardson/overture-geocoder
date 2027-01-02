@@ -316,6 +316,8 @@ struct Scope<'a> {
     /// can't turn 1/234 into a match to an unrelated 12/34.
     local: Option<&'a crate::written::LocalAddress<'a>>,
     multipart: Option<usize>,
+    /// A second strict pass may only return the exact house, never a stand-in.
+    recovered: bool,
 }
 
 impl Scope<'_> {
@@ -741,6 +743,57 @@ impl Interpretation {
             },
         );
         Some(at)
+    }
+
+    /// Try an alternate interpretation only after all normal strict readings
+    /// fail. Never send these through a typo or ignored-locality pass.
+    fn recover_house(&self, text: &str) -> Option<Self> {
+        if self.joined || self.respelled || self.name.len() < 2 {
+            return None;
+        }
+        let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+        if let Some(code) = &self.postcode {
+            // Some Brazilian sources dropped the initial zero of the CEP.
+            // Verification requires BR and the padded code on the house.
+            let mut words = text.split_whitespace().rev();
+            let number = self.number.as_deref()?;
+            return (self.number_last
+                && digits(number)
+                && self.locality.is_empty()
+                && code.len() == 7
+                && digits(code)
+                && words.next()? == code
+                && words.next()?.trim_end_matches(',') == number)
+                .then(|| Self {
+                    postcode: Some(format!("0{code}")),
+                    ..self.clone()
+                });
+        }
+        // "7. JULA 47" normally reads as #7 on Jula 47. Keep the initial
+        // number in the street if the trailing number is the house instead.
+        let (number, street) = self.sequence.split_last()?;
+        if self.number.is_some()
+            || street.len() < 2
+            || !digits(&street[0])
+            || !digits(number)
+            // Tokenization can turn "47th" into "47".
+            || self.typed.split_whitespace().next_back()?.trim_end_matches(',') != number
+            || self.locality.is_empty()
+            || self
+                .locality
+                .iter()
+                .any(|word| word.bytes().any(|b| b.is_ascii_digit()))
+        {
+            return None;
+        }
+        let mut reading = self.clone();
+        reading.number = reading.sequence.pop();
+        reading.number_last = true;
+        reading.typed.clear();
+        if !street.contains(number) {
+            reading.name.pop();
+        }
+        Some(reading)
     }
 
     /// A trailing numeric postcode may be part of a locality
@@ -2191,6 +2244,7 @@ impl<S: Storage> Index<S> {
         partial: bool,
         postcode: Option<&str>,
         written_number: Option<&str>,
+        trailing_cep: Option<&str>,
         outside: bool,
         bbox: Option<crate::viewbox::Viewbox>,
     ) -> Option<NumberRow> {
@@ -2218,6 +2272,12 @@ impl<S: Storage> Index<S> {
                 || row.written.is_empty()
                 || !crate::written::separated(&row.written, country))
                 && bbox.is_none_or(|b| b.contains(row.lon, row.lat))
+                && trailing_cep.is_none_or(|code| {
+                    let stored = crate::numbers::postcode_key(&row.postcode);
+                    stored.is_empty()
+                        || stored == code
+                        || (code.len() == 7 && stored.strip_prefix('0') == Some(code))
+                })
                 && postcode.is_none_or(|code| {
                     crate::numbers::postcode_key(&row.postcode).eq_ignore_ascii_case(code)
                 })
@@ -3023,6 +3083,7 @@ impl<S: Storage> Index<S> {
                         us_state: None,
                         removed_postcode: None,
                         multipart: None,
+                        recovered: false,
                         local: None,
                     },
                     &mut hits,
@@ -3137,6 +3198,7 @@ impl<S: Storage> Index<S> {
             us_state: us_state_code(written_suffix),
             removed_postcode: split.as_ref().map(|(_, code)| code.as_str()),
             multipart,
+            recovered: false,
             local: local.as_ref(),
         };
         for mode in [
@@ -3220,6 +3282,36 @@ impl<S: Storage> Index<S> {
                 if !hits.is_empty() {
                     self.pass_reads.borrow_mut().push(self.reads.get());
                     return hits;
+                }
+            }
+            // Share both the strict pass record budget and the request's
+            // number-block budget. Do not retry constrained multipart inputs.
+            if mode == Mode::Strict
+                && !query.autocomplete
+                && query.filters.allows_reading(true)
+                && scope.local.is_none()
+                && scope.removed_postcode.is_none()
+                && !self.stopping()
+                && (self.give_up.get() == 0 || self.reads.get() <= self.give_up.get())
+            {
+                let (houses, locations): (Vec<_>, Vec<_>) = interpretations
+                    .iter()
+                    .zip(&areas)
+                    .filter_map(|(r, a)| Some((r.recover_house(query.text)?, a.clone())))
+                    .take(4)
+                    .unzip();
+                if !houses.is_empty() {
+                    let retry = Scope {
+                        areas: &locations,
+                        recovered: true,
+                        ..scope
+                    };
+                    let candidates = self.candidates(&houses, query, mode, &retry).await;
+                    let hits = self.verify(candidates, &houses, query, mode, &retry).await;
+                    if !hits.is_empty() {
+                        self.pass_reads.borrow_mut().push(self.reads.get());
+                        return hits;
+                    }
                 }
             }
         }
@@ -3599,7 +3691,15 @@ impl<S: Storage> Index<S> {
             let checked: Vec<&String> = exact
                 .iter()
                 .filter(|token| {
-                    (4..TWO_EDIT_LENGTH).contains(&token.chars().count()) && !is_gram(token)
+                    // A driver word never needs its own typo signatures.
+                    // When an unknown word spends the only miss, the other
+                    // words must pass their exact signature filters anyway.
+                    (4..TWO_EDIT_LENGTH).contains(&token.chars().count())
+                        && !is_gram(token)
+                        && drivers
+                            .iter()
+                            .any(|(_, driver, _)| *driver != Driver::Token(token))
+                        && (missing == 0 || !known.iter().any(|(word, _)| word == token))
                 })
                 .collect();
             let found =
@@ -4112,6 +4212,17 @@ impl<S: Storage> Index<S> {
                 continue;
             };
             let interpretation = &interpretations[candidate.interpretation];
+            if scope.recovered
+                && (fields[FIELD_KIND] != "address"
+                    || tokenize_query(fields[1]) != interpretation.sequence
+                    || if interpretation.postcode.is_some() {
+                        fields[6] != "BR"
+                    } else {
+                        tokenize_query(fields[4]) != interpretation.locality
+                    })
+            {
+                continue;
+            }
             let unqualified;
             let mut given = None;
             if fields[FIELD_KIND] == "address" && interpretation.number.is_some() {
@@ -4341,6 +4452,15 @@ impl<S: Storage> Index<S> {
                             .and_then(|local| local.postcode.as_deref())
                             .or(interpretation.postcode.as_deref())
                             .or(context_code);
+                        // City matching can ignore a trailing numeric word.
+                        // Keep a known Brazilian CEP binding even in that
+                        // reading, before choosing between units.
+                        let trailing_cep = interpretation.locality.last().filter(|word| {
+                            fields[6] == "BR"
+                                && matches!(word.len(), 7 | 8)
+                                && word.bytes().all(|b| b.is_ascii_digit())
+                                && query.text.split_whitespace().next_back() == Some(word.as_str())
+                        });
                         found = self
                             .house_number(
                                 fields[0],
@@ -4349,10 +4469,15 @@ impl<S: Storage> Index<S> {
                                 partial,
                                 code,
                                 given,
+                                trailing_cep.map(String::as_str),
                                 self.outside_block(candidate, query),
                                 query.filters.bbox,
                             )
                             .await;
+                        if scope.recovered && found.as_ref().is_none_or(|row| row.number != *number)
+                        {
+                            continue;
+                        }
                         // A postcode with only a number must yield that exact
                         // address. Keep street fallback for Japanese addresses
                         // whose final number component is missing in newer data.

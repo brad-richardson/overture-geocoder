@@ -171,6 +171,44 @@ fn house_matches_the_requested_postcode_and_number_components() {
         "",
         &[("5 6", "", ""), ("3 4", "", "")],
     );
+    add(
+        "BR",
+        "São Paulo",
+        "RUA JOSE MARIA FERREIRA DE CASTRO",
+        "05344050 05344051",
+        &[("88", "", "05344-050"), ("89", "", "05344-051")],
+    );
+    add(
+        "BR",
+        "São Paulo",
+        "Rua Cidade",
+        "05344051",
+        &[("88", "", "05344-051")],
+    );
+    add(
+        "PT",
+        "Lisboa",
+        "Outra Rua",
+        "05344050",
+        &[("88", "", "05344-050")],
+    );
+    add(
+        "RS",
+        "BAČKA TOPOLA-GRAD",
+        "7. JULA",
+        "",
+        &[("47", "", ""), ("40", "", "")],
+    );
+    add(
+        "UY",
+        "Maldonado",
+        "6 DE JULIO DE 1784",
+        "",
+        &[("14", "", "")],
+    );
+    add("US", "Fairville", "7. JULA", "", &[("47", "", "")]);
+    add("US", "Testville", "JULA 47", "", &[("7", "", "")]);
+    add("US", "Testville", "7. JULA", "", &[("47", "", "")]);
     rows.push_str("abcdefff-0000-4000-8000-000000000000\tBogotá\t\tlocality\t\t\tCO\t200\t42\t-71\t0\t\tdivision\t\n");
     fs::write(dir.join("rows"), rows).unwrap();
     fs::write(dir.join("numbers.bin"), numbers).unwrap();
@@ -197,6 +235,47 @@ fn house_matches_the_requested_postcode_and_number_components() {
             .map(|f| f["properties"]["geocoding"].clone())
             .collect::<Vec<_>>()
     };
+    for (q, number, country) in [
+        ("Rua Jose Maria Ferreira de Castro 88, 5344050", "88", "BR"),
+        ("Rua Jose Maria Ferreira de Castro 88, 05344050", "88", "BR"),
+        ("7. JULA 47 BAČKA TOPOLA-GRAD", "47", "RS"),
+        ("6 DE JULIO DE 1784 14 Maldonado", "14", "UY"),
+        ("7. JULA 47 Fairville", "47", "US"),
+        // Don't displace an ordinary strict hit with an alternate reading.
+        ("7. JULA 47 Testville", "7", "US"),
+    ] {
+        let results = search(q, true);
+        let hit = &results[0];
+        assert_eq!(hit["match"], "strict", "{q}: {hit}");
+        assert_eq!(hit["country_code"], country, "{q}: {hit}");
+        assert_eq!(hit["housenumber"], number, "{q}: {hit}");
+        if country == "BR" {
+            assert_eq!(hit["postcode"], "05344-050");
+        }
+    }
+    for q in [
+        "6 DE JULIO DE 1784 14th Maldonado",
+        "Rua Cidade 88, São Paulo 5344050",
+        "Rua Cidade 88, São Paulo 05344050",
+    ] {
+        let results = search(q, true);
+        assert!(
+            results.iter().all(|r| r["layer"] != "address"),
+            "{q}: {results:?}"
+        );
+    }
+    assert_eq!(
+        search("Outra Rua 88, 5344050", true)[0]["match"],
+        "ignored_locality"
+    );
+    for q in [
+        "Rua Jose Maria Ferreira de Castro 88, 5344051",
+        "Rua Jose Maria Ferreira de Castro 90, 5344050",
+        "Rua Cidade 88, 5344050",
+        "7. JULA 46 BAČKA TOPOLA-GRAD",
+    ] {
+        assert!(search(q, true).is_empty(), "{q}");
+    }
     for explicit in [false, true] {
         for q in [
             "三民路13號, 三民里, TW",
