@@ -2,7 +2,7 @@
 
 [OpenAPI 3.1 definition and example responses](openapi.yaml)
 
-Set `V2` to the origin of a V2 server. These routes run separately from production V1. Features depend on the loaded index and enabled upstream services. To try only local data with `geocoder-local`, use `--id-index ''` and omit `--division-origin`. Otherwise the local ID lookup contacts V1 by default.
+Set `V2` to the origin of a V2 server. These routes run separately from production V1. Features depend on the loaded index and enabled upstream services. The [regional quickstart](../v2/README.md#run-it) runs standalone. For V1-backed features, explicitly pass `--id-index https://geocoder.bradr.dev/id/` or `--division-origin https://geocoder.bradr.dev` to `geocoder-local`.
 
 ## While typing and on submit
 

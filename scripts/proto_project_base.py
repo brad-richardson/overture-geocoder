@@ -45,6 +45,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--base-dir", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--bbox", type=float, nargs=4, help="keep only features centered in the region")
     parser.add_argument("--memory-limit", default="6GB")
     parser.add_argument("--threads", type=int, default=6)
     args = parser.parse_args()
@@ -65,6 +66,11 @@ def main() -> int:
           AND (class NOT IN {NEEDS_A_WRITE_UP} OR wikidata IS NOT NULL
                OR coalesce(len(map_keys(common)), 0) > 0)
     """)
+    if args.bbox:
+        # A feature spanning the antimeridian can have a nearly global
+        # envelope. Keep its returned point inside the regional build.
+        db.execute("DELETE FROM feature WHERE NOT (lon BETWEEN ? AND ? AND lat BETWEEN ? AND ?)",
+                   [args.bbox[i] for i in (0, 2, 1, 3)])
     db.execute("""
         CREATE TABLE kept AS SELECT * FROM feature
         QUALIFY row_number() OVER (

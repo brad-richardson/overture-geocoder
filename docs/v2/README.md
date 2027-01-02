@@ -35,7 +35,8 @@ database server.
 
 V1 stays supported and unchanged. The optional V2 ID route reads V1's
 public locator. Omit Worker variable `V1_ORIGIN` to disable that and the
-comparison proxy. Locally use `--id-index ''` to disable all ID requests.
+comparison proxy. The local server defaults to standalone operation. To
+enable ID requests, pass `--id-index https://geocoder.bradr.dev/id/`.
 For a verified single-release pair, set `V1_ID_PIN` to
 `<V2 prefix without trailing slash>@<V1 build version>` or use
 `--id-version <V1 build version>` locally. Without a matching pin and explicit
@@ -68,6 +69,9 @@ The [second planet run](https://github.com/brad-richardson/overture-geocoder/act
 verified all 30 staged files on a fresh runner. Their hashes matched the
 [first run](https://github.com/brad-richardson/overture-geocoder/actions/runs/53094621670).
 Deployment of the V2 Worker is separate from V1 CI and release jobs.
+See [monitoring](monitoring.md) for synthetic checks and optional Worker
+counters, and [quality checks](../plans/2027-01-02-v2-quality.md) for
+successive-build comparisons and address controls.
 
 ## Earlier deployment and V10 benchmarks
 
@@ -97,43 +101,58 @@ third party.
 
 ## Run it
 
-For the box below, use Linux, Rust, Python 3.11 with `duckdb==2.0.1`,
-GNU time and about 20 GB of disk. The build reads a public Overture
-release. It needs network access for data and DuckDB extensions.
+Build a regional index of the western Netherlands with the world's search
+profile. It includes autocomplete, submitted search, point reverse, natural
+features, compressed records and postal aliases. The build downloads public
+Overture data and DuckDB extensions. Serving the finished index requires
+no network connection, cloud account or V1 service.
+
+Use Linux, Rust, Python 3.11 with venv, GNU time and a new work folder per
+release and box. Allow several GB for source files, indexing and spill in
+addition to the Rust toolchain. The December example used about 2.3 GiB in its
+work folder including a 422 MiB index. Larger regions can use much more.
 
 ```bash
-# 1. Build the tools and run the unit tests
-cd crates
-cargo build --release --locked -p geocoder-proto -p geocoder-local
-cargo test --release --locked -p geocoder-proto -p geocoder-local
-cd ..
+# From the repository root
+python3 -m venv crates/target/v2-env
+source crates/target/v2-env/bin/activate
+python -m pip install duckdb==2.0.1
+cargo build --manifest-path crates/Cargo.toml --release --locked -p geocoder-proto -p geocoder-local
 
-# 2. Build an index of one box (here: the western Netherlands)
-#    arguments: release, xmin ymin xmax ymax, work folder
+work=$(mktemp -d "$PWD/crates/target/randstad.XXXXXXXX")
 THREADS=4 MEMORY=6GB scripts/proto_build_from_release.sh \
-  2026-12-16.0 4.2 51.8 5.4 52.6 /path/to/work
-
-# 3. Serve it
-crates/target/release/geocoder-local --index /path/to/work/index \
-  --listen 127.0.0.1:8790 --id-index ''
-
-# 4. Ask
-curl "http://127.0.0.1:8790/v2/search?q=herengracht+114+amsterdam&limit=1&autocomplete=false"
-curl "http://127.0.0.1:8790/v2/reverse?lat=52.37608&lon=4.88855"
+  2026-12-16.0 4.2 51.8 5.4 52.6 "$work"
+crates/target/release/geocoder-local --index "$work/index" --listen 127.0.0.1:8790
 ```
 
-Overture keeps about two releases online. If `2026-12-16.0` is gone, use
-the current release id.
+In a second terminal from the repository root, try all three modes.
+
+```bash
+V2=http://127.0.0.1:8790
+curl "$V2/v2/autocomplete?q=Rotterd&types=locality&limit=1"
+curl "$V2/v2/search?q=Keizersgracht+109+Amsterdam&layer=address&limit=1"
+curl "$V2/v2/reverse?lat=52.3765&lon=4.887&layer=address&limit=1"
+```
+
+If `2026-12-16.0` has expired, use an available release ID. The four
+coordinates are west, south, east and north. The regional build retains
+division points inside the box, divisions whose areas overlap it and
+their ancestors. Natural features are included by center point. Index coverage and rankings near the boundary can differ
+from the world build. Use a query `bbox` to enforce hard bounds.
 
 ## Test it
 
 ```bash
-python scripts/proto_trial_checks.py http://127.0.0.1:8790   # named checks for the box above
-python scripts/proto_route_smoke.py http://127.0.0.1:8790 --id-disabled
+python3 scripts/proto_monitor.py http://127.0.0.1:8790
+python3 scripts/proto_trial_checks.py http://127.0.0.1:8790
+python3 scripts/proto_route_smoke.py http://127.0.0.1:8790 --id-disabled
 ```
 
-The same build and checks run on a standard GitHub runner in
-`.github/workflows/v2-trial-build.yml` in about seven minutes.
+The first two checks use locations in the example region. Expect Rotterdam
+in one suggestion read, house 109 on Keizersgracht and a nearby Amsterdam
+address. The route checks also verify that ID lookup is disabled. The
+manual `.github/workflows/v2-trial-build.yml` runs the same build and
+checks on a standard GitHub runner.
 
 ## Local world trial
 
@@ -145,16 +164,16 @@ The world path uses the trial's fixed DuckDB limits and release binaries.
 It does not upload or deploy.
 
 ```bash
-SNAPPY_RECORDS=1 WITH_REVERSE=1 scripts/proto_build_from_release.sh \
+scripts/proto_build_from_release.sh \
   2026-12-16.0 --world /path/to/new-work
 ```
 
-Without these switches the world path builds plain forward records only.
-The box always includes reverse and accepts `SNAPPY_RECORDS=1`. The combined
-trial covers addresses with both street and number. The separate
-`addresses-all` trial covers partial points too. The opt-in
-`integrated-reverse` profile of the world trial workflow runs the same
-combined experiment with compression. Existing profiles retain their defaults.
+The default world profile is `integrated-split`. It includes addresses
+with both street and number. The separate `addresses-all` trial covers
+partial points too. Set `SPLIT_SEARCH=0` for historical comparisons with
+the older build defaults. The legacy staged regional build (`AFTER_BUILD=0`
+with `--build-only`) also retains the old profile.
+
 The world checks write per-case read and rank diagnostics to
 `forward-report.json` inside the work directory. Cases costing at least
 100 reads also log their zero-based fixture position, rank and read
