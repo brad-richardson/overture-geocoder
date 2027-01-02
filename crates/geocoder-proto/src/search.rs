@@ -755,26 +755,77 @@ impl Interpretation {
     }
 }
 
-/// Two terms can share a deletion key and still differ by two edits.
-/// Every word in [low, high) starts with the common prefix of its bounds.
-/// For a one-edit match, that prefix must be within one edit of some
-/// prefix of the token. Allow a length difference of one for insertion or
-/// deletion. A swap across the boundary looks like a substitution.
-fn may_have_neighbour(token: &str, low: &str, high: &str) -> bool {
-    use crate::text::char_prefix;
-    let n = low
-        .chars()
-        .zip(high.chars())
-        .take_while(|(x, y)| x == y)
-        .count();
-    if n <= 1 {
-        return true;
+/// Two terms sharing a deletion key can be two edits apart. Look for a
+/// possible one-edit spelling in the sorted block [low, high) before I/O.
+/// A signature collision only costs a read. The dictionary still decides.
+fn may_have_neighbour(token: &str, low: &str, high: &str, signatures: &[u64]) -> bool {
+    let len = token.chars().count();
+    // Outside 4..=24 the builder writes no deletion keys. A short or
+    // long word can still be discovered beside another term in the block.
+    if signatures.is_empty() && (5..=23).contains(&len) {
+        return false;
     }
-    let required = char_prefix(low, n).expect("prefix shared by bounds");
-    (n - 1..=n + 1).any(|length| {
-        char_prefix(token, length)
-            .is_some_and(|typed| edit_distance_within(typed, required, 1).is_some())
-    })
+    let check = |word: &str, size: usize| {
+        low <= word
+            && word < high
+            && word != token
+            && (!(4..=24).contains(&size) || signatures.contains(&signature_bits(word)))
+    };
+    let mut word = String::with_capacity(token.len() + 4);
+    for at in token.char_indices().map(|(i, _)| i).chain([token.len()]) {
+        let (prefix, rest) = token.split_at(at);
+        if prefix >= high || (prefix < low && !low.starts_with(prefix)) {
+            break;
+        }
+        // Keep the unchanged prefix in the buffer between edits.
+        let mut chars = rest.chars();
+        let first = chars.next();
+        let tail = chars.as_str();
+        if let Some(c) = first {
+            word.push_str(tail);
+            if check(&word, len - 1) {
+                return true;
+            }
+            word.truncate(at);
+            if let Some(next) = chars.next() {
+                word.push(next);
+                word.push(c);
+                word.push_str(chars.as_str());
+                if check(&word, len) {
+                    return true;
+                }
+                word.truncate(at);
+            }
+        }
+        // For insertion and substitution, the next character lies between
+        // the bounds' next characters where they share this prefix. Give up
+        // conservatively on a broad alphabet rather than walk all Unicode.
+        let next = |bound: &str| bound.strip_prefix(prefix)?.chars().next();
+        let start = next(low).unwrap_or(char::MIN);
+        let end = next(high).unwrap_or(char::MAX);
+        if (end as u32).saturating_sub(start as u32) > 64 {
+            return true;
+        }
+        for c in start..=end {
+            word.push(c);
+            word.push_str(rest);
+            if check(&word, len + 1) {
+                return true;
+            }
+            word.truncate(at + c.len_utf8());
+            if first.is_some() {
+                word.push_str(tail);
+                if check(&word, len) {
+                    return true;
+                }
+            }
+            word.truncate(at);
+        }
+        if let Some(c) = first {
+            word.push(c);
+        }
+    }
+    false
 }
 
 /// A term one edit away from a query word, as the typo file lists it.
@@ -1582,24 +1633,26 @@ impl<S: Storage> Index<S> {
         });
         // Prune only after the block budget has been applied so the same
         // set of terms can contribute to scoring.
-        // The dictionary scan can also pick up a 3- or 25-letter neighbor
-        // with no deletion keys. Only prune if all possible neighbor lengths
-        // are indexed. Keep the original block budget and the non-inline lists.
-        if self.tables.split_search
-            && layers != u8::MAX
-            && (5..=23).contains(&token.chars().count())
+        // Every word of 4..=24 characters one edit away shares a deletion
+        // key. Other lengths have no row and must be considered separately.
+        let mut signatures: HashMap<usize, Vec<u64>> = HashMap::new();
+        for n in neighbours
+            .iter()
+            .filter(|n| n.df <= inline_df && n.layers & layers != 0)
         {
-            let eligible: HashSet<_> = neighbours
-                .iter()
-                .filter(|n| n.df <= inline_df && n.layers & layers != 0)
-                .filter_map(|n| n.block)
-                .collect();
-            blocks.retain(|block| eligible.contains(block));
+            if let (Some(block), Some(bits)) = (n.block, n.signature) {
+                signatures.entry(block).or_default().push(bits);
+            }
         }
         let dict = &self.tables.dict_index;
         blocks.retain(|&block| {
             block + 1 >= dict.len()
-                || may_have_neighbour(token, dict.term(block), dict.term(block + 1))
+                || may_have_neighbour(
+                    token,
+                    dict.term(block),
+                    dict.term(block + 1),
+                    signatures.get(&block).map_or(&[], Vec::as_slice),
+                )
         });
         for terms in join_all(blocks.into_iter().map(|block| self.block_terms(block))).await {
             for (term, layout, inline) in terms.iter() {
@@ -4834,14 +4887,97 @@ mod fuzzy_tests {
 
     #[test]
     fn dictionary_pruning_keeps_every_kind_of_one_edit() {
-        // Block contains "café". The common prefix ends just before é.
-        for typed in ["café", "caféx", "caé", "cxfé", "cxafé", "cfaé", "caéf"] {
-            assert!(may_have_neighbour(typed, "cafa", "caf終"), "{typed}");
+        for typed in [
+            "caféx", "caé", "cxfé", "cxafé", "cfaé", "caéf", "cafe", "caf",
+        ] {
+            assert!(
+                may_have_neighbour(typed, "cafè", "cafê", &[signature_bits("café")]),
+                "{typed}"
+            );
         }
-        assert!(may_have_neighbour("さいとう", "さとい", "さとる"));
-        assert!(may_have_neighbour("unrelated", "a", "z"));
-        assert!(!may_have_neighbour("deli", "cafa", "caf終"));
-        assert!(!may_have_neighbour("ca", "cafettle", "cafez"));
+        assert!(may_have_neighbour(
+            "さいとう",
+            "さとい",
+            "さとる",
+            &[signature_bits("さという")]
+        ));
+        assert!(!may_have_neighbour(
+            "deli",
+            "cafa",
+            "caf終",
+            &[signature_bits("café")]
+        ));
+        assert!(!may_have_neighbour("ca", "cafettle", "cafez", &[]));
+    }
+
+    #[test]
+    fn pruning_keeps_one_edit_at_every_character_boundary() {
+        for term in ["cost", "clocks", "éclair", "さとう屋", "ab𐐨cde"] {
+            let bits = [signature_bits(term)];
+            let end = format!("{term}\0");
+            let chars: Vec<_> = term.chars().collect();
+            for i in 0..=chars.len() {
+                let retained = |typed: Vec<char>| {
+                    let typed: String = typed.into_iter().collect();
+                    if typed != term {
+                        assert!(
+                            may_have_neighbour(&typed, term, &end, &bits),
+                            "{typed} -> {term}"
+                        );
+                    }
+                };
+                let mut extra = chars.clone();
+                extra.insert(i, 'ñ');
+                retained(extra);
+                if i < chars.len() {
+                    let mut missing = chars.clone();
+                    missing.remove(i);
+                    retained(missing);
+                    let mut replaced = chars.clone();
+                    replaced[i] = 'ñ';
+                    retained(replaced);
+                }
+                if i + 1 < chars.len() {
+                    let mut swapped = chars.clone();
+                    swapped.swap(i, i + 1);
+                    retained(swapped);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn dictionary_pruning_requires_both_range_and_signature() {
+        // "coast" and "costs" share "cost" but differ by two edits.
+        let bits = [signature_bits("costs")];
+        assert!(!may_have_neighbour("coast", "cost", "cosu", &bits));
+        assert!(may_have_neighbour(
+            "coast",
+            "cost",
+            "cosu",
+            &[signature_bits("cost")]
+        ));
+        assert!(!may_have_neighbour(
+            "coast",
+            "coss",
+            "cost",
+            &[signature_bits("cost")]
+        ));
+        assert!(!may_have_neighbour("coast", "a", "z", &[]));
+        // Keep the read if the range would take too much work to enumerate.
+        assert!(may_have_neighbour("coast", "a", "終", &bits));
+    }
+
+    #[test]
+    fn neighbours_outside_typo_index_lengths_need_no_signature() {
+        assert!(may_have_neighbour("boat", "bat", "bau", &[]));
+        let token = "é".repeat(24);
+        assert!(may_have_neighbour(
+            &token,
+            &format!("{token}a"),
+            &format!("{token}b"),
+            &[]
+        ));
     }
 }
 

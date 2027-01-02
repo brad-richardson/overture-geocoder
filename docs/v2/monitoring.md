@@ -86,6 +86,31 @@ changing the expectation. Compare recurring HTTP errors with the Worker
 error counts. A 429 means the request hit the rate limit. These fixed
 examples can warm caches and cannot establish global latency percentiles.
 
+## Measure first and repeat passes
+
+Select **Run workflow** on the V2 endpoint monitor and enable **baseline**,
+or run the same script from another network.
+
+```sh
+python3 -m scripts.proto_service_baseline https://geocoder-v2.bradr.dev
+```
+
+This optional step runs before the usual checks on manual dispatch only.
+After health it makes two serial passes of 22 fixed public fixtures each,
+with no retries. Each fetch opens a connection. Times include network
+setup. Existing caches can be warm on the first pass, and repeats can hit
+different isolates. Compare like sites and index versions. Only the
+three-letter edge site codes are retained from CF-Ray.
+
+Each group reports successful requests, empty responses, median and
+maximum client milliseconds and total logical reads. **Hard** tracks two
+historically expensive misses. They may gain results after an update.
+**Control** must still return the correct Brazilian house first. Check
+the [initial comparison](../plans/2027-01-02-v2-search-baseline.md)
+before tightening budgets. Failed requests are reported separately,
+fail the job and never improve the reported latency. A 429 stops the run.
+Use the dashboard for R2 attempts, memory and traffic percentiles.
+
 ## Worker counters
 
 The experimental Worker binds `V2_METRICS` to the `geocoder_v2` Analytics
