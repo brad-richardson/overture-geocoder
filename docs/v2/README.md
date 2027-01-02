@@ -2,7 +2,8 @@
 
 V2 lives on `main` alongside V1. Its [experimental API](../api/README.md)
 runs on a separate Worker at `https://geocoder-v2.bradr.dev`. The prototype
-deployment may lag this checkout.
+deployment may lag this checkout. See the [release roadmap](roadmap.md)
+and [dashboard and alerts](monitoring.md).
 See [division lookup and hard filters](../plans/2027-01-01-v2-division-filters.md) and the [costs and coexistence plan](../plans/2027-01-01-v2-coexistence.md).
 
 ## What it is
@@ -65,6 +66,8 @@ rollback require the `v2-switch` environment reviewer. The Worker is pinned
 to the verified `INDEX_PREFIX` while `FOLLOW_V2_RELEASE=0`. Changing the
 release pointer only affects Workers deployed with following enabled.
 
+The [current verified world build](https://github.com/brad-richardson/overture-geocoder/actions/runs/53206439294)
+is pinned in the experimental Worker configuration.
 The [second planet run](https://github.com/brad-richardson/overture-geocoder/actions/runs/53124746993)
 verified all 30 staged files on a fresh runner. Their hashes matched the
 [first run](https://github.com/brad-richardson/overture-geocoder/actions/runs/53094621670).

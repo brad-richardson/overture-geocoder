@@ -1349,14 +1349,7 @@ async fn serve(req: Request, env: Env, ctx: Context, metrics: &Rc<Metrics>) -> R
         Ok(params) => params,
         Err(message) => return error(400, "invalid_request", message),
     };
-    if let Some(q) = params.get("q") {
-        metrics.query_shape(
-            q,
-            ["bbox", "viewbox", "proximity"]
-                .iter()
-                .any(|key| params.contains_key(*key)),
-        );
-    }
+    metrics.query_shape(&params);
     if matches!(wanted, Route::Id(id) if !plausible_id(id)) {
         return json(
             400,
@@ -1721,11 +1714,9 @@ async fn serve(req: Request, env: Env, ctx: Context, metrics: &Rc<Metrics>) -> R
     let loaded = Date::now().as_millis();
     // Acquire only after the shared load. A cancelled waiter may never be
     // polled again. Transfer the slot to the waitUntil task without yielding.
-    let Some(slot) = budget::Slot::acquire() else {
-        metrics.busy.set(true);
+    let Some(slot) = metrics.admit_search() else {
         return error(503, "search_busy", "search capacity exhausted");
     };
-    metrics.active_searches.set(budget::Slot::active());
     let mut storage = storage;
     storage.slot = Some(slot);
     let index = Index::new(storage, tables);
