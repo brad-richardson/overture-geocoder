@@ -12,12 +12,36 @@ jobs:
     # Forks must opt in with their own endpoint.
     if: github.repository == 'brad-richardson/overture-geocoder' || vars.V2_MONITOR_ORIGIN != ''
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 9
+    env:
+      ORIGIN: ${{ vars.V2_MONITOR_ORIGIN || 'https://geocoder-v2.bradr.dev' }}
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
         with:
           persist-credentials: false
       - name: Check V2 health, suggestions, submitted search and reverse
+        shell: bash
+        run: |
+          echo '### V2 availability' >> "$GITHUB_STEP_SUMMARY"
+          python3 scripts/proto_monitor.py "$ORIGIN" | sed 's/^/    /' | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Check world results and filters
+        shell: bash
+        run: |
+          echo '### V2 world fixtures' >> "$GITHUB_STEP_SUMMARY"
+          python3 -u -m scripts.proto_regressions "$ORIGIN" | sed 's/^/    /' | tee -a "$GITHUB_STEP_SUMMARY"
+
+  dashboard:
+    # Keep the existing cloud credentials separate from the HTTP probes.
+    if: github.repository == 'brad-richardson/overture-geocoder' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+      - name: Check aggregate V2 traffic and publish the dashboard
         env:
-          ORIGIN: ${{ vars.V2_MONITOR_ORIGIN || 'https://geocoder-v2.bradr.dev' }}
-        run: python3 scripts/proto_monitor.py "$ORIGIN"
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        shell: bash
+        run: python3 -m scripts.proto_dashboard | tee -a "$GITHUB_STEP_SUMMARY"

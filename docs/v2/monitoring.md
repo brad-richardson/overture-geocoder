@@ -1,17 +1,58 @@
 # Monitoring the V2 prototype
 
+## Read the dashboard
+
+Open the latest [V2 endpoint monitor run](https://github.com/brad-richardson/overture-geocoder/actions/workflows/v2-monitor.yml)
+and read its job summaries. The workflow runs at 00:37, 06:37, 12:37 and
+18:37 UTC and on manual dispatch. The dashboard shows the last 24 complete
+UTC hours and the partial current hour for the custom hostname. Hours
+without data have no row. Counts are sampling-weighted estimates except
+for Points, which counts observations. Busy and Timeout are included in
+5xx. R2 ops include metadata and range attempts, including retries.
+The Wasm high-water mark excludes JS. Compare with platform errors and
+bucket usage before making capacity or billing decisions.
+
+A threshold breach fails the dashboard job and puts the reason above
+the table. Delivery depends on GitHub Actions notification preferences.
+There is no separate paging service. A failed public probe or required
+fixture fails the independent monitor job on that run. Both summaries
+are visible to repository readers. They contain fixed labels and numbers.
+
+For a traffic alert, the same route must exceed the same threshold in
+two consecutive complete hours within the last eight complete hours.
+The overlap catches problems spanning scheduled runs. An ongoing problem
+can fail successive runs. These starting thresholds are investigation
+triggers. Tune them after collecting representative traffic.
+
+| Signal | Trigger in each hour |
+| --- | --- |
+| Successful response p95 | At least 1.5 s for autocomplete, 10 s for search, 1 s for health or 5 s otherwise. Requires 20 observed successes. |
+| 5xx including busy and timeout | At least 5% of estimated requests with at least three observed failures and 20 observed requests |
+| Mean R2 operations | At least 5 for autocomplete, 100 for search or 30 for reverse. Requires 20 observed requests. |
+| R2 volume | At least 100,000 operations for one route |
+| Wasm memory | At least 110 MiB |
+
+A failed SQL query or no telemetry in the current and previous twelve
+UTC hours also fails the dashboard. Check the most recent public probes
+and binding before assuming an outage. Low traffic can mask load issues.
+Queries are read-only and aggregate in Analytics Engine. Only the dashboard
+step on the original repository's main branch uses its existing
+`CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`. To run locally with
+Analytics Engine read access, use `python3 -m scripts.proto_dashboard`.
+
 ## Check the live API
 
-The [V2 endpoint monitor](../../.github/workflows/v2-monitor.yml) runs at
-00:37, 06:37, 12:37 and 18:37 UTC and on manual dispatch. It makes four
-ordinary requests to the separate V2 Worker per run. It needs no cloud
-credentials, index download, build or deployment. Forks opt in by setting
-the repository variable `V2_MONITOR_ORIGIN` to their own HTTPS origin.
+The public job makes four availability probes followed by eleven requests
+for [world regressions](../../scripts/proto_regressions.py). It needs no
+cloud credentials, index download, build or deployment. Forks opt in by
+setting the repository variable `V2_MONITOR_ORIGIN` to their own HTTPS
+origin. The dashboard stays disabled on forks.
 
 Run the same check with Python 3 against a world index.
 
 ```sh
 python3 scripts/proto_monitor.py https://geocoder-v2.bradr.dev
+python3 -m scripts.proto_regressions https://geocoder-v2.bradr.dev
 ```
 
 | Route | What must work |
@@ -23,9 +64,19 @@ python3 scripts/proto_monitor.py https://geocoder-v2.bradr.dev
 
 The script checks for a consistent index across health, HTTP headers and
 GeoJSON. It attempts each route once, with a 25-second socket timeout, no
-redirects and a 128 KiB response limit. The job has a four-minute limit.
+redirects and a 128 KiB response limit. The combined job has a nine-minute limit.
 It reports client elapsed milliseconds, status and logical reads and exits
 nonzero on failures. It omits URLs, response text and exception details.
+
+World verification replays the same ten cases on the downloaded candidate
+before writing its verification receipt. Eight checks require the expected
+first result or empty collection. They cover an accented prefix, Japanese
+text, a locality, a street, US and Taiwan numbers, a bounded POI and a
+hard exclusion. Positive cases check location as well as layer and text.
+Unbounded Opera House and Eiffel Tower searches currently rank namesakes
+first. Their relevance is advisory, marked `known_miss`. HTTP and contract
+failures still fail the run. Promote those cases to required after a fix.
+These examples supplement the [1,690-case build comparison](../plans/2027-01-02-v2-quality.md).
 
 Check failed runs in Actions. A `generation_mismatch` during an index change
 can be transient. Rerun after the release pointer has settled. For an
@@ -54,7 +105,7 @@ Use public fixtures or a volunteered example for reproductions.
 | `index1`, `blob1` | `health`, `autocomplete` (includes legacy suggestions), `search`, `reverse`, `division_reverse` (delegated), `id` or `other` |
 | `blob2` | Outcome (`strict`, `one_typo`, `ignored_locality`, `hit`, `empty`, `busy`, `timeout`, `cancelled`, `limited`, `error`, `other`) |
 | `blob3` | First layer (address, street, division, poi, building, postcode, other) or blank |
-| `blob4` | Search text class (`text` or `number` if any numeric character occurs, with `_spatial` for bbox, proximity or viewbox) or blank |
+| `blob4` | Search text class (`text` or `number` if any numeric character occurs, with `_spatial` for bbox, proximity, lat/lon or viewbox) or blank |
 | `blob5` | `custom` for the V2 hostname or `workers_dev` for workers.dev including version previews |
 | `double1` | HTTP status, including throttling and errors |
 | `double2` | Worker elapsed milliseconds through response preparation |

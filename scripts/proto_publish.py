@@ -135,9 +135,12 @@ def candidate(store, prefix):
 
 def canary(index):
     from scripts.proto_integrated import public_checks
+    from scripts.proto_regressions import run as regressions
 
     with local_server(index) as url:
         public_checks(url)
+        if regressions(url):
+            raise ValueError("world index failed public V2 regressions")
         subprocess.run([sys.executable, HERE / "proto_trial_checks.py", url], check=True)
 
 

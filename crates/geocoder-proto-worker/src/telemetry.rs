@@ -1,7 +1,9 @@
 //! Optional V2 request metrics. Only fixed route labels and numeric counters
 //! reach the dataset. Keep the column order in docs/v2/monitoring.md in sync.
 use std::cell::Cell;
+use std::collections::HashMap;
 
+use super::budget::Slot;
 use geocoder_proto::api::Route;
 use worker::{AnalyticsEngineDataPointBuilder, AnalyticsEngineDataset};
 
@@ -42,7 +44,20 @@ impl Metrics {
         self.endpoint.set("division_reverse");
     }
 
-    pub fn query_shape(&self, text: &str, spatial: bool) {
+    pub fn admit_search(&self) -> Option<Slot> {
+        // The isolate may have filled up during the shared table load.
+        let slot = Slot::acquire();
+        self.active_searches.set(Slot::active());
+        self.busy.set(slot.is_none());
+        slot
+    }
+
+    pub fn query_shape(&self, params: &HashMap<String, String>) {
+        let Some(text) = params.get("q") else { return };
+        let spatial = ["bbox", "viewbox", "proximity"]
+            .iter()
+            .any(|key| params.contains_key(*key))
+            || (params.contains_key("lon") && params.contains_key("lat"));
         self.shape
             .set(match (text.chars().any(char::is_numeric), spatial) {
                 (true, true) => "number_spatial",
@@ -178,7 +193,10 @@ mod tests {
     #[test]
     fn outcomes_use_only_known_labels_and_distinguish_failure_from_no_match() {
         let m = Metrics::default();
-        m.query_shape("123 private-pearl", true);
+        m.query_shape(&HashMap::from([
+            ("q".into(), "123 private-pearl".into()),
+            ("bbox".into(), "private".into()),
+        ]));
         assert_eq!(m.shape.get(), "number_spatial");
         m.results(
             &serde_json::json!({"features": [{"properties":{"geocoding":{
@@ -198,5 +216,32 @@ mod tests {
         assert_eq!(empty.outcome(503), "busy");
         empty.timed_out.set(true);
         assert_eq!(empty.outcome(503), "timeout");
+    }
+
+    #[test]
+    fn proximity_aliases_have_the_same_shape() {
+        let m = Metrics::default();
+        let mut params = HashMap::from([("q".into(), "private".into())]);
+        for key in ["proximity", "viewbox", "bbox"] {
+            params.insert(key.into(), "private".into());
+            m.query_shape(&params);
+            assert_eq!(m.shape.get(), "text_spatial");
+            params.remove(key);
+        }
+        params.insert("lat".into(), "private".into());
+        m.query_shape(&params);
+        assert_eq!(m.shape.get(), "text");
+        params.insert("lon".into(), "private".into());
+        m.query_shape(&params);
+        assert_eq!(m.shape.get(), "text_spatial");
+    }
+
+    #[test]
+    fn rejected_waiter_measures_occupancy_at_admission() {
+        let waiter = Metrics::default();
+        let slots: Vec<_> = std::iter::from_fn(Slot::acquire).collect();
+        assert!(waiter.admit_search().is_none());
+        assert!(waiter.busy.get());
+        assert_eq!(waiter.active_searches.get() as usize, slots.len());
     }
 }
