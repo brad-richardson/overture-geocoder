@@ -25,13 +25,13 @@ jobs:
     env:
       RELEASE: "2026-12-16.0"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Runner
         run: |
           nproc; free -g | sed -n 2p; df -h / /mnt 2>/dev/null | tail -2
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
       - name: DuckDB
