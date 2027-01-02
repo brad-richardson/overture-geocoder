@@ -2,6 +2,9 @@
 """PROTOTYPE: score the numbered-street set by the address returned, beside
 the set's own score.
 
+This historical label-based score is the `rank` column in forward-report.json.
+See proto_score_address.py for the separate structured `strict_rank` score.
+
     scripts/proto_score_numbered.py <cases.json> <results.json> [<results.json> ...]
 
 The set's own score compares the name shown with `expected_name` as index

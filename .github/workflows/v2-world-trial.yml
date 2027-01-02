@@ -62,6 +62,9 @@ jobs:
           cat "$RUNNER_TEMP/manifest.json"
 
   index:
+    permissions:
+      contents: read
+      actions: read
     needs: release
     runs-on: ubuntu-latest
     timeout-minutes: 355
@@ -184,10 +187,34 @@ jobs:
           python -m scripts.proto_publish stage --prefix "$prefix" --index "$RUNNER_TEMP/world/index" \
             --manifest "$RUNNER_TEMP/world/index-manifest.json"
           echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
+      - name: Compare against the last verified V2 build
+        if: inputs.stage_candidate && matrix.part == 'integrated-split'
+        continue-on-error: true
+        timeout-minutes: 3
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/v2-monthly-build.yml/runs?event=workflow_dispatch&status=success&per_page=10" \
+            --jq '.workflow_runs[] | [.id,.run_attempt] | @tsv' > "$RUNNER_TEMP/runs.tsv"
+          # Rollbacks have no measurements. Only read JSON from earlier runs.
+          while read -r id attempt; do
+            [[ "$id" != "$GITHUB_RUN_ID" ]] || continue
+            dest="$RUNNER_TEMP/baseline-$id"
+            if gh run download "$id" --name "v2-metrics-$id-$attempt" --dir "$dest" && [[ -s "$dest/world/forward-report.json" ]]; then
+              {
+                echo "### V2 quality compared with [run $id]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$id)"
+                python scripts/proto_quality_diff.py "$dest/world/forward-report.json" \
+                  "$RUNNER_TEMP/world/forward-report.json" --output "$RUNNER_TEMP/world/quality-diff.json"
+              } >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          done < "$RUNNER_TEMP/runs.tsv"
+          echo "No prior verified V2 measurement artifact available." >> "$GITHUB_STEP_SUMMARY"
       - if: always()
         name: Resource summary
         run: |
-          grep -E '^(START|STAGE|COVERAGE|PRESSURE|CHECK|FILE|SUGGEST|FETCH|READS_100_PLUS) ' "$RUNNER_TEMP/report.log" > "$RUNNER_TEMP/stages.log" || true
+          grep -E '^(START|STAGE|COVERAGE|PRESSURE|CHECK|FILE|SUGGEST|FETCH|READS_100_PLUS|STRICT_REASONS|SAMPLE|COMPACT_FIRST|GROUP) ' "$RUNNER_TEMP/report.log" > "$RUNNER_TEMP/stages.log" || true
           {
             echo "### $PART, release $RELEASE at $GITHUB_SHA"
             echo '~~~'
@@ -200,11 +227,12 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: v2-metrics-${{ github.run_id }}-${{ github.run_attempt }}
-          retention-days: 14
+          retention-days: 60
           if-no-files-found: warn
           path: |
             ${{ runner.temp }}/stages.log
             ${{ runner.temp }}/pressure.jsonl
             ${{ runner.temp }}/world/forward-report.json
+            ${{ runner.temp }}/world/quality-diff.json
             ${{ runner.temp }}/world/index-manifest.json
             ${{ runner.temp }}/world/index/meta.json

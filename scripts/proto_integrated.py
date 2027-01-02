@@ -13,7 +13,16 @@ import urllib.request
 from pathlib import Path
 
 from scripts import proto_address_trial as addresses
-from scripts.proto_world_trial import BIN, HERE, LIMITS, combine, count, local_server, stage, submitted_checks
+from scripts.proto_world_trial import (
+    BIN,
+    HERE,
+    LIMITS,
+    combine,
+    count,
+    local_server,
+    stage,
+    submitted_checks,
+)
 
 
 def source_queries(work):
@@ -24,19 +33,31 @@ def source_queries(work):
     db = addresses.database(work)
     db.execute("LOAD spatial")
     src = work / "source/*.parquet"
+    # Reuse one scan for the country sample and denser US postal probes.
+    split = os.getenv("SPLIT_SEARCH") == "1"
+    db.execute("""
+        CREATE TEMP TABLE probes AS
+        SELECT id, country, street, number, address_levels, postal_city, postcode, unit, geometry
+        FROM read_parquet(?)
+        WHERE hash(id) % (CASE WHEN ? AND country = 'US' THEN 1000 ELSE 20000 END) = 0
+          AND trim(street) <> '' AND trim(number) <> ''
+    """, [str(src), split])
+    if split:
+        from scripts.proto_postal_checks import sample
+        (work / "postal-sample.json").write_text(json.dumps(sample(db)))
     samples = db.execute("""
         WITH sample AS (
             SELECT id, country, trim(street) AS road, trim(number) AS house,
                    coalesce(nullif(trim(address_levels[-1].value), ''), trim(postal_city)) AS town,
                    st_x(geometry) AS lon, st_y(geometry) AS lat,
                    coalesce(trim(unit), '') <> '' AS has_unit
-            FROM read_parquet(?)
-            WHERE hash(id) % 20000 = 0 AND trim(street) <> '' AND trim(number) <> ''
+            FROM probes WHERE hash(id) % 20000 = 0
         )
         SELECT * FROM sample WHERE town <> '' AND country <> ''
         QUALIFY row_number() OVER (PARTITION BY country ORDER BY hash(id), id) <= 50
         ORDER BY country, id
-    """, [str(src)]).fetchall()
+    """).fetchall()
+    db.execute("DROP TABLE probes")
     source, eligible = db.execute("""
         SELECT count(*), count(*) FILTER (WHERE trim(street) <> '' AND trim(number) <> '')
         FROM read_parquet(?)
@@ -127,10 +148,24 @@ def build(work):
     print(f"COVERAGE index_bytes={sum(p.stat().st_size for p in index.iterdir() if p.is_file())}")
 
 
+def first_components(features, street, number, town):
+    """Separate a plausible street fallback from a precise house match."""
+    from scripts.proto_score_address import normalize_part
+
+    first = features[0]["properties"]["geocoding"] if features else {}
+    house = first.get("layer") == "address"
+    road = first.get("layer") == "street"
+    same_road = (house or road) and normalize_part(first.get("street" if house else "name")) == normalize_part(street)
+    same_town = same_road and normalize_part(first.get("city")) == normalize_part(town)
+    same_number = house and normalize_part(first.get("housenumber")) == normalize_part(number)
+    return dict(address_first=int(house), street_first=int(road), street_town_first=int(same_town),
+                street_town_number_first=int(same_town and same_number))
+
+
 def sample_checks(url, work):
     from collections import Counter, defaultdict
 
-    def score(text, key, lat, lon, number):
+    def score(text, key, lat, lon, street, number, town):
         query = urllib.parse.urlencode(dict(q=text, autocomplete="false", limit=10))
         with urllib.request.urlopen(url + "/v2/search?" + query, timeout=60) as response:
             features = json.load(response)["features"]
@@ -147,19 +182,23 @@ def sample_checks(url, work):
                 near = i
                 number_near_first = int(i == 1 and props.get("housenumber", "").casefold() == number.casefold())
         return dict(n=1, number_near_first=number_near_first, id_first=int(exact == 1), id_ten=int(bool(exact)),
-                    near_first=int(near == 1), near_ten=int(bool(near)))
+                    near_first=int(near == 1), near_ten=int(bool(near)),
+                    **first_components(features, street, number, town))
 
     groups = defaultdict(Counter)
     diagnostic = defaultdict(Counter)
     for key, country, street, number, town, lon, lat, unit in json.loads((work / "sample.json").read_text()):
-        scores = score(f"{street} {number}, {town}, {country}", key, lat, lon, number)
+        scores = score(f"{street} {number}, {town}, {country}", key, lat, lon, street, number, town)
         for label in (country, "all", "unit" if unit else "no_unit"):
             groups[label].update(scores)
+        if country == "TW":
+            diagnostic_group = "TW_marker" if number.endswith("號") else "TW_no_marker"
+            groups[diagnostic_group].update(scores)
         # This diagnostic knows the field boundaries. Never use it to
         # score normal queries or to choose among returned candidates.
         if country in ("CO", "SK", "TW"):
             compact = "".join(ch for ch in number if ch.isalnum())
-            diagnostic[country].update(score(f"{compact} {street}, {town}, {country}", key, lat, lon, number))
+            diagnostic[country].update(score(f"{compact} {street}, {town}, {country}", key, lat, lon, street, number, town))
     for label, counts in sorted(groups.items()):
         print("SAMPLE", label, json.dumps(dict(counts)))
     for country, counts in sorted(diagnostic.items()):
@@ -261,7 +300,9 @@ def miss_checks(url):
 def check(work):
     with local_server(work / "index") as url:
         if os.getenv("SPLIT_SEARCH") == "1":
+            from scripts import proto_postal_checks
             public_checks(url)
+            proto_postal_checks.run(url, json.loads((work / "postal-sample.json").read_text()))
             suggestion_checks(url, work)
             miss_checks(url)
         sample_checks(url, work)
