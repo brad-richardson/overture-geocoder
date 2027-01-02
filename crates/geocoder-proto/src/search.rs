@@ -2128,6 +2128,7 @@ impl<S: Storage> Index<S> {
     async fn house_number(
         &self,
         pointer: &str,
+        country: &str,
         number: &str,
         partial: bool,
         postcode: Option<&str>,
@@ -2171,7 +2172,10 @@ impl<S: Storage> Index<S> {
                 .cloned();
         }
         // The bare number before any of its units.
-        let exact = |row: &&NumberRow| row.number == number;
+        let exact = |row: &&NumberRow| {
+            row.number == number
+                || (country == "TW" && crate::written::taiwan_number_matches(&row.number, number))
+        };
         // "5B" for "5bis"; "12b" for number 12, unit b.
         let written = self.written_on.get();
         let forms = if written {
@@ -2476,9 +2480,14 @@ impl<S: Storage> Index<S> {
             let mut addresses: Vec<(Vec<String>, String, bool)> = Vec::new();
             if sequence.len() >= 2 {
                 let last = sequence.len() - 1;
-                if numbered(&sequence[0]) {
+                // 號 belongs to the number even across a space. A bare
+                // reading would let the ignore-locality pass discard it
+                // and return a different house on the same street.
+                if numbered(&sequence[0]) && sequence[1] != "號" {
                     addresses.push((sequence[1..].to_vec(), sequence[0].clone(), false));
-                } else if numbered(&sequence[last]) {
+                } else if numbered(&sequence[last])
+                    && !locality.first().is_some_and(|word| word == "號")
+                {
                     addresses.push((sequence[..last].to_vec(), sequence[last].clone(), true));
                 }
                 // "8 bis Rue Saint Germain", "Waalderweg 32 d": the word
@@ -4109,9 +4118,21 @@ impl<S: Storage> Index<S> {
             let Some((mut score, completion, name_matched)) = named else {
                 continue;
             };
-            let whole_name = !interpretation.prefix_last
-                && interpretation.sequence.len() >= 2
+            // In Taiwan a numbered lane or alley has its own house numbers.
+            // 三民路７巷 must not supply a house requested on 三民路. A complete
+            // CJK street can be a single trigram.
+            let taiwan_house = fields[6] == "TW"
+                && fields[FIELD_KIND] == "address"
+                && interpretation.number.is_some()
+                && !interpretation.sequence.is_empty()
+                && !query.autocomplete;
+            let exact_name = !interpretation.prefix_last
+                && (interpretation.sequence.len() >= 2 || taiwan_house)
                 && tokenize_query(name_matched) == interpretation.sequence;
+            if taiwan_house && !exact_name {
+                continue;
+            }
+            let whole_name = exact_name && interpretation.sequence.len() >= 2;
             let locality_matched =
                 if interpretation.postcode.is_some() && interpretation.locality.is_empty() {
                     true
@@ -4223,6 +4244,7 @@ impl<S: Storage> Index<S> {
                         found = self
                             .house_number(
                                 fields[0],
+                                fields[6],
                                 number,
                                 partial,
                                 code,
